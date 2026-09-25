@@ -143,6 +143,12 @@ def validar_svg(inf, man, formas):
         dup = casi_duplicados(tr)
         inf.check(dup == 0, f"{h['archivo']}: sin cortes duplicados",
                   f"{h['archivo']}: {dup} segmentos de corte duplicados o casi duplicados")
+        # separación mínima entre piezas que no comparten línea de corte
+        sep = max(p["SeparacionPiezas"], comun.SEPARACION_MINIMA)
+        d_min, par_min = separacion_minima(tr, man)
+        inf.check(d_min >= sep - 1e-3,
+                  f"{h['archivo']}: separación mínima entre piezas {d_min:.2f} mm (≥ {sep:g})",
+                  f"{h['archivo']}: {par_min} a {d_min:.2f} mm (mínimo {sep:g} mm)")
         # números: uno por pieza y nunca sobre el material de una pieza
         colocadas = {}
         for pid in h["piezas"]:
@@ -204,6 +210,40 @@ def validar_svg(inf, man, formas):
     for a in man.get("avisos_svg", []):
         inf.avisos.append("svg: " + a)
     return total
+
+
+def separacion_minima(trayectorias, man):
+    """Menor distancia entre líneas de corte de piezas que no las comparten.
+
+    Las dos piezas de una pareja de corte común cuentan como una unidad.
+    """
+    import Part
+    unidad = {}
+    for a, b in man.get("corte_comun", []):
+        unidad[a] = unidad[b] = f"{a}+{b}"
+    lineas = {}
+    for t in trayectorias:
+        if t["capa"] != "corte":
+            continue
+        clave = t["pieza"] if "+" in t["pieza"] else unidad.get(t["pieza"], t["pieza"])
+        pts = [fc_comun.V(x, y, 0) for x, y in t["puntos"]]
+        if t["cerrada"]:
+            pts.append(pts[0])
+        lineas.setdefault(clave, []).append(Part.makePolygon(pts))
+    formas = {k: Part.makeCompound(v) for k, v in lineas.items()}
+    d_min, par = float("inf"), None
+    claves = sorted(formas)
+    for i, a in enumerate(claves):
+        ba = formas[a].BoundBox
+        for b in claves[i + 1:]:
+            bb = formas[b].BoundBox
+            hueco = max(bb.XMin - ba.XMax, ba.XMin - bb.XMax, bb.YMin - ba.YMax, ba.YMin - bb.YMax)
+            if hueco >= d_min or hueco > 20:
+                continue
+            d = formas[a].distToShape(formas[b])[0]
+            if d < d_min:
+                d_min, par = d, f"{a} / {b}"
+    return d_min, par
 
 
 def exterior_cara(cara):

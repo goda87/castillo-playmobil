@@ -251,8 +251,10 @@ Script `scripts/exportar_svg.py`:
   pieza no cabe.
 - Distribuir las piezas en hojas (nesting; empezar con rectángulos
   envolventes, permitir giros de 90°); una hoja = un SVG en
-  `out/svg/<grosor>mm_hoja<N>.svg`. Entre piezas no compartidas dejar
-  `SeparacionPiezas` (p. ej. 2–3 mm).
+  `out/svg/<grosor>mm_hoja<N>.svg`. Entre piezas que no comparten línea
+  de corte, **al menos 5 mm** (`SeparacionPiezas`; si el VarSet tiene un
+  valor menor, los scripts usan `comun.SEPARACION_MINIMA` = 5 mm y avisan).
+  `validar.py` mide la distancia real entre líneas de corte.
 - **Corte común (common-line cutting)**: las piezas unidas por junta de
   peine tienen perfiles complementarios (los dientes de una son las ranuras
   de la otra). Colocarlas adyacentes en la hoja encajando ese borde y

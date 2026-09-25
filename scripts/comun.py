@@ -28,10 +28,13 @@ PARAMETROS_LASER = {
     "AnchoHoja": (900.0, "Ancho del tablero (mm)"),
     "AltoHoja": (600.0, "Alto del tablero (mm)"),
     "MargenHoja": (5.0, "Margen mínimo al borde del tablero (mm)"),
-    "SeparacionPiezas": (3.0, "Separación entre piezas no compartidas (mm)"),
+    "SeparacionPiezas": (5.0, "Separación mínima entre piezas que no comparten corte (mm)"),
     "AlturaTexto": (4.0, "Altura de los números de pieza grabados (mm)"),
 }
 CORTE_COMUN_POR_DEFECTO = True
+# Mínimo obligatorio entre piezas que no comparten línea de corte: si el
+# VarSet tiene un valor menor, se usa este.
+SEPARACION_MINIMA = 5.0
 
 COLOR_CORTE = "#FF0000"
 COLOR_MARCADO = "#0000FF"

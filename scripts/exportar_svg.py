@@ -595,9 +595,13 @@ def main():
             os.remove(os.path.join(comun.DIR_SVG, f))
     man = comun.leer_manifiesto()
     p = man["parametros"]
+    avisos = []
+    if p["SeparacionPiezas"] < comun.SEPARACION_MINIMA:
+        avisos.append(f"SeparacionPiezas = {p['SeparacionPiezas']:g} mm en el modelo; "
+                      f"se usa el mínimo de {comun.SEPARACION_MINIMA:g} mm")
+        p["SeparacionPiezas"] = comun.SEPARACION_MINIMA
     formas = fc_comun.cargar_piezas_locales(man)
     piezas = {x["id"]: x for x in man["piezas"]}
-    avisos = []
 
     caras = {pid: cara_perfil(formas[pid], piezas[pid]["grosor"]) for pid in piezas}
     for pid, cara in caras.items():
