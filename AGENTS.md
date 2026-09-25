@@ -109,6 +109,25 @@ Cada objeto con forma debe declarar cómo se fabrica. Propuesta:
 - Objetos derivados (`Mirroring`, arrays) generan varias piezas físicas: el
   script de exportación debe expandirlos.
 
+Estado: **implementado** en `scripts/etiquetar.py` (idempotente; con
+`freecadcmd` guarda el fichero, desde la GUI etiqueta el documento activo
+sin guardar). Detalles:
+
+- Se etiquetan `Part::Extrusion`, `Part::Mirroring` y arrays de Draft.
+  Propiedades: `Fabricacion`, `Grosor`, `Grabado`, `Desmontable`,
+  `PasoMontaje` (0 = sin asignar), `NotaMontaje`.
+- `Grosor` es una expresión: `abs(LengthFwd) + abs(LengthRev)` en
+  extrusiones; en simetrías y arrays copia el `Grosor` de su origen.
+- **Recuento de piezas físicas**: un `Part::Mirroring` es una pieza nueva
+  y su `Source` sigue siendo pieza; en cambio, la extrusión `Base` de un
+  array (oculta) ya está incluida en el array y **no** debe exportarse
+  aparte.
+- Al guardar sin GUI, FreeCAD omite `GuiDocument.xml` (colores,
+  visibilidad, cámara); el script lo reinserta desde el fichero original.
+  Cualquier script que guarde el `.FCStd` con `freecadcmd` debe hacer lo
+  mismo.
+- No modificar el `.FCStd` en disco mientras esté abierto en la GUI.
+
 ### 2. Juntas de peine (finger joints) automáticas
 
 Script `scripts/juntas.py` ejecutable con `freecadcmd`:
