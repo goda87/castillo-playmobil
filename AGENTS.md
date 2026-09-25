@@ -54,6 +54,8 @@ scripts/        # scripts Python ejecutables con freecadcmd
 out/svg/        # SVG generados para el láser (no editar a mano; regenerables)
 out/stl/        # STL/3MF generados para impresión 3D
 out/pdf/        # instrucciones de montaje generadas (PDF)
+out/video/      # animación del proceso (MP4)
+out/manifest.json  # datos comunes de piezas (ver tarea 10)
 ```
 
 ## Estructura del modelo FreeCAD
@@ -168,7 +170,7 @@ Script `scripts/exportar_svg.py`:
 - Generar también un resumen (lista de piezas, cantidades, hojas).
 - El proceso completo debe ser reproducible:
   `freecadcmd scripts/build.py` → etiquetas, juntas, SVG, STL e
-  instrucciones de montaje en PDF (ver tarea 9).
+  instrucciones de montaje en PDF (ver tarea 9) y animación (tarea 10).
 
 ### 4. Fachada izquierda extraíble con imanes
 
@@ -274,6 +276,89 @@ Implementación:
   PDF (p. ej. `reportlab`, o HTML + `weasyprint`). Evitar dependencias que
   requieran la interfaz gráfica para que el build sea automático.
 - Textos en español.
+
+### 10. Animación del proceso (despiece → corte → montaje)
+
+El build genera también `out/video/castillo.mp4`, a partir del diseño
+actual (se regenera con todo lo demás).
+
+Guion:
+
+1. **Castillo completo** en 3D, cámara girando lentamente alrededor.
+2. **Despiece**: el castillo se separa en sus piezas (vista explosionada,
+   en orden inverso a `PasoMontaje`).
+3. **Viaje a los tableros**: cada pieza vuela y gira hasta quedar tumbada
+   en su posición del nesting sobre tableros de 900 × 600 mm (mostrar el
+   margen de 5 mm), agrupados por grosor.
+4. **Paso a 2D**: las piezas se aplanan y se funden con el dibujo del SVG
+   correspondiente (líneas rojas de corte, azules de marcado, trama de
+   grabado). Debe coincidir exactamente con los ficheros `out/svg/`.
+5. **Corte láser**: un cabezal con punto luminoso recorre las
+   trayectorias en el **orden real de corte** (interiores → bordes
+   compartidos/corte común → contorno), dejando la línea quemada; el
+   grabado de piedra se muestra como barrido raster. Acelerar el tiempo
+   (no tiene que ser tiempo real).
+6. **Extracción**: las piezas se separan del tablero.
+7. **Montaje**: las piezas vuelven a su sitio siguiendo `PasoMontaje`
+   (mismo orden que el PDF), incluyendo imanes, bisagras y puente
+   levadizo. Final: castillo montado, puertas y puente levadizo
+   moviéndose, LEDs encendidos y alguna figura Playmobil para dar escala.
+
+Implementación:
+
+- **Fuente única de datos**: el build escribe `out/manifest.json` con,
+  por cada pieza física: ID, tipo de fabricación, grosor, malla exportada
+  (glTF/OBJ/STL), colocación en el montaje (`Placement`), posición en la
+  hoja (hoja, x, y, giro, volteo), trayectorias de corte en orden y
+  `PasoMontaje`. SVG, PDF y animación leen ese manifiesto, así nunca se
+  desincronizan.
+- Motor recomendado: **Blender en modo headless**
+  (`blender -b -P scripts/animacion.py`) con keyframes generados por
+  script y render EEVEE; montaje final con `ffmpeg` (ya instalado).
+  Blender aún **no está instalado** en la máquina. Alternativa ligera:
+  animación web con three.js o render offscreen de FreeCAD, si Blender no
+  es viable.
+- Estilo: madera teñida oscura con la sillería grabada visible, fondo
+  claro y limpio, como en `referencias/`. Rótulos de fase opcionales
+  (ES/EN).
+- Parámetros: resolución (1080p por defecto), fps, duración de cada fase y
+  un modo `--preview` de baja calidad para iterar rápido.
+- Determinista: mismas entradas → mismo vídeo (sin aleatoriedad sin
+  semilla).
+
+**Precisión (requisito obligatorio)** — la animación es una
+representación fiel del proceso real, no una ilustración aproximada:
+
+- **Geometría exacta**: mallas exportadas de las formas reales de FreeCAD
+  (con juntas de peine, ranuras, huecos de imanes, tracerías), con
+  teselado fino. Nada de piezas simplificadas, inventadas o que falten:
+  el nº de piezas en pantalla = nº de piezas del manifiesto.
+- **Escala real en mm** en toda la escena (tableros 900 × 600, margen
+  5 mm, grosores reales). Unidades de Blender = mm (o factor fijo
+  documentado).
+- **Posiciones exactas**: el castillo inicial y el final usan los
+  `Placement` reales; las piezas en los tableros usan exactamente la
+  posición/giro/volteo del nesting. Las transiciones interpolan solo
+  posición y rotación (sólido rígido): la pieza **no se deforma** durante
+  el vuelo.
+- **2D = SVG**: el dibujo que aparece sobre cada tablero se genera a
+  partir de los propios ficheros `out/svg/` (misma geometría, mismos
+  colores de capa), no redibujado aparte.
+- **Corte fiel**: el cabezal sigue la geometría real de cada trayectoria
+  en el orden real de corte, incluidas las líneas de corte común (se
+  cortan una sola vez). El tiempo se escala con un factor uniforme, de
+  modo que la duración de cada trayectoria es proporcional a su longitud
+  real.
+- **Montaje fiel**: orden = `PasoMontaje`; cada pieza entra en su sitio
+  con un movimiento físicamente posible (dirección de inserción de la
+  junta, sin atravesar piezas ya montadas). Imanes con su polaridad y
+  posición reales.
+- **Verificación automática** en el script: comprobar el nº de piezas,
+  que la transformación final de cada pieza coincide con su `Placement`
+  (tolerancia ≤ 0,01 mm), que los contornos en tablero coinciden con los
+  SVG, y detectar colisiones en las trayectorias de montaje. Si algo
+  falla, el build falla con un error claro en lugar de generar un vídeo
+  incorrecto.
 
 ## Convenciones de trabajo
 
