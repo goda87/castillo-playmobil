@@ -91,6 +91,7 @@ def etiquetar(doc):
               f"{obj.Grosor.Value:4.1f} mm"
               f"{'  desmontable' if obj.Desmontable else ''}")
     print(f"{len(piezas)} piezas, {len(nuevas)} etiquetadas ahora.")
+    return len(nuevas)
 
 
 def guardar_conservando_gui(doc, ruta):
@@ -120,4 +121,6 @@ def main():
     print(f"Guardado {ruta}")
 
 
-main()
+if __name__ == "__main__" or any(
+        os.path.abspath(a) == os.path.abspath(__file__) for a in __import__("sys").argv[1:]):
+    main()

@@ -46,17 +46,62 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 |---|---|
 | `Castillo-playmobil-constraints.FCStd` | Modelo principal de FreeCAD (1.1.x). Binario (zip); los cambios se versionan con commits pequeños y descriptivos. |
 | `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
-
-Estructura propuesta para lo que falta (crear cuando se implemente):
+| `referencias/` | Imágenes de estilo (ver arriba). |
+| `scripts/` | Build automático (ver «Build»). |
+| `out/` | Todo lo generado por el build. **No** se versiona (`.gitignore`); se regenera. |
 
 ```
-scripts/        # scripts Python ejecutables con freecadcmd
-out/svg/        # SVG generados para el láser (no editar a mano; regenerables)
-out/stl/        # STL/3MF generados para impresión 3D
-out/pdf/        # instrucciones de montaje generadas (PDF)
-out/video/      # animación del proceso (MP4)
-out/manifest.json  # datos comunes de piezas (ver tarea 10)
+scripts/
+  build.py              script global: ejecuta todos los pasos y valida
+  comun.py              rutas, parámetros por defecto, JSON, lectura de SVG (sin FreeCAD)
+  fc_comun.py           utilidades FreeCAD: piezas físicas, marcos locales, guardado
+  etiquetar.py          tarea 1 (también se puede lanzar desde la GUI como macro)
+  preparar.py           paso 0: etiquetar + VarSet `Laser`
+  juntas.py             paso 1: juntas de peine
+  exportar_svg.py       paso 2: nesting, corte común y SVG
+  secuencia_montaje.py  paso 3: orden de montaje y direcciones de inserción
+  blender_escena.py     escena común de Blender (materiales, piezas, cámara)
+  render_pasos.py       paso 4a: imágenes de los pasos (Blender)
+  instrucciones.py      paso 4b: PDF de instrucciones
+  animacion.py          paso 5: vídeo (Blender + ffmpeg)
+  validar.py            paso 6: validación de todas las salidas
+out/
+  manifest.json         fuente única de datos: piezas, juntas, hojas, montaje
+  piezas/<id>.brep|stl  cada pieza con juntas, en coordenadas locales (tumbada)
+  svg/<grosor>mm_hoja<N>.svg
+  pdf/instrucciones-montaje.pdf
+  video/castillo.mp4
+  informe_validacion.json
+  logs/<paso>.log       salida completa de cada paso
+  tmp/                  intermedios (imágenes de pasos, fotogramas, .blend)
 ```
+
+## Build
+
+```
+python3 scripts/build.py                 # todo, calidad final (el vídeo tarda horas)
+python3 scripts/build.py --preview       # renders rápidos de baja resolución
+python3 scripts/build.py --sin-video     # todo menos renderizar el vídeo (~10 min)
+python3 scripts/build.py --desde svg     # continuar desde un paso
+python3 scripts/build.py --solo validar  # un único paso
+```
+
+Pasos: `preparar` → `juntas` → `svg` → `montaje` → `pasos` → `pdf` →
+`animacion` → `validar`. Cada paso es un script independiente (freecadcmd,
+blender o python3) que lee y amplía `out/manifest.json`. El build se para
+en el primer paso que falla; la validación falla si hay errores (los
+avisos solo se informan). `preparar` es el único que escribe en el `.FCStd`
+(solo si falta algo) y se niega si el fichero está abierto en FreeCAD.
+
+Notas técnicas:
+
+- `freecadcmd` devuelve 0 aunque el script lance una excepción:
+  `fc_comun.ejecutar(main)` fuerza el código de salida. `__name__` no es
+  `"__main__"` en freecadcmd: usar `fc_comun.es_script_principal(__file__)`.
+- Argumentos: `freecadcmd script.py -- args` / `blender -b -P script.py -- args`.
+- Blender usa su propio Python (3.14) sin FreeCAD: los scripts de Blender
+  solo leen el manifiesto, los STL y los SVG.
+- PDF sin dependencias extra: páginas SVG → `rsvg-convert` → `pdfunite`.
 
 ## Estructura del modelo FreeCAD
 
@@ -89,7 +134,7 @@ Para inspeccionar el modelo sin abrir la GUI:
 `unzip -p Castillo-playmobil-constraints.FCStd Document.xml` o un script con
 `freecadcmd`.
 
-## Tareas pendientes
+## Tareas
 
 ### 1. Etiquetado del tipo de fabricación de cada objeto
 
@@ -130,6 +175,25 @@ sin guardar). Detalles:
 
 ### 2. Juntas de peine (finger joints) automáticas
 
+Estado: **implementado** en `scripts/juntas.py`. Cómo funciona:
+
+- Las placas del modelo **no se solapan**, se tocan canto contra cara. Para
+  cada contacto (cara de A coplanaria y opuesta a un canto de B) se divide
+  la zona de contacto en un nº impar de segmentos de ~`AnchoDiente`; los
+  impares son lengüetas de B que atraviesan A (mortaja pasante en A con
+  `Holgura`). En el borde de A salen muescas (peine de esquina); en medio,
+  ranuras (tab-and-slot).
+- Solo se usan los tramos donde el contacto cubre todo el grosor de B, para
+  que la lengüeta sea un prisma cortable.
+- Si dos lengüetas entran en A por caras opuestas en el mismo sitio, cada
+  una ocupa medio grosor de A.
+- Se descarta la mortaja (y su lengüeta) si partiría la pieza A en dos.
+- Las piezas `Desmontable` no llevan juntas; los contactos entre placas
+  paralelas se listan como «se pegan».
+- Resultado en `out/piezas/` (no se crean objetos `_Corte` en el `.FCStd`).
+- Comprobado: sin interferencias entre piezas montadas y todas las piezas
+  siguen siendo prismas.
+
 Script `scripts/juntas.py` ejecutable con `freecadcmd`:
 
 - Detectar qué placas `Laser` se tocan (caras coplanares en contacto /
@@ -146,6 +210,24 @@ Script `scripts/juntas.py` ejecutable con `freecadcmd`:
 - Las piezas `Desmontable` no llevan juntas pegadas (ver fachada izquierda).
 
 ### 3. Exportación del plot de corte a SVG
+
+Estado: **implementado** en `scripts/exportar_svg.py`:
+
+- Perfil = corte de la pieza por su plano medio; arcos discretizados con
+  error ≤ 0,01 mm.
+- Kerf: el contorno crece `Kerf/2` y los huecos encogen (esquinas vivas;
+  si OCC falla, redondeadas).
+- **Corte común**: solo por parejas (sin cadenas A–B–C), en peines de
+  esquina entre piezas del mismo grosor, sin necesidad de voltear ninguna
+  pieza y si el conjunto no desperdicia mucho tablero. El borde compartido
+  es exactamente el contorno de las lengüetas de B (A recupera la franja y
+  la holgura). Esas dos piezas **no llevan compensación de kerf**: la junta
+  queda floja en ~`Kerf` → se encola (lo indica el PDF).
+- Nesting MaxRects con giros de 90°; se prueban 5 órdenes y se elige el de
+  menos tableros.
+- Número de pieza grabado (fuente de trazo propia, capa azul) en la cara
+  interior (la que queda hacia arriba en el tablero).
+- Capa de grabado de piedra: pendiente (tarea 8).
 
 Script `scripts/exportar_svg.py`:
 
@@ -187,9 +269,8 @@ Script `scripts/exportar_svg.py`:
   montaje.
 - Salida en mm reales (`width="…mm"`, `viewBox` en mm).
 - Generar también un resumen (lista de piezas, cantidades, hojas).
-- El proceso completo debe ser reproducible:
-  `freecadcmd scripts/build.py` → etiquetas, juntas, SVG, STL e
-  instrucciones de montaje en PDF (ver tarea 9) y animación (tarea 10).
+- El proceso completo es reproducible con `python3 scripts/build.py`
+  (ver «Build»).
 
 ### 4. Fachada izquierda extraíble con imanes
 
@@ -259,6 +340,21 @@ Script `scripts/exportar_svg.py`:
 
 ### 9. Instrucciones de montaje en PDF
 
+Estado: **implementado** (`render_pasos.py` + `instrucciones.py`):
+portada, lista de materiales, mapa de tableros dibujado desde los SVG,
+consejos y un paso por media página con render de Blender (piezas nuevas
+en naranja, separadas en su dirección de inserción y con flecha). Pendiente
+cuando existan en el diseño: imanes, puente levadizo, bisagras y LEDs.
+
+**Orden de montaje** (`secuencia_montaje.py`): si todas las piezas tienen
+`PasoMontaje > 0` se respeta; si no, se calcula de abajo arriba
+«desmontando» el castillo y eligiendo en cada nivel piezas con una salida
+recta libre (±X/±Y/±Z). Las colisiones se evalúan muestreando cada pieza
+en una rejilla de 0,5 mm. Las piezas sin movimiento recto posible (peines
+en dos direcciones a la vez, p. ej. un suelo entre dos paredes) se marcan
+como **forzadas** (⚠ en el PDF, aviso en la validación): en la realidad se
+montan inclinándolas o abriendo un poco las piezas vecinas.
+
 Además de los SVG de corte, el build genera
 `out/pdf/instrucciones-montaje.pdf`, **siempre coherente con el diseño
 actual** (se regenera con el resto; nunca se edita a mano).
@@ -297,6 +393,18 @@ Implementación:
 - Textos en español.
 
 ### 10. Animación del proceso (despiece → corte → montaje)
+
+Estado: **implementado** en `scripts/animacion.py` (1080p/24 fps, ~2–3 h
+de render; con `--preview` 960×540, ~40 min). Cumple los requisitos de precisión de abajo,
+con estas salvedades:
+- Pendiente hasta que existan en el diseño: imanes, puertas y puente
+  levadizo moviéndose, LEDs, figura Playmobil y grabado de piedra.
+- El grosor de las líneas en los tableros es solo visual (1,4–2 mm para
+  que se vean a varios metros); su geometría es la del SVG.
+- Las piezas forzadas (ver tarea 9) entran en línea recta aunque en la
+  realidad haya que inclinarlas.
+- La animación verifica las poses clave y escribe
+  `out/tmp/verificacion_animacion.json`.
 
 El build genera también `out/video/castillo.mp4`, a partir del diseño
 actual (se regenera con todo lo demás).

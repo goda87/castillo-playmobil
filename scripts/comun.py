@@ -1,0 +1,119 @@
+"""Utilidades comunes sin dependencias de FreeCAD.
+
+Se importan desde FreeCAD (freecadcmd), Blender y Python del sistema, así
+que aquí solo hay rutas, parámetros, JSON y parseo de los SVG generados.
+"""
+
+import json
+import os
+import re
+
+RAIZ = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+FCSTD = os.environ.get(
+    "CASTILLO_FCSTD", os.path.join(RAIZ, "Castillo-playmobil-constraints.FCStd"))
+OUT = os.environ.get("CASTILLO_OUT", os.path.join(RAIZ, "out"))
+DIR_PIEZAS = os.path.join(OUT, "piezas")
+DIR_SVG = os.path.join(OUT, "svg")
+DIR_PDF = os.path.join(OUT, "pdf")
+DIR_VIDEO = os.path.join(OUT, "video")
+DIR_TMP = os.path.join(OUT, "tmp")
+MANIFIESTO = os.path.join(OUT, "manifest.json")
+
+# Valores por defecto del VarSet `Laser` (se crean en el modelo si faltan).
+PARAMETROS_LASER = {
+    "Kerf": (0.15, "Ancho del corte del láser (mm)"),
+    "Holgura": (0.1, "Holgura total de las mortajas respecto a la lengüeta (mm)"),
+    "AnchoDiente": (15.0, "Ancho objetivo de cada diente de la junta (mm)"),
+    "DienteMin": (4.0, "Ancho mínimo de diente (mm)"),
+    "AnchoHoja": (900.0, "Ancho del tablero (mm)"),
+    "AltoHoja": (600.0, "Alto del tablero (mm)"),
+    "MargenHoja": (5.0, "Margen mínimo al borde del tablero (mm)"),
+    "SeparacionPiezas": (3.0, "Separación entre piezas no compartidas (mm)"),
+    "AlturaTexto": (4.0, "Altura de los números de pieza grabados (mm)"),
+}
+CORTE_COMUN_POR_DEFECTO = True
+
+COLOR_CORTE = "#FF0000"
+COLOR_MARCADO = "#0000FF"
+COLOR_GRABADO = "#000000"
+
+
+def asegurar_dirs():
+    for d in (OUT, DIR_PIEZAS, DIR_SVG, DIR_PDF, DIR_VIDEO, DIR_TMP):
+        os.makedirs(d, exist_ok=True)
+
+
+def leer_json(ruta):
+    with open(ruta, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def escribir_json(ruta, datos):
+    tmp = ruta + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(datos, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, ruta)
+
+
+def leer_manifiesto():
+    return leer_json(MANIFIESTO)
+
+
+def escribir_manifiesto(m):
+    escribir_json(MANIFIESTO, m)
+
+
+def mat_aplicar(m, p):
+    """Aplica una matriz 4x4 (lista de filas) a un punto 3D."""
+    x, y, z = p
+    return tuple(m[i][0] * x + m[i][1] * y + m[i][2] * z + m[i][3] for i in range(3))
+
+
+def mat_mult(a, b):
+    return [[sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+
+
+# --- SVG ---------------------------------------------------------------------
+# Los SVG que genera exportar_svg.py usan solo trayectorias "M x,y L x,y ... Z"
+# en mm, con el eje Y hacia abajo (convención SVG). Cada <path> lleva
+# data-orden (orden de corte), data-pieza y data-tipo.
+
+_RE_PATH = re.compile(r"<path\b([^>]*)/>")
+_RE_ATTR = re.compile(r'([\w:-]+)="([^"]*)"')
+
+
+def parsear_svg(ruta):
+    """Devuelve (ancho, alto, lista de trayectorias) de un SVG generado.
+
+    Cada trayectoria es un dict con capa, orden, pieza, tipo, cerrada y
+    puntos [(x, y), ...] en coordenadas de hoja (Y hacia arriba).
+    """
+    with open(ruta, encoding="utf-8") as f:
+        texto = f.read()
+    m = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', texto)
+    ancho, alto = float(m.group(1)), float(m.group(2))
+    trayectorias = []
+    for pm in _RE_PATH.finditer(texto):
+        attrs = dict(_RE_ATTR.findall(pm.group(1)))
+        d = attrs["d"]
+        cerrada = d.strip().endswith("Z")
+        nums = [float(v) for v in re.findall(r"-?[\d.]+", d)]
+        pts = [(nums[i], alto - nums[i + 1]) for i in range(0, len(nums), 2)]
+        trayectorias.append({
+            "capa": attrs.get("data-capa", ""),
+            "orden": int(attrs.get("data-orden", "0")),
+            "pieza": attrs.get("data-pieza", ""),
+            "tipo": attrs.get("data-tipo", ""),
+            "cerrada": cerrada,
+            "puntos": pts,
+        })
+    trayectorias.sort(key=lambda t: t["orden"])
+    return ancho, alto, trayectorias
+
+
+def longitud(puntos, cerrada=False):
+    total = 0.0
+    pts = list(puntos) + ([puntos[0]] if cerrada and puntos else [])
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        total += ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+    return total

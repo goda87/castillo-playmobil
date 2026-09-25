@@ -1,0 +1,260 @@
+"""Paso 6: validación de todas las salidas del build.
+
+Comprueba (errores → el build falla; avisos → se informan):
+  Piezas     cada pieza es un sólido válido y un prisma (placa cortable);
+             no hay interferencias entre piezas montadas.
+  Juntas     todas las juntas tienen lengüetas.
+  SVG        cada pieza está en una sola hoja; todo dentro del área útil
+             (margen); sin trayectorias de corte duplicadas o casi
+             duplicadas; orden de corte marcado → huecos → compartido →
+             exterior; el contorno del SVG coincide con la pieza colocada
+             según el manifiesto (área y centro).
+  Montaje    todas las piezas tienen paso y dirección; las forzadas se
+             listan como aviso.
+  PDF        existe y tiene el número de páginas esperado.
+  Animación  mismas piezas y trayectorias que el manifiesto y los SVG, poses
+             clave exactas (≤ 0,01 mm) y vídeo con la duración prevista.
+
+Escribe out/informe_validacion.json. Uso: freecadcmd scripts/validar.py
+"""
+
+import itertools
+import math
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import comun  # noqa: E402
+import exportar_svg  # noqa: E402
+import fc_comun  # noqa: E402
+
+RANGO_TIPO = {"numero": 0, "hueco": 1, "compartido": 2, "exterior": 3}
+
+
+class Informe:
+    def __init__(self):
+        self.errores, self.avisos, self.ok = [], [], []
+
+    def check(self, cond, mensaje_ok, mensaje_error):
+        (self.ok.append(mensaje_ok) if cond else self.errores.append(mensaje_error))
+        return cond
+
+
+def area_poligono(pts):
+    return 0.5 * sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]))
+
+
+def centroide_poligono(pts):
+    a = area_poligono(pts)
+    cx = sum((x0 + x1) * (x0 * y1 - x1 * y0) for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]))
+    cy = sum((y0 + y1) * (x0 * y1 - x1 * y0) for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]))
+    return cx / (6 * a), cy / (6 * a), a
+
+
+def casi_duplicados(trayectorias, dist_max=0.3):
+    segs = []
+    for t in trayectorias:
+        if t["capa"] != "corte":
+            continue
+        pts = t["puntos"] + ([t["puntos"][0]] if t["cerrada"] else [])
+        segs += [(t["pieza"], a, b) for a, b in zip(pts, pts[1:])]
+    n = 0
+    for i, (k1, a1, b1) in enumerate(segs):
+        l1 = math.dist(a1, b1)
+        if l1 < 0.5:
+            continue
+        u = ((b1[0] - a1[0]) / l1, (b1[1] - a1[1]) / l1)
+        xs = sorted((a1[0], b1[0]))
+        ys = sorted((a1[1], b1[1]))
+        for k2, a2, b2 in segs[i + 1:]:
+            if k1 == k2:
+                continue
+            if (max(a2[0], b2[0]) < xs[0] - dist_max or min(a2[0], b2[0]) > xs[1] + dist_max or
+                    max(a2[1], b2[1]) < ys[0] - dist_max or min(a2[1], b2[1]) > ys[1] + dist_max):
+                continue
+            l2 = math.dist(a2, b2)
+            if l2 < 0.5 or abs(u[0] * (b2[1] - a2[1]) - u[1] * (b2[0] - a2[0])) / l2 > 1e-3:
+                continue
+            nrm = (-u[1], u[0])
+            if abs((a2[0] - a1[0]) * nrm[0] + (a2[1] - a1[1]) * nrm[1]) > dist_max:
+                continue
+            s = [(p[0] - a1[0]) * u[0] + (p[1] - a1[1]) * u[1] for p in (a2, b2)]
+            if min(l1, max(s)) - max(0, min(s)) > 0.2:
+                n += 1
+    return n
+
+
+def validar_piezas(inf, man, formas):
+    piezas = man["piezas"]
+    inf.check(not man.get("errores"), "juntas.py sin errores", f"errores de juntas.py: {man.get('errores')}")
+    malos = [p["nombre"] for p in piezas
+             if len(formas[p["id"]].Solids) != 1 or not formas[p["id"]].isValid()]
+    inf.check(not malos, f"{len(piezas)} piezas son sólidos válidos", f"piezas no válidas: {malos}")
+    no_prisma = []
+    for p in piezas:
+        cara = exportar_svg.cara_perfil(formas[p["id"]], p["grosor"])
+        if abs(cara.Area * p["grosor"] - formas[p["id"]].Volume) > 0.5:
+            no_prisma.append(p["nombre"])
+    inf.check(not no_prisma, "todas las piezas son placas prismáticas (cortables)",
+              f"piezas que no son prismas: {no_prisma}")
+    globales = {p["id"]: fc_comun.a_global(formas[p["id"]], fc_comun.placement_de_lista(p["colocacion"]))
+                for p in piezas}
+    nombres = {p["id"]: p["nombre"] for p in piezas}
+    choques = []
+    for a, b in itertools.combinations(globales, 2):
+        if globales[a].BoundBox.intersect(globales[b].BoundBox):
+            v = globales[a].common(globales[b]).Volume
+            if v > 1e-3:
+                choques.append(f"{nombres[a]}/{nombres[b]} ({v:.2f} mm³)")
+    inf.check(not choques, "sin interferencias entre piezas montadas", f"interferencias: {choques}")
+    sin = [j for j in man["juntas"] if j["lenguetas"] == 0]
+    inf.check(not sin, f"{len(man['juntas'])} juntas, todas con lengüetas "
+              f"({sum(j['lenguetas'] for j in man['juntas'])} en total)",
+              f"{len(sin)} juntas sin lengüetas")
+    for a in man.get("avisos", []):
+        inf.avisos.append("juntas: " + a)
+
+
+def validar_svg(inf, man, formas):
+    p = man["parametros"]
+    por_id = {x["id"]: x for x in man["piezas"]}
+    vistos = {}
+    total = comparados = 0
+    for h in man["hojas"]:
+        ruta = os.path.join(comun.DIR_SVG, h["archivo"])
+        if not inf.check(os.path.exists(ruta), f"{h['archivo']} existe", f"falta {h['archivo']}"):
+            continue
+        ancho, alto, tr = comun.parsear_svg(ruta)
+        total += len(tr)
+        inf.check(abs(ancho - p["AnchoHoja"]) < 1e-6 and abs(alto - p["AltoHoja"]) < 1e-6,
+                  f"{h['archivo']}: tamaño {ancho:g}×{alto:g} mm",
+                  f"{h['archivo']}: tamaño {ancho}×{alto} distinto del tablero")
+        fuera = [(x, y) for t in tr for x, y in t["puntos"]
+                 if not (p["MargenHoja"] - 1e-6 <= x <= ancho - p["MargenHoja"] + 1e-6 and
+                         p["MargenHoja"] - 1e-6 <= y <= alto - p["MargenHoja"] + 1e-6)]
+        inf.check(not fuera, f"{h['archivo']}: todo dentro del margen de {p['MargenHoja']:g} mm",
+                  f"{h['archivo']}: {len(fuera)} puntos fuera del área útil")
+        rangos = [RANGO_TIPO[t["tipo"]] for t in tr]
+        inf.check(rangos == sorted(rangos), f"{h['archivo']}: orden de corte correcto",
+                  f"{h['archivo']}: orden de corte incorrecto")
+        dup = casi_duplicados(tr)
+        inf.check(dup == 0, f"{h['archivo']}: sin cortes duplicados",
+                  f"{h['archivo']}: {dup} segmentos de corte duplicados o casi duplicados")
+        for t in tr:
+            if t["tipo"] in ("exterior", "compartido"):
+                for pid in t["pieza"].split("+"):
+                    vistos.setdefault(pid, set()).add(h["archivo"])
+        # contorno SVG == pieza colocada (piezas sin corte común)
+        for t in tr:
+            if t["tipo"] != "exterior" or not t["cerrada"] or "+" in t["pieza"]:
+                continue
+            pz = por_id[t["pieza"]]
+            if pz["hoja"]["corte_comun"]:
+                continue
+            cara = exportar_svg.cara_perfil(formas[pz["id"]], pz["grosor"])
+            cara = exportar_svg.compensar_kerf(cara, p["Kerf"], pz["id"], []) if p["Kerf"] > 0 else cara
+            m = pz["hoja"]["matriz"]
+            t2 = exportar_svg.T2(((m[0][0], m[0][1]), (m[1][0], m[1][1])), (m[0][3], m[1][3]))
+            colocada = exportar_svg.transformar_cara(cara, t2)
+            cx, cy, a = centroide_poligono(t["puntos"])
+            ext = exterior_cara(colocada)
+            err_c = math.hypot(cx - ext[0], cy - ext[1])
+            comparados += 1
+            if abs(abs(a) - ext[2]) > max(0.5, 0.002 * ext[2]) or err_c > 0.05:
+                inf.errores.append(f"{pz['nombre']}: el contorno del SVG no coincide con la pieza "
+                                   f"(área {abs(a):.2f} vs {ext[2]:.2f}, centro a {err_c:.3f} mm)")
+    faltan = [por_id[i]["nombre"] for i in por_id if i not in vistos]
+    repetidas = [por_id[i]["nombre"] for i, hs in vistos.items() if len(hs) > 1]
+    inf.check(not faltan and not repetidas, f"las {len(por_id)} piezas están en exactamente una hoja",
+              f"piezas sin hoja: {faltan}; en varias hojas: {repetidas}")
+    inf.ok.append(f"contorno SVG = pieza colocada (área y centro) en {comparados} piezas sin corte común")
+    inf.ok.append(f"{len(man['hojas'])} hojas, {total} trayectorias, "
+                  f"{len(man.get('corte_comun', []))} parejas con corte común")
+    for a in man.get("avisos_svg", []):
+        inf.avisos.append("svg: " + a)
+    return total
+
+
+def exterior_cara(cara):
+    """(cx, cy, área) del contorno exterior de una cara 2D."""
+    import Part
+    ext = Part.Face(cara.OuterWire)
+    c = ext.CenterOfMass
+    return c.x, c.y, ext.Area
+
+
+def validar_montaje(inf, man):
+    piezas = man["piezas"]
+    sin = [p["nombre"] for p in piezas if "montaje" not in p]
+    inf.check(not sin, f"{len(man['montaje']['pasos'])} pasos de montaje para {len(piezas)} piezas",
+              f"piezas sin paso de montaje: {sin}")
+    en_pasos = [i for paso in man["montaje"]["pasos"] for i in paso["piezas"]]
+    inf.check(sorted(en_pasos) == sorted(p["id"] for p in piezas),
+              "cada pieza aparece en un único paso", "piezas repetidas o ausentes en los pasos")
+    forzadas = [p["nombre"] for p in piezas if p.get("montaje", {}).get("forzada")]
+    if forzadas:
+        inf.avisos.append(f"montaje: {len(forzadas)} piezas no tienen trayectoria recta libre "
+                          f"(se montan inclinándolas): {', '.join(forzadas)}")
+
+
+def validar_pdf(inf, man):
+    ruta = os.path.join(comun.DIR_PDF, "instrucciones-montaje.pdf")
+    if not inf.check(os.path.exists(ruta), "PDF de instrucciones generado", "falta el PDF de instrucciones"):
+        return
+    salida = subprocess.run(["pdfinfo", ruta], capture_output=True, text=True).stdout
+    paginas = int(next(l.split()[-1] for l in salida.splitlines() if l.startswith("Pages:")))
+    minimo = 1 + math.ceil(len(man["montaje"]["pasos"]) / 2) + math.ceil(len(man["hojas"]) / 2)
+    inf.check(paginas == man.get("salidas", {}).get("pdf", {}).get("paginas") and paginas >= minimo,
+              f"PDF con {paginas} páginas", f"PDF con {paginas} páginas (se esperaban ≥ {minimo})")
+
+
+def validar_animacion(inf, man, total_svg, exigir_video):
+    ruta = os.path.join(comun.DIR_TMP, "verificacion_animacion.json")
+    if not inf.check(os.path.exists(ruta), "escena de animación generada", "falta la escena de animación"):
+        return
+    v = comun.leer_json(ruta)
+    inf.check(v["piezas_en_escena"] == len(man["piezas"]),
+              f"animación: {v['piezas_en_escena']} piezas (= manifiesto)",
+              f"animación: {v['piezas_en_escena']} piezas ≠ {len(man['piezas'])}")
+    inf.check(v["lineas_svg"] == total_svg == v["objetos_linea"],
+              f"animación: {v['lineas_svg']} trayectorias (= SVG)",
+              f"animación: trayectorias {v['lineas_svg']}/{v['objetos_linea']} ≠ SVG {total_svg}")
+    inf.check(not v["errores_pose"], "animación: poses clave exactas (≤ 0,01 mm)",
+              f"animación: {len(v['errores_pose'])} poses fuera de tolerancia")
+    video = os.path.join(comun.DIR_VIDEO, "castillo.mp4")
+    if not os.path.exists(video):
+        (inf.errores if exigir_video else inf.avisos).append("vídeo no renderizado")
+        return
+    salida = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                             "-of", "default=nw=1:nk=1", video], capture_output=True, text=True).stdout
+    dur = float(salida.strip() or 0)
+    inf.check(abs(dur - v["duracion_s"]) < 0.6, f"vídeo de {dur:.1f} s",
+              f"vídeo de {dur:.1f} s (se esperaban {v['duracion_s']:.1f} s)")
+
+
+def main():
+    exigir_video = "--sin-video" not in fc_comun.args_script()
+    man = comun.leer_manifiesto()
+    formas = fc_comun.cargar_piezas_locales(man)
+    inf = Informe()
+    validar_piezas(inf, man, formas)
+    total_svg = validar_svg(inf, man, formas)
+    validar_montaje(inf, man)
+    validar_pdf(inf, man)
+    validar_animacion(inf, man, total_svg, exigir_video)
+    comun.escribir_json(os.path.join(comun.OUT, "informe_validacion.json"),
+                        {"errores": inf.errores, "avisos": inf.avisos, "correcto": inf.ok})
+    for m in inf.ok:
+        print("  OK   ", m)
+    for m in inf.avisos:
+        print("  AVISO", m)
+    for m in inf.errores:
+        print("  ERROR", m)
+    print(f"Validación: {len(inf.errores)} errores, {len(inf.avisos)} avisos, {len(inf.ok)} comprobaciones OK")
+    return 1 if inf.errores else 0
+
+
+if fc_comun.es_script_principal(__file__):
+    fc_comun.ejecutar(main)
