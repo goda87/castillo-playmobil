@@ -156,7 +156,7 @@ def main():
     pag.add(imagen(MARGEN, 66, ANCHO - 2 * MARGEN, 160, os.path.join(dir_pasos, "portada.png")))
     grosores = sorted({h["grosor"] for h in man["hojas"]})
     resumen = [
-        f"{len(piezas)} piezas de madera · {len(man['hojas'])} tableros de "
+        f"{len(piezas)} piezas de madera ({len(man['grupos'])} distintas) · {len(man['hojas'])} tableros de "
         f"{man['parametros']['AnchoHoja']:g} × {man['parametros']['AltoHoja']:g} mm",
         f"{len(man['montaje']['pasos'])} pasos de montaje · grosores: "
         + ", ".join(f"{g:g} mm" for g in grosores),
@@ -190,8 +190,13 @@ def main():
     y += 4
     pag.add(texto(MARGEN, y, "Piezas · Parts", 4.6, "bold", COLOR_TITULO))
     y += 3
-    filas = [(p["numero"], p["nombre"], f"{p['grosor']:g}", str(p["hoja"]["indice"] + 1),
-              str(p["montaje"]["paso"])) for p in piezas]
+    # una fila por número de pieza (las piezas iguales comparten número)
+    filas = []
+    for g in man["grupos"]:
+        pz = [por_id[i] for i in g["piezas"]]
+        hojas_g = sorted({p["hoja"]["indice"] + 1 for p in pz})
+        filas.append((g["numero"], g["nombre"], f"×{len(pz)}", f"{g['grosor']:g}",
+                      ", ".join(map(str, hojas_g))))
     cols = 2
     ancho_col = (ANCHO - 2 * MARGEN) / cols
 
@@ -201,18 +206,18 @@ def main():
             x = MARGEN + c * ancho_col
             pag.add(texto(x, y0 + 4, "Nº", 3, "bold", COLOR_SUAVE))
             pag.add(texto(x + 9, y0 + 4, "Pieza", 3, "bold", COLOR_SUAVE))
-            pag.add(texto(x + 62, y0 + 4, "mm", 3, "bold", COLOR_SUAVE))
-            pag.add(texto(x + 70, y0 + 4, "Hoja", 3, "bold", COLOR_SUAVE))
-            pag.add(texto(x + 80, y0 + 4, "Paso", 3, "bold", COLOR_SUAVE))
+            pag.add(texto(x + 58, y0 + 4, "Cant.", 3, "bold", COLOR_SUAVE))
+            pag.add(texto(x + 68, y0 + 4, "mm", 3, "bold", COLOR_SUAVE))
+            pag.add(texto(x + 76, y0 + 4, "Tablero", 3, "bold", COLOR_SUAVE))
             for k, f in enumerate(filas[c * por_col:(c + 1) * por_col]):
                 yy = y0 + 8.2 + k * 4.1
                 if k % 2 == 0:
                     pag.add(f'<rect x="{x - 1}" y="{yy - 3}" width="{ancho_col - 3}" height="4.1" fill="#f4efe8"/>')
                 pag.add(texto(x, yy, str(f[0]), 3, "bold"))
-                pag.add(texto(x + 9, yy, f[1][:30], 3))
-                pag.add(texto(x + 62, yy, f[2], 3))
-                pag.add(texto(x + 72, yy, f[3], 3))
-                pag.add(texto(x + 82, yy, f[4], 3))
+                pag.add(texto(x + 9, yy, f[1][:28], 3))
+                pag.add(texto(x + 58, yy, f[2], 3))
+                pag.add(texto(x + 68, yy, f[3], 3))
+                pag.add(texto(x + 76, yy, f[4][:12], 3))
         return filas[cols * por_col:]
 
     resto = tabla(pag, filas, y)
@@ -244,7 +249,9 @@ def main():
             "Lija los cantos quemados por el láser para evitar astillas.",
         ]),
         ("Consejos · Tips", [
-            "Cada pieza lleva su número grabado en la cara interior del castillo.",
+            "El número de cada pieza está grabado en el tablero junto a ella, o dentro de un "
+            "hueco que se desecha: la pieza queda limpia. Al sacarla, apunta el número a lápiz "
+            "en su cara interior si te ayuda. Las piezas iguales comparten número.",
             "Prueba cada encaje en seco antes de encolar. Las lengüetas deben entrar "
             "con una presión suave; si alguna aprieta demasiado, lija un poco.",
             "Las piezas cortadas con corte común (bordes compartidos) encajan con algo más "
@@ -278,7 +285,10 @@ def main():
             titulo = paso["titulo"] + (f" ×{len(pz)}" if len(pz) > 1 else "")
             pag.add(texto(MARGEN + 17, y0 + 6, titulo + ("  ⚠" if forzada else ""), 5, "bold", COLOR_TITULO))
             es, en = DIRECCION[paso["direccion"]]
-            numeros = ", ".join(str(p["numero"]) for p in pz)
+            cuenta = {}
+            for p in pz:
+                cuenta[p["numero"]] = cuenta.get(p["numero"], 0) + 1
+            numeros = ", ".join(f"{n}" + (f" ×{c}" if c > 1 else "") for n, c in cuenta.items())
             pag.add(texto(MARGEN + 17, y0 + 12,
                           f"Piezas nº {numeros} · entra {es} / {en}", 3.5, color=COLOR_TEXTO))
             ruta = os.path.join(dir_pasos, f"paso_{paso['numero']:03d}.png")

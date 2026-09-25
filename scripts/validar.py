@@ -4,7 +4,8 @@ Comprueba (errores → el build falla; avisos → se informan):
   Piezas     cada pieza es un sólido válido y un prisma (placa cortable);
              no hay interferencias entre piezas montadas.
   Juntas     todas las juntas tienen lengüetas.
-  SVG        cada pieza está en una sola hoja; todo dentro del área útil
+  SVG        cada pieza está en una sola hoja y tiene su número, que no
+             queda grabado sobre ninguna pieza; todo dentro del área útil
              (margen); sin trayectorias de corte duplicadas o casi
              duplicadas; orden de corte marcado → huecos → compartido →
              exterior; el contorno del SVG coincide con la pieza colocada
@@ -142,6 +143,34 @@ def validar_svg(inf, man, formas):
         dup = casi_duplicados(tr)
         inf.check(dup == 0, f"{h['archivo']}: sin cortes duplicados",
                   f"{h['archivo']}: {dup} segmentos de corte duplicados o casi duplicados")
+        # números: uno por pieza y nunca sobre el material de una pieza
+        colocadas = {}
+        for pid in h["piezas"]:
+            pz = por_id[pid]
+            m = pz["hoja"]["matriz"]
+            t2 = exportar_svg.T2(((m[0][0], m[0][1]), (m[1][0], m[1][1])), (m[0][3], m[1][3]))
+            colocadas[pid] = exportar_svg.transformar_cara(
+                exportar_svg.cara_perfil(formas[pid], pz["grosor"]), t2)
+        con_numero = {}
+        sobre_pieza = []
+        for t in tr:
+            if t["tipo"] != "numero":
+                continue
+            con_numero[t["pieza"]] = con_numero.get(t["pieza"], 0) + 1
+            pts = t["puntos"]
+            muestras = pts + [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(pts, pts[1:])]
+            for x, y in muestras:
+                v = fc_comun.V(x, y, 0)
+                for pid, cara in colocadas.items():
+                    bbc = cara.BoundBox
+                    if bbc.XMin <= x <= bbc.XMax and bbc.YMin <= y <= bbc.YMax and \
+                            cara.isInside(v, 1e-6, True):
+                        sobre_pieza.append(por_id[pid]["nombre"])
+        sin_numero = [por_id[i]["nombre"] for i in h["piezas"] if i not in con_numero]
+        inf.check(not sin_numero, f"{h['archivo']}: todas las piezas tienen número",
+                  f"{h['archivo']}: piezas sin número: {sin_numero}")
+        inf.check(not sobre_pieza, f"{h['archivo']}: ningún número queda grabado sobre una pieza",
+                  f"{h['archivo']}: números grabados sobre piezas: {sorted(set(sobre_pieza))}")
         for t in tr:
             if t["tipo"] in ("exterior", "compartido"):
                 for pid in t["pieza"].split("+"):
@@ -183,6 +212,18 @@ def exterior_cara(cara):
     ext = Part.Face(cara.OuterWire)
     c = ext.CenterOfMass
     return c.x, c.y, ext.Area
+
+
+def validar_grupos(inf, man):
+    """Piezas con el mismo número: mismo grosor y misma área."""
+    por_num = {}
+    for p in man["piezas"]:
+        por_num.setdefault(p["numero"], []).append(p)
+    malos = [n for n, ps in por_num.items()
+             if len({x["grosor"] for x in ps}) > 1 or
+             max(x["volumen"] for x in ps) - min(x["volumen"] for x in ps) > 0.5]
+    inf.check(not malos, f"{len(por_num)} números de pieza; las piezas con el mismo número son iguales",
+              f"números compartidos por piezas distintas: {malos}")
 
 
 def validar_montaje(inf, man):
@@ -241,6 +282,7 @@ def main():
     inf = Informe()
     validar_piezas(inf, man, formas)
     total_svg = validar_svg(inf, man, formas)
+    validar_grupos(inf, man)
     validar_montaje(inf, man)
     validar_pdf(inf, man)
     validar_animacion(inf, man, total_svg, exigir_video)

@@ -188,7 +188,7 @@ def main():
 
     explicito = all(p["paso_modelo"] > 0 for p in piezas)
     if explicito:
-        orden = sorted(ids, key=lambda i: (por_id[i]["paso_modelo"], por_id[i]["numero"]))
+        orden = sorted(ids, key=lambda i: (por_id[i]["paso_modelo"], i))
         movimientos = []
         for k, pid in enumerate(orden):
             presentes = set(orden[:k])
@@ -208,7 +208,7 @@ def main():
                 # la base antes que las paredes que se apoyan en ella)
                 candidatos.append(((-round(o.bb[2][0] / 10), -round(o.bb[2][1] / 100),
                                     len(choques), por_id[pid]["objeto"],
-                                    por_id[pid]["numero"]), pid, d, choques))
+                                    pid), pid, d, choques))
             _, pid, d, choques = min(candidatos)
             retiradas.append((pid, d, choques))
             restantes.remove(pid)

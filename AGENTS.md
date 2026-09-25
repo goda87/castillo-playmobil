@@ -225,8 +225,19 @@ Estado: **implementado** en `scripts/exportar_svg.py`:
   queda floja en ~`Kerf` → se encola (lo indica el PDF).
 - Nesting MaxRects con giros de 90°; se prueban 5 órdenes y se elige el de
   menos tableros.
-- Número de pieza grabado (fuente de trazo propia, capa azul) en la cara
-  interior (la que queda hacia arriba en el tablero).
+- **Número de pieza** (fuente de trazo propia, capa azul) grabado **fuera
+  del material de la pieza**, para que no se vea en el castillo: primero
+  dentro de un hueco de la propia pieza (ventana, ranura… que se desecha);
+  si no cabe, junto a la pieza en un hueco libre de su rectángulo; si
+  tampoco, en una franja de ~7 mm reservada debajo de ella. Siempre a
+  ≥ 1 mm del corte. `validar.py` comprueba que ningún trazo cae sobre una
+  pieza y que cada pieza tiene su número.
+- **Piezas iguales comparten número**: mismo grosor y mismo perfil 2D (ya
+  con juntas), comparando girado y volteado (diferencia de área
+  < 0,05 mm²). El número es `numero` en el manifiesto; `id` (`P001`…)
+  sigue siendo único por pieza física. Hay que numerar tras las juntas:
+  piezas iguales en el diseño con juntas distintas llevan números
+  distintos.
 - Capa de grabado de piedra: pendiente (tarea 8).
 
 Script `scripts/exportar_svg.py`:
@@ -265,8 +276,8 @@ Script `scripts/exportar_svg.py`:
   - Rojo `#FF0000`, trazo fino: **corte**.
   - Azul `#0000FF`: **marcado vectorial** (líneas de ayuda, numeración).
   - Negro relleno: **grabado raster** (trama de piedra).
-- Grabar un identificador pequeño en cada pieza (cara interior) para el
-  montaje.
+- Identificar cada pieza con un número grabado que no quede visible en la
+  pieza terminada (ver «Estado»).
 - Salida en mm reales (`width="…mm"`, `viewBox` en mm).
 - Generar también un resumen (lista de piezas, cantidades, hojas).
 - El proceso completo es reproducible con `python3 scripts/build.py`
@@ -372,8 +383,8 @@ Contenido:
 - **Pasos de montaje** ordenados, uno por página o media página:
   - vista isométrica del conjunto hasta ese paso, con las piezas **nuevas
     resaltadas** (color) y las ya montadas en gris;
-  - IDs de las piezas que intervienen (los mismos que van grabados en la
-    madera);
+  - números de las piezas que intervienen (los mismos que van grabados en
+    el tablero; las piezas iguales comparten número);
   - notas: encolar o no, orientación de la cara grabada, lado interior.
 - **Pasos específicos**: colocación de imanes y **polaridad** de cada
   pareja (fachada izquierda), montaje del puente levadizo y su cadena/torno,

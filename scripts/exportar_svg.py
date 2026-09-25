@@ -5,7 +5,9 @@ un SVG por tablero en out/svg/<grosor>mm_hoja<N>.svg:
 
 - Perfil 2D de cada pieza (corte por su plano medio).
 - Compensación de kerf (el contorno crece kerf/2, los huecos encogen).
-- Número de pieza grabado en la cara interior (marcado vectorial, azul).
+- Número de pieza (marcado vectorial, azul) fuera del material de la pieza:
+  dentro de un hueco que se desecha o junto a ella en el tablero. Las
+  piezas iguales (mismo perfil, girado o volteado) comparten número.
 - Corte común: las parejas unidas por peine de esquina con el mismo grosor
   se colocan encajadas y su borde compartido se corta una sola vez (esas
   piezas no llevan compensación de kerf; la junta queda floja en kerf).
@@ -154,10 +156,14 @@ def trazos_numero(numero, altura):
     return trazos, x - (AVANCE - 0.6) * altura
 
 
-def colocar_numero(cara, numero, altura_max):
-    """Busca dónde cabe el número dentro de la cara (lejos de bordes)."""
+def colocar_numero(cara, numero, altura_max, cerca=None):
+    """Busca dónde cabe el número dentro de la cara (lejos de sus bordes).
+
+    Prueba primero las posiciones más cercanas a `cerca` (por defecto el
+    centro de la cara). Devuelve (trazos, caja) o None.
+    """
     bb = cara.BoundBox
-    c = cara.CenterOfMass
+    c = cerca if cerca is not None else cara.CenterOfMass
     for altura in (altura_max, altura_max * 0.75, altura_max * 0.5):
         trazos, ancho = trazos_numero(numero, altura)
         for giro in (0, 90):
@@ -181,8 +187,108 @@ def colocar_numero(cara, numero, altura_max):
                                           (x + w + margen, y + h + margen), (x - margen, y + h + margen)])
                 if caja.cut(cara).Area < 1e-6:
                     t = traslacion(x, y) if giro == 0 else traslacion(x + w, y).compose(rotacion(90))
-                    return [[t(p) for p in tr] for tr in trazos]
+                    return [[t(p) for p in tr] for tr in trazos], caja
     return None
+
+
+def rectangulo(x0, y0, x1, y1):
+    return cara_desde_puntos([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+
+
+def etiquetar_unidad(u, numeros, p):
+    """Coloca el número de cada pieza de la unidad donde no quede en la pieza.
+
+    1. Dentro de un hueco de la propia pieza (el recorte se desecha).
+    2. Fuera de la pieza, en un hueco libre del rectángulo de la unidad.
+    3. Fuera de la pieza, en una franja que se añade debajo de la unidad.
+    Siempre a una distancia >= margen del contorno de corte.
+    Devuelve [(pid, trazos)] en coordenadas de la unidad.
+    """
+    altura = p["AlturaTexto"]
+    franja = altura + 3.0
+    caras_u = [c for _, _, c in u["piezas"]]
+    union = caras_u[0] if len(caras_u) == 1 else unir(caras_u[0].fuse(caras_u[1:]))
+    bb = union.BoundBox
+    ocupado = []
+    etiquetas = []
+
+    def libre(zona):
+        for caja in ocupado:
+            zona = zona.cut(caja)
+        return zona.Faces
+
+    for pid, _, cara in u["piezas"]:
+        numero = numeros[pid]
+        c = cara.CenterOfMass
+        huecos = sorted((Part.Face(w) for w in cara.Wires if not w.isSame(cara.OuterWire)),
+                        key=lambda f: -f.Area)
+        zonas = [f for h in huecos for f in libre(h)]
+        fuera = libre(rectangulo(bb.XMin, bb.YMin, bb.XMax, bb.YMax).cut(union))
+        zonas += sorted(fuera, key=lambda f: f.distToShape(Part.Vertex(c))[0])
+        con_franja = libre(rectangulo(bb.XMin, bb.YMin - franja, bb.XMax, bb.YMax).cut(union))
+        zonas += sorted(con_franja, key=lambda f: f.distToShape(Part.Vertex(c))[0])
+        for zona in zonas:
+            if zona.Area < altura * altura:
+                continue
+            r = colocar_numero(zona, numero, altura, cerca=c)
+            if r is not None:
+                trazos, caja = r
+                etiquetas.append((pid, trazos))
+                ocupado.append(caja)
+                break
+        else:
+            raise RuntimeError(f"{pid}: no hay sitio para el número de pieza")
+    return etiquetas
+
+
+# --- Piezas iguales ---------------------------------------------------------------
+
+def firma(cara):
+    huecos = sorted(round(Part.Face(w).Area, 1) for w in cara.Wires if not w.isSame(cara.OuterWire))
+    return (round(cara.Area, 1), round(cara.OuterWire.Length, 1), tuple(huecos))
+
+
+def congruentes(a, b, tol=0.05):
+    """¿Coinciden los perfiles a y b girando o dando la vuelta a la pieza?"""
+    pb = puntos_hilo(b.OuterWire)
+    aristas_b = [(pb[i], pb[(i + 1) % len(pb)]) for i in range(len(pb))]
+    for volteada in (False, True):
+        cara = a
+        if volteada:
+            cara = a.mirror(V(0, 0, 0), V(1, 0, 0)).Faces[0]
+            if cara.normalAt(0, 0).z < 0:
+                cara.reverse()
+        pa = puntos_hilo(cara.OuterWire)
+        i = max(range(len(pa)), key=lambda k: math.dist(pa[k], pa[(k + 1) % len(pa)]))
+        p0, p1 = pa[i], pa[(i + 1) % len(pa)]
+        largo = math.dist(p0, p1)
+        ang_a = math.atan2(p1[1] - p0[1], p1[0] - p0[0])
+        candidatas = [e for e in aristas_b if abs(math.dist(*e) - largo) < 1e-3][:40]
+        for q0, q1 in candidatas:
+            for s0, s1 in ((q0, q1), (q1, q0)):
+                giro = math.degrees(math.atan2(s1[1] - s0[1], s1[0] - s0[0]) - ang_a)
+                r = rotacion(giro)
+                rp = r(p0)
+                t = T2(r.r, (s0[0] - rp[0], s0[1] - rp[1]))
+                movida = transformar_cara(cara, t)
+                if movida.cut(b).Area < tol and b.cut(movida).Area < tol:
+                    return True
+    return False
+
+
+def agrupar_iguales(piezas, caras):
+    """Número por grupo de piezas iguales (mismo grosor y mismo perfil)."""
+    grupos = []  # [(grosor, firma, cara, [ids])]
+    for x in piezas:
+        cara, f = caras[x["id"]], firma(caras[x["id"]])
+        for g in grupos:
+            if g[0] == x["grosor"] and g[1] == f and congruentes(cara, g[2]):
+                g[3].append(x["id"])
+                break
+        else:
+            grupos.append((x["grosor"], f, cara, [x["id"]]))
+    numeros = {pid: n for n, g in enumerate(grupos, 1) for pid in g[3]}
+    return numeros, [g[3] for g in grupos]
 
 
 # --- Corte común ----------------------------------------------------------------
@@ -517,8 +623,13 @@ def main():
         unidades.append({"nombre": piezas[pid]["nombre"], "piezas": [(pid, T2(), cara)],
                          "pareja": False})
 
+    numeros, grupos = agrupar_iguales(man["piezas"], caras)
     for u in unidades:
+        u["etiquetas"] = etiquetar_unidad(u, numeros, p)
         bb = Part.makeCompound([c for _, _, c in u["piezas"]]).BoundBox
+        for _, trazos in u["etiquetas"]:
+            for x, y in (q for tr in trazos for q in tr):
+                bb.add(V(x, y, 0))
         u["bb"] = bb
         u["w"], u["h"] = bb.XLength, bb.YLength
 
@@ -546,14 +657,9 @@ def main():
                     exteriores.append((pid, ext))
                     for hueco in huecos:
                         trayectorias["huecos"].append((pid, "hueco", hueco, True))
-                    # número de pieza sobre la cara sin kerf
-                    cara_sin_kerf = transformar_cara(caras[pid], t_total)
-                    marcas = colocar_numero(cara_sin_kerf, piezas[pid]["numero"], p["AlturaTexto"])
-                    if marcas is None:
-                        avisos.append(f"{piezas[pid]['nombre']}: no cabe el número de pieza")
-                    else:
-                        for tr in marcas:
-                            trayectorias["marcado"].append((pid, "numero", tr, False))
+                for pid, trazos in u["etiquetas"]:
+                    for tr in trazos:
+                        trayectorias["marcado"].append((pid, "numero", [t_u(q) for q in tr], False))
                 if u["pareja"]:
                     (ida, ea), (idb, eb) = exteriores
                     comp, solo_a, solo_b = trayectorias_pareja(ea, eb)
@@ -594,14 +700,18 @@ def main():
 
     indice_hoja = {h["archivo"]: h["indice"] for h in hojas_manifiesto}
     for x in man["piezas"]:
+        x["numero"] = numeros[x["id"]]
         nombre, _, t = colocaciones[x["id"]]
         x["hoja"] = {"archivo": nombre, "indice": indice_hoja[nombre], "matriz": t.matriz4(),
                      "corte_comun": x["id"] in en_pareja}
     man["hojas"] = hojas_manifiesto
     man["corte_comun"] = [[par["A"], par["B"]] for par in parejas]
+    man["grupos"] = [{"numero": numeros[ids[0]], "piezas": ids, "grosor": piezas[ids[0]]["grosor"],
+                      "nombre": piezas[ids[0]]["label"]} for ids in grupos]
     man["avisos_svg"] = avisos
     comun.escribir_manifiesto(man)
-    print(f"{len(hojas_manifiesto)} hojas, {len(parejas)} parejas con corte común.")
+    print(f"{len(hojas_manifiesto)} hojas, {len(parejas)} parejas con corte común, "
+          f"{len(grupos)} piezas distintas (numeradas 1–{len(grupos)}).")
     for a in avisos:
         print("AVISO:", a)
 
