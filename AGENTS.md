@@ -119,11 +119,26 @@ Script `scripts/exportar_svg.py`:
 - `FachadaIzquierda` debe poder retirarse fácilmente para que los niños
   metan la mano en las naves.
 - Sin cola ni juntas de peine fijas: lengüetas de posicionamiento que
-  apoyen en la base/estructura + **imanes de neodimio** (p. ej. discos
-  8×3 mm) en alojamientos. Pareja de imán en la estructura (o chapa/tornillo
-  de acero).
-- Alojamientos: piezas láser apiladas o soportes impresos en 3D, porque el
-  grosor de 4 mm no admite el imán embutido.
+  apoyen en la base/estructura + **imanes de neodimio** en alojamientos.
+  Pareja de imán en la estructura (o chapa/tornillo de acero).
+- **Imanes disponibles: rectangulares 19 × 9 × 1,5 mm** (usar estos).
+  Definir sus medidas en un VarSet `Iman` (`Largo`, `Ancho`, `Grosor`,
+  `Holgura`) para que los alojamientos sean paramétricos.
+- Alojamientos (el imán de 1,5 mm cabe en el grosor de la madera):
+  - Cajeado grabado por láser de 1,5 mm de profundidad en la placa de 4 mm
+    (capa de grabado aparte en el SVG), imán pegado con cianoacrilato/epoxi; o
+  - hueco pasante de 19 × 9 mm (+ holgura) en una placa de 3 mm pegada
+    detrás, cerrado con otra capa; o
+  - soporte impreso en 3D con el hueco del imán.
+- Colocar el imán enrasado o ligeramente hundido (≤0,5 mm) para que las
+  caras se toquen; cuidar la **polaridad** de cada pareja (marcarla en el
+  plano de montaje).
+- **Seguridad infantil**: los imanes de neodimio son peligrosos si se
+  tragan; deben quedar bien pegados y, si es posible, tapados por una capa
+  fina de madera (la atracción a través de ~1 mm sigue siendo suficiente).
+- Mínimo 2 parejas por lado (p. ej. 4 en total) repartidas en los soportes
+  `SoportesFachadaIzquierda`/`SoportesMuroIzquierdaExt`; ajustar según
+  sujeción real.
 - Añadir un asidero o hueco para los dedos. Robusto para niños.
 
 ### 5. Puente levadizo en la puerta delantera
