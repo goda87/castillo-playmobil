@@ -13,6 +13,33 @@ El diseño vive en FreeCAD y debe ser **paramétrico**: se modifica el modelo,
 se vuelve a ejecutar el script automático y se obtienen de nuevo las juntas y
 los ficheros de corte correctos, sin trabajo manual.
 
+## Referencias de estilo (`referencias/`)
+
+Imágenes conceptuales (no son planos: no sacar medidas de ellas).
+
+- `ConceptoCastillo.jpeg` — aspecto del castillo terminado:
+  - Madera **teñida oscura** (marrón grisáceo envejecido), no madera natural.
+  - **Sillería grabada** en todas las caras exteriores: hiladas regulares
+    de sillares rectangulares, llagas alternas, junta bien marcada.
+  - **Ventanas góticas** de arco apuntado (lancetas), a menudo geminadas,
+    con **tracería calada** (tréboles, rosetón) en los ventanales grandes
+    de la nave/fachada central.
+  - Torres con **almenas** y **matacanes sobre ménsulas** escalonadas.
+  - Puerta principal en arco apuntado con **puente levadizo** gris
+    (candidato a impresión 3D) colgado de cadenas/varillas.
+  - Figuras Playmobil en almenas y balcones: los pasos de ronda deben
+    admitir figuras de pie.
+- `conceptoPlanos.jpeg` — estilo de la documentación y de la hoja de
+  despiece:
+  - Plano en fondo blanco con título ("Cortar con láser – Castillo gótico
+    grande – Escala Playmobil"), vistas de piezas planas y **vista
+    isométrica / explosionada** del conjunto.
+  - Rótulos **bilingües ES/EN** y pasos numerados con número en círculo
+    (① Puente levadizo, ② Torre principal…).
+  - Figura Playmobil dibujada como referencia de escala.
+  - Guía de ensamblaje tipo cuadernillo con isométricas en el color de la
+    madera. Tomarlo como referencia para el PDF de la tarea 9.
+
 ## Contenido del repositorio
 
 | Fichero | Descripción |
