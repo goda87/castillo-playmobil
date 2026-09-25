@@ -2,9 +2,12 @@
 
 Renderiza en out/tmp/pasos/:
   portada.png       castillo completo
-  paso_NNN.png      montaje hasta el paso NNN: piezas ya montadas en madera,
-                    las nuevas resaltadas, separadas en su dirección de
-                    inserción y con una flecha que indica el movimiento.
+  paso_NNN.png      el contexto del paso (el castillo, o el subconjunto que
+                    se monta aparte) con las piezas ya colocadas en madera y
+                    las nuevas resaltadas, separadas a lo largo de su
+                    trayectoria de montaje, con flechas: primero el
+                    acercamiento y después los recorridos cortos (encajar
+                    lengüetas), exagerados para que se vean.
 
 Uso: blender -b -P scripts/render_pasos.py [-- --preview]
 """
@@ -20,39 +23,35 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blender_escena as be  # noqa: E402
 import comun  # noqa: E402
 
-SEPARACION = 45.0  # mm que se separan las piezas nuevas de su sitio
+SEPARACION = 45.0      # mm mínimos de acercamiento dibujado
+TRAMO_VISIBLE = 14.0   # mm mínimos con que se dibuja un recorrido corto
 
 
 def args():
     return sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
 
-def flecha(raiz, origen, direccion, largo, material):
+def flecha(raiz, origen, direccion, largo, material, grosor=None):
     """Flecha (cilindro + cono) en mm, de `origen` en `direccion`."""
     d = Vector(direccion).normalized()
     rot = d.to_track_quat("Z", "Y")
-    grosor = max(1.2, largo * 0.05)
-    bpy.ops.mesh.primitive_cylinder_add(radius=grosor, depth=largo * 0.7, vertices=16)
+    grosor = grosor or max(1.2, largo * 0.05)
+    punta_largo = min(largo * 0.35, grosor * 7)
+    bpy.ops.mesh.primitive_cylinder_add(radius=grosor, depth=largo - punta_largo, vertices=16)
     tallo = bpy.context.object
     tallo.rotation_mode = "QUATERNION"
     tallo.rotation_quaternion = rot
-    tallo.location = Vector(origen) + d * (largo * 0.35)
-    bpy.ops.mesh.primitive_cone_add(radius1=grosor * 2.6, depth=largo * 0.3, vertices=24)
+    tallo.location = Vector(origen) + d * ((largo - punta_largo) / 2)
+    bpy.ops.mesh.primitive_cone_add(radius1=grosor * 2.6, depth=punta_largo, vertices=24)
     punta = bpy.context.object
     punta.rotation_mode = "QUATERNION"
     punta.rotation_quaternion = rot
-    punta.location = Vector(origen) + d * (largo * 0.85)
+    punta.location = Vector(origen) + d * (largo - punta_largo / 2)
     for o in (tallo, punta):
         o.parent = raiz
         o.data.materials.append(material)
         o.name = "Flecha"
     return [tallo, punta]
-
-
-def centro_pieza(obj):
-    m = obj.matrix_local
-    esquinas = [m @ Vector(c) for c in obj.bound_box]
-    return sum(esquinas, Vector()) / 8
 
 
 def caja(objs):
@@ -76,13 +75,23 @@ def encuadrar(cam, objetivo, lo, hi, azimut, elevacion=32, lente=50):
     objetivo.location = be.mm(c)
 
 
+def recorrido_dibujado(vectores, tam):
+    """Desplazamientos exagerados de cada tramo (el último es el acercamiento)."""
+    salida = Vector(vectores[-1]).normalized() * max(SEPARACION, 0.12 * tam)
+    cortos = []
+    for v in vectores[:-1]:
+        v = Vector(v)
+        cortos.append(v.normalized() * max(v.length, TRAMO_VISIBLE))
+    return cortos, salida
+
+
 def main():
     preview = "--preview" in args()
     man = comun.leer_manifiesto()
-    salida = os.path.join(comun.DIR_TMP, "pasos")
-    os.makedirs(salida, exist_ok=True)
-    for f in os.listdir(salida):
-        os.remove(os.path.join(salida, f))
+    salida_dir = os.path.join(comun.DIR_TMP, "pasos")
+    os.makedirs(salida_dir, exist_ok=True)
+    for f in os.listdir(salida_dir):
+        os.remove(os.path.join(salida_dir, f))
 
     be.limpiar_escena()
     raiz = be.raiz_mm()
@@ -100,46 +109,55 @@ def main():
     esc = bpy.context.scene
     bpy.context.view_layer.update()
 
-    centro_c = Vector(man["castillo"]["centro"])
     lo, hi = caja(objetos.values())
     encuadrar(cam, objetivo, lo, hi, -62, 26)
-    esc.render.filepath = os.path.join(salida, "portada.png")
+    esc.render.filepath = os.path.join(salida_dir, "portada.png")
     bpy.ops.render.render(write_still=True)
 
     por_id = {p["id"]: p for p in man["piezas"]}
-    montadas = []
-    for paso in man["montaje"]["pasos"]:
-        nuevas = paso["piezas"]
-        visibles = set(montadas) | set(nuevas)
+    mont = man["montaje"]
+    movs = mont["movimientos"]
+    presentes = {}
+    for paso in mont["pasos"]:
+        ctx = presentes.setdefault(paso["contexto"], [])
+        moviles = [pid for i in paso["movimientos"] for pid in movs[i]["ids"]]
+        visibles = set(ctx) | set(moviles)
         for pid, o in objetos.items():
             o.hide_render = pid not in visibles
-            o.data.materials[0] = resalte if pid in nuevas else madera
-        flechas = []
-        for pid in nuevas:
-            o = objetos[pid]
-            final = be.matriz(por_id[pid]["colocacion"])
-            salida_v = Vector(por_id[pid]["montaje"]["vector_salida"])
-            be.pose(o, final)
-            o.location = o.location + salida_v * SEPARACION
-            bpy.context.view_layer.update()
-            flechas += flecha(raiz, centro_pieza(o) + salida_v * 4, -salida_v, SEPARACION * 0.8,
-                              mat_flecha)
+            o.data.materials[0] = resalte if pid in moviles else madera
+            be.pose(o, be.matriz(por_id[pid]["colocacion"]))
         bpy.context.view_layer.update()
-        # cámara: desde el lado de las piezas nuevas, encuadrando lo visible
-        cn = sum((centro_pieza(objetos[i]) for i in nuevas), Vector()) / len(nuevas)
-        rel = cn - centro_c
+        flechas = []
+        for i in paso["movimientos"]:
+            m = movs[i]
+            lo_m, hi_m = caja([objetos[pid] for pid in m["ids"]])
+            centro = (lo_m + hi_m) / 2
+            cortos, acercamiento = recorrido_dibujado(m["vectores"], (hi_m - lo_m).length)
+            desp = sum(cortos, Vector()) + acercamiento
+            for pid in m["ids"]:
+                objetos[pid].location = objetos[pid].location + desp
+            grosor = max(1.2, min(3.5, (hi_m - lo_m).length * 0.006))
+            # acercamiento, luego los tramos cortos en orden inverso
+            punto = centro + desp
+            flechas += flecha(raiz, punto, -acercamiento, acercamiento.length * 0.85, mat_flecha, grosor)
+            punto = punto - acercamiento
+            for v in reversed(cortos):
+                flechas += flecha(raiz, punto, -v, v.length, mat_flecha, grosor)
+                punto = punto - v
+        bpy.context.view_layer.update()
+        nuevas = [objetos[pid] for pid in moviles]
+        cn = sum(((lambda b: (b[0] + b[1]) / 2)(caja([o])) for o in nuevas), Vector()) / len(nuevas)
+        lo, hi = caja([objetos[pid] for pid in visibles] + flechas)
+        rel = cn - (lo + hi) / 2
         azimut = math.degrees(math.atan2(rel.y, rel.x)) if rel.xy.length > 30 else -62
         azimut = max(min(azimut, -20), -160) if rel.y < 60 else azimut
-        lo, hi = caja([objetos[i] for i in visibles] + flechas)
         encuadrar(cam, objetivo, lo, hi, azimut, 30)
-        esc.render.filepath = os.path.join(salida, f"paso_{paso['numero']:03d}.png")
+        esc.render.filepath = os.path.join(salida_dir, f"paso_{paso['numero']:03d}.png")
         bpy.ops.render.render(write_still=True)
         for f in flechas:
             bpy.data.objects.remove(f, do_unlink=True)
-        for pid in nuevas:
-            be.pose(objetos[pid], be.matriz(por_id[pid]["colocacion"]))
-        montadas += nuevas
-        print(f"paso {paso['numero']}/{len(man['montaje']['pasos'])}", flush=True)
+        ctx += moviles
+        print(f"paso {paso['numero']}/{len(mont['pasos'])}", flush=True)
 
 
 main()

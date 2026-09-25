@@ -2,22 +2,31 @@
 
 Guion (AGENTS.md, tarea 10):
   1. castillo completo, cámara girando
-  2. despiece: cada pieza sale por su dirección de montaje (orden inverso)
-  3. vuelo de cada pieza a su posición exacta en su tablero (nesting real)
-  4. las piezas se funden en el dibujo del SVG (geometría leída de out/svg)
-  5. corte: un cabezal por tablero recorre las trayectorias en el orden real;
+  2. despiece: el montaje al revés; cada pieza (o subconjunto) sale por su
+     trayectoria real y vuela a su posición exacta en su tablero (los
+     subconjuntos, a su zona de montaje aparte, donde se desmontan)
+  3. las piezas se funden en el dibujo del SVG (geometría leída de out/svg)
+  4. corte: un cabezal por tablero recorre las trayectorias en el orden real;
      la duración de cada trayectoria es proporcional a su longitud (mismo
      factor de tiempo para todos los tableros)
-  6. extracción de las piezas
-  7. montaje en el orden de los pasos: cada pieza sube, pasa por encima del
-     castillo, baja por fuera y entra en línea recta por su dirección de
-     inserción hasta su `colocacion` exacta
-  8. castillo terminado, cámara girando
+  5. extracción de las piezas
+  6. montaje en el orden de out/manifest.json → montaje.movimientos
+  7. castillo terminado, cámara girando
+
+Cada movimiento de montaje tiene cuatro fases: subida vertical desde el
+tablero (o desde la zona de montaje aparte), vuelo por encima de todo a la
+altura segura (`zona.z_seguro` + radio de la pieza, así puede girar sin
+tocar nada), bajada vertical hasta el final de su trayectoria y el
+recorrido exacto de la trayectoria (`vectores`, al revés) hasta su sitio.
+Las trayectorias se han comprobado con la geometría exacta en
+secuencia_montaje.py. Los vuelos se programan para que ninguna caja
+envolvente de una pieza en movimiento toque la de otra pieza (quieta o
+moviéndose a la vez); si no, el movimiento siguiente espera.
 
 Precisión: las piezas son las mallas exportadas de FreeCAD (con juntas), se
 mueven como sólidos rígidos (posición + cuaternión, interpolación lineal
 entre claves) y sus poses clave son las matrices del manifiesto. Al final se
-comprueban las poses en los fotogramas clave y se escribe
+comprueban las poses en los fotogramas clave y los vuelos, y se escribe
 out/tmp/verificacion_animacion.json (lo revisa validar.py).
 
 Uso:
@@ -38,13 +47,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blender_escena as be  # noqa: E402
 import comun  # noqa: E402
 
-DURACION = {  # segundos
-    "inicio": 4.0, "despiece": 4.0, "vuelo": 5.5, "a2d": 3.0, "corte": 14.0,
-    "extraccion": 3.0, "paso_montaje": 0.32, "vuelo_montaje": 2.2, "final": 5.0,
-}
+DURACION = {"inicio": 4.0, "a2d": 3.0, "corte": 14.0, "extraccion": 3.0, "final": 5.0}
+# fases de cada movimiento de montaje (s); el despiece va más deprisa
+T_SUBIDA, T_VUELO, T_BAJADA = 0.22, 0.38, 0.22
+T_TRAMO_MIN, VEL_TRAMO = 0.14, 1400.0     # s, mm/s
+FACTOR_DESPIECE = 0.4
+MUESTRAS_VUELO = 8                         # claves del vuelo (el giro sigue una recta)
+PASO_ESPERA = 0.04                         # s que se retrasa un movimiento si chocaría
 SEP_TABLEROS = 120.0
 COLUMNAS = 4
 ELEVACION_EXTRAE = 60.0
+HUECO_TABLEROS = 250.0
 
 
 def args():
@@ -145,12 +158,177 @@ def visibilidad(objs, fotograma, visible):
         o.keyframe_insert("hide_viewport", frame=fotograma)
 
 
+# --- Cajas envolventes (mm) --------------------------------------------------------
+
+def caja_pose(esquinas, m):
+    pts = [m @ c for c in esquinas]
+    return [min(p[i] for p in pts) for i in range(3)] + [max(p[i] for p in pts) for i in range(3)]
+
+
+def unir(*cajas):
+    return [min(c[i] for c in cajas) for i in range(3)] + [max(c[i] for c in cajas) for i in range(3, 6)]
+
+
+def se_tocan(a, b, margen=1.0):
+    return all(a[i] < b[i + 3] + margen and b[i] < a[i + 3] + margen for i in range(3))
+
+
+# --- Movimientos -------------------------------------------------------------------
+
+class Movimiento:
+    """Poses clave (relativas al inicio) de un movimiento de montaje.
+
+    `fases`: lista de (nombre, duración, {pid: matriz final de la fase}),
+    empezando en las poses `inicio`. Las cajas de cada fase sirven para
+    programar sin choques.
+    """
+
+    def __init__(self, ids, inicio, fases, esquinas, cercanas):
+        self.ids = ids
+        self.inicio = inicio
+        self.fases = fases
+        self.esquinas = esquinas
+        self.cercanas = cercanas   # fases junto al castillo/subconjunto (comprobadas en FreeCAD)
+        self.duracion = sum(d for _, d, _ in fases)
+
+    def cajas(self):
+        """[(t0, t1, caja, nombre)] relativas al inicio del movimiento."""
+        salida, t = [], 0.0
+        prev = self.inicio
+        for nombre, dur, poses in self.fases:
+            cs = [caja_pose(self.esquinas[pid], prev[pid]) for pid in self.ids]
+            cs += [caja_pose(self.esquinas[pid], poses[pid]) for pid in self.ids]
+            if nombre == "vuelo":
+                cs += [self.caja_vuelo]
+            salida.append((t, t + dur, unir(*cs), nombre))
+            t += dur
+            prev = poses
+        return salida
+
+    def invertir(self, factor):
+        """El mismo movimiento hacia atrás (despiece), más rápido."""
+        poses = [self.inicio] + [p for _, _, p in self.fases]
+        nombres = [n for n, _, _ in self.fases]
+        durs = [d for _, d, _ in self.fases]
+        fases = []
+        for i in range(len(self.fases) - 1, -1, -1):
+            fases.append((nombres[i], durs[i] * factor, poses[i]))
+        inv = Movimiento(self.ids, poses[-1], fases, self.esquinas, self.cercanas)
+        inv.caja_vuelo = self.caja_vuelo
+        inv.muestras = [(1 - s, m) for s, m in reversed(getattr(self, "muestras", []))]
+        return inv
+
+
+def duracion_tramo(largo):
+    return max(T_TRAMO_MIN, largo / VEL_TRAMO)
+
+
+def construir_movimiento(ids, inicio, destino, vectores, esquinas, centros, z_seguro):
+    """Montaje de `ids` desde `inicio` (pid → matriz) hasta `destino` recorriendo
+    `vectores` al revés (salida de la trayectoria → posición montada)."""
+    acum = [Vector()]
+    for v in vectores:
+        acum.append(acum[-1] + Vector(v))
+    # poses a lo largo de la trayectoria: W[k] = destino + suma de los k primeros tramos
+    W = [{pid: traslacion(a) @ destino[pid] for pid in ids} for a in acum]
+    extremo = W[-1]
+
+    def centro(poses):
+        cs = [poses[pid] @ centros[pid] for pid in ids]
+        return sum(cs, Vector()) / len(cs)
+
+    radio = max((poses_pid @ c - centro(extremo)).length
+                for pid in ids for poses_pid in [extremo[pid]] for c in esquinas[pid])
+    h = z_seguro + radio + 5.0
+    c_ini, c_fin = centro(inicio), centro(extremo)
+    subida = {pid: traslacion((0, 0, h - c_ini.z)) @ inicio[pid] for pid in ids}
+    arriba = {pid: traslacion((0, 0, h - c_fin.z)) @ extremo[pid] for pid in ids}
+    fases = [("subida", T_SUBIDA, subida), ("vuelo", T_VUELO, arriba),
+             ("bajada", T_BAJADA, extremo)]
+    for k in range(len(vectores), 0, -1):
+        fases.append(("tramo", duracion_tramo(Vector(vectores[k - 1]).length), W[k - 1]))
+    mov = Movimiento(ids, inicio, fases, esquinas, None)
+    # el vuelo gira: la caja es la esfera de radio `radio` a lo largo de la recta de centros
+    a, b = Vector((c_ini.x, c_ini.y, h)), Vector((c_fin.x, c_fin.y, h))
+    mov.caja_vuelo = [min(a.x, b.x) - radio, min(a.y, b.y) - radio, h - radio,
+                      max(a.x, b.x) + radio, max(a.y, b.y) + radio, h + radio]
+    # claves intermedias del vuelo: el centro sigue la recta mientras gira
+    muestras = []
+    for i in range(1, MUESTRAS_VUELO):
+        s = i / MUESTRAS_VUELO
+        m = {}
+        for pid in ids:
+            q0 = subida[pid].to_quaternion()
+            q1 = arriba[pid].to_quaternion()
+            q = q0.slerp(q1, s)
+            c = (subida[pid] @ centros[pid]).lerp(arriba[pid] @ centros[pid], s)
+            r = q.to_matrix().to_4x4()
+            m[pid] = traslacion(c - (r @ centros[pid])) @ r
+        muestras.append((s, m))
+    mov.muestras = muestras
+    mov.W = W
+    return mov
+
+
+class Programa:
+    """Coloca movimientos en el tiempo sin que se toquen sus cajas."""
+
+    def __init__(self):
+        self.ocupado = []      # (t0, t1, caja, ids)
+        self.claves = {}       # pid → [(t, matriz)]
+        self.intervalos = []   # (t0, t1, ids) de cada movimiento
+        self.esperas = 0
+
+    def libre(self, mov, t0, estaticas):
+        for a, b, caja, nombre in mov.cajas():
+            for c0, c1, otra, ids in self.ocupado:
+                if a + t0 < c1 and c0 < b + t0 and not (set(ids) & set(mov.ids)) \
+                        and se_tocan(caja, otra):
+                    return False
+            if nombre != "tramo":
+                for pid, c in estaticas.items():
+                    if pid not in mov.ids and se_tocan(caja, c):
+                        return None
+        return True
+
+    def colocar(self, mov, t_min, estaticas):
+        t = t_min
+        while True:
+            r = self.libre(mov, t, estaticas)
+            if r is None:
+                raise RuntimeError(f"el vuelo de {mov.ids} atraviesa piezas quietas")
+            if r:
+                break
+            t += PASO_ESPERA
+            self.esperas += 1
+        for a, b, caja, _ in mov.cajas():
+            self.ocupado.append((a + t, b + t, caja, mov.ids))
+        for pid in mov.ids:
+            ks = self.claves.setdefault(pid, [])
+            ks.append((t, mov.inicio[pid]))
+        tt = t
+        for nombre, dur, poses in mov.fases:
+            if nombre == "vuelo":
+                for s, m in mov.muestras:
+                    for pid in mov.ids:
+                        self.claves[pid].append((tt + s * dur, m[pid]))
+            tt += dur
+            for pid in mov.ids:
+                self.claves[pid].append((tt, poses[pid]))
+        self.intervalos.append((t, tt, mov.ids))
+        return t, tt
+
+
 def main():
     op = args()
     fps = 24
     man = comun.leer_manifiesto()
     piezas = man["piezas"]
     por_id = {p["id"]: p for p in piezas}
+    mont = man["montaje"]
+    zona = mont["zona"]
+    movs = mont["movimientos"]
+    subs = {s["id"]: s for s in mont["subconjuntos"]}
     bb = man["castillo"]["bbox"]
     z_suelo = bb[2]
 
@@ -174,19 +352,21 @@ def main():
         # con más muestras EEVEE apenas mejora y el render tarda el triple
         be.configurar_render(1920, 1080, 10)
 
-    # --- Tableros: rejilla delante del castillo -------------------------------
+    # --- Tableros: rejilla delante del castillo y de las zonas de montaje ------------
     p = man["parametros"]
     hojas = man["hojas"]
+    regiones = list(zona["regiones"].values())
     filas = math.ceil(len(hojas) / COLUMNAS)
     cols = min(COLUMNAS, len(hojas))
     ancho_rej = cols * p["AnchoHoja"] + (cols - 1) * SEP_TABLEROS
     x0 = (bb[0] + bb[3]) / 2 - ancho_rej / 2
-    y0 = bb[1] - 450 - filas * p["AltoHoja"] - (filas - 1) * SEP_TABLEROS
+    y_tope = min(r[1] for r in regiones) - HUECO_TABLEROS
+    y0 = y_tope - filas * p["AltoHoja"] - (filas - 1) * SEP_TABLEROS
     origen_hoja = {}
     for h in hojas:
-        c, f = h["indice"] % COLUMNAS, h["indice"] // COLUMNAS
+        c, fl = h["indice"] % COLUMNAS, h["indice"] // COLUMNAS
         origen_hoja[h["indice"]] = (x0 + c * (p["AnchoHoja"] + SEP_TABLEROS),
-                                    y0 + (filas - 1 - f) * (p["AltoHoja"] + SEP_TABLEROS), z_suelo)
+                                    y0 + (filas - 1 - fl) * (p["AltoHoja"] + SEP_TABLEROS), z_suelo)
     tableros = [crear_tablero(raiz, *origen_hoja[h["indice"]], p["AnchoHoja"], p["AltoHoja"],
                               h["grosor"], mat_tablero) for h in hojas]
 
@@ -194,74 +374,113 @@ def main():
         ph = por_id[pid]["hoja"]
         return traslacion(origen_hoja[ph["indice"]]) @ be.matriz(ph["matriz"])
 
+    # --- Poses de referencia -----------------------------------------------------------
+    final = {pid: be.matriz(por_id[pid]["colocacion"]) for pid in por_id}
+    hoja = {pid: pose_hoja(pid) for pid in por_id}
+    elevada = {pid: traslacion((0, 0, ELEVACION_EXTRAE)) @ hoja[pid] for pid in por_id}
+    esquinas = {pid: [Vector(c) for c in objetos[pid].bound_box] for pid in por_id}
+    centros = {pid: sum(esquinas[pid], Vector()) / 8 for pid in por_id}
+
+    def desplazamiento(ctx):
+        return Vector(subs[ctx]["desplazamiento"]) if ctx else Vector()
+
+    def en_contexto(ids, ctx):
+        return {pid: traslacion(desplazamiento(ctx)) @ final[pid] for pid in ids}
+
+    montaje = []
+    for m in movs:
+        ids = m["ids"]
+        inicio = ({pid: elevada[pid] for pid in ids} if m["tipo"] == "pieza"
+                  else en_contexto(ids, m["subconjunto"]))
+        montaje.append(construir_movimiento(ids, inicio, en_contexto(ids, m["contexto"]),
+                                            m["vectores"], esquinas, centros, zona["z_seguro"]))
+    despiece = []
+    for m, mov in zip(reversed(movs), reversed(montaje)):
+        inv = mov.invertir(FACTOR_DESPIECE)
+        if m["tipo"] == "pieza":
+            # al desmontar, cada pieza acaba tumbada sobre su tablero (no elevada)
+            ult = inv.fases[-1]
+            inv.fases[-1] = (ult[0], ult[1], {pid: hoja[pid] for pid in m["ids"]})
+        despiece.append(inv)
+
+    # --- Programación en el tiempo --------------------------------------------------
     tiempo = Tiempo(fps)
     t_ini = tiempo.fase("inicio", DURACION["inicio"])
-    t_desp = tiempo.fase("despiece", DURACION["despiece"])
-    t_vuelo = tiempo.fase("vuelo", DURACION["vuelo"])
+
+    def cajas_quietas(poses):
+        return {pid: caja_pose(esquinas[pid], m) for pid, m in poses.items()}
+
+    # Obstáculos quietos: las piezas montadas (en el castillo o en una zona de
+    # montaje aparte). Las que están en los tableros no cuentan: allí cada
+    # pieza sube o baja en vertical sobre su propio hueco del nesting.
+    prog_d = Programa()
+    montadas = {pid: final[pid] for pid in por_id}        # castillo montado
+    t = t_ini[1]
+    for m, mov in zip(reversed(movs), despiece):
+        quietas = cajas_quietas({k: v for k, v in montadas.items() if k not in mov.ids})
+        _, fin_mov = prog_d.colocar(mov, t, quietas)
+        # el siguiente puede empezar en cuanto este sale del entorno del castillo
+        t = fin_mov - mov.fases[-1][1] - mov.fases[-2][1]
+        for pid in mov.ids:
+            if m["tipo"] == "pieza":
+                montadas.pop(pid)
+            else:
+                montadas[pid] = mov.fases[-1][2][pid]
+    fin_despiece = max(b for _, b, _ in prog_d.intervalos)
+    t_desp = tiempo.fase("despiece", fin_despiece - t_ini[1] + 0.3)
     t_2d = tiempo.fase("a2d", DURACION["a2d"])
     t_corte = tiempo.fase("corte", DURACION["corte"])
     t_ext = tiempo.fase("extraccion", DURACION["extraccion"])
-    pasos = man["montaje"]["pasos"]
-    dur_montaje = len(pasos) * DURACION["paso_montaje"] + DURACION["vuelo_montaje"] + 0.8
-    t_mont = tiempo.fase("montaje", dur_montaje)
+
+    prog_m = Programa()
+    montadas = {}                                         # todo empieza en los tableros
+    t = t_ext[1] + 0.3
+    for mov in montaje:
+        quietas = cajas_quietas({k: v for k, v in montadas.items() if k not in mov.ids})
+        ini_mov, _ = prog_m.colocar(mov, t, quietas)
+        # el siguiente puede ir subiendo y volando mientras este baja y encaja
+        t = ini_mov + mov.fases[0][1] + mov.fases[1][1]
+        for pid in mov.ids:
+            montadas[pid] = mov.fases[-1][2][pid]
+    fin_montaje = max(b for _, b, _ in prog_m.intervalos)
+    t_mont = tiempo.fase("montaje", fin_montaje - t_ext[1] + 0.5)
     t_fin = tiempo.fase("final", DURACION["final"])
     f = tiempo.f
     esc.frame_start = 1
     esc.frame_end = int(math.ceil(f(tiempo.t)))
 
-    # --- Piezas ------------------------------------------------------------------
+    # --- Claves de las piezas -----------------------------------------------------------
     interpolacion("LINEAR")
-    orden_montaje = [pid for paso in pasos for pid in paso["piezas"]]
-    n = len(orden_montaje)
-    z_alto = bb[5] + 180
-    poses_control = {}  # (pid, fotograma) → matriz esperada
-    for rango, pid in enumerate(orden_montaje):
-        o = objetos[pid]
-        pm = por_id[pid]
-        final = be.matriz(pm["colocacion"])
-        salida = Vector(pm["montaje"]["vector_salida"])
-        dist = pm["montaje"]["distancia"]
-        hoja = pose_hoja(pid)
-        elevada = traslacion((0, 0, ELEVACION_EXTRAE)) @ hoja
-        claves = []
-        claves.append((f(0), final))
-        # 2. despiece (orden inverso de montaje)
-        k = (n - 1 - rango) / max(1, n - 1)
-        a = t_desp[0] + k * (DURACION["despiece"] - 1.5)
-        explotada = traslacion(salida * dist * 0.45) @ final
-        claves += [(f(a), final), (f(a + 1.5), explotada)]
-        # 3. vuelo al tablero: sube, se coloca plana sobre su sitio y baja
-        a = t_vuelo[0] + ((rango * 7919) % n) / n * (DURACION["vuelo"] - 2.6)
-        sobre_hoja = traslacion((0, 0, 220)) @ hoja
-        claves += [(f(a), explotada), (f(a + 1.9), sobre_hoja), (f(a + 2.6), hoja)]
-        claves.append((f(t_ext[0] + 1.0), hoja))
-        claves.append((f(t_ext[0] + 2.0), elevada))
-        # 7. montaje
-        paso_idx = pm["montaje"]["paso"] - 1
-        a = t_mont[0] + paso_idx * DURACION["paso_montaje"]
-        aproximacion = traslacion(salida * dist) @ final
-        loc_aprox = aproximacion.to_translation()
-        alto_sobre = Matrix(aproximacion)
-        alto_sobre.translation = Vector((loc_aprox.x, loc_aprox.y, max(z_alto, loc_aprox.z)))
-        subida = Matrix(elevada)
-        subida.translation = Vector((elevada.translation.x, elevada.translation.y, z_alto))
-        v = DURACION["vuelo_montaje"]
-        claves += [(f(a), elevada), (f(a + 0.25 * v), subida), (f(a + 0.6 * v), alto_sobre),
-                   (f(a + 0.8 * v), aproximacion), (f(a + v), final), (f(tiempo.t), final)]
+    poses_control = {}
+    for pid, o in objetos.items():
+        claves = [(0.0, final[pid])]
+        claves += prog_d.claves.get(pid, [])
+        claves += [(t_ext[0] + 1.0, hoja[pid]), (t_ext[0] + 2.0, elevada[pid])]
+        claves += prog_m.claves.get(pid, [])
+        claves.append((tiempo.t, final[pid]))
         claves.sort(key=lambda c: c[0])
         rot = None
-        for fotograma, m in claves:
-            rot = be.clave_pose(o, m, fotograma, rot)
-        poses_control[pid] = [(f(0), final), (f(t_2d[0]), hoja), (f(t_corte[1]), hoja),
-                              (f(a + 0.8 * v), aproximacion), (f(tiempo.t), final)]
+        for s, m in claves:
+            rot = be.clave_pose(o, m, f(s), rot)
+        poses_control[pid] = [(f(0), final[pid]), (f(t_2d[0]), hoja[pid]),
+                              (f(t_corte[1]), hoja[pid]), (f(tiempo.t), final[pid])]
+    # control de cada punto de las trayectorias de montaje (dentro de su contexto)
+    for mov in montaje:
+        t0 = next(a for a, b, ids in prog_m.intervalos if ids is mov.ids)
+        tt = t0
+        for nombre, dur, poses in mov.fases:
+            tt += dur
+            if nombre in ("bajada", "tramo"):
+                for pid in mov.ids:
+                    poses_control[pid].append((f(tt), poses[pid]))
 
     # fundidos
     interpolacion("LINEAR")
     for m, claves in (
         (mat_piezas, [(f(t_2d[0]) + fps * 1.2, 1), (f(t_2d[1]), 0), (f(t_ext[0]), 0),
                       (f(t_ext[0] + 1.0), 1)]),
-        (mat_tablero, [(1, 0), (f(t_vuelo[1] - 1.0), 0), (f(t_vuelo[1] + 0.2), 1),
-                       (f(t_ext[0] + 1.6), 1), (f(t_ext[1]), 0)]),
+        (mat_tablero, [(1, 0), (f(t_desp[0] + 0.5), 0), (f(t_desp[0] + 1.5), 1),
+                       (f(t_ext[0] + 1.6), 1), (f(t_mont[1] - 2.0), 1), (f(t_mont[1]), 0)]),
         (mat_corte, [(1, 0), (f(t_2d[0] + 1.2), 0), (f(t_2d[1]), 1), (f(t_ext[0] + 1.6), 1),
                      (f(t_ext[1]), 0)]),
         (mat_marcado, [(1, 0), (f(t_2d[0] + 1.2), 0), (f(t_2d[1]), 1), (f(t_ext[0] + 1.6), 1),
@@ -270,10 +489,10 @@ def main():
     ):
         for fotograma, valor in claves:
             be.animar_alfa(m, fotograma, valor)
-    for t in tableros:
-        visibilidad([t], 1, False)
-        visibilidad([t], int(f(t_vuelo[1] - 1.0)), True)
-        visibilidad([t], int(f(t_ext[1])) + 1, False)
+    for tab in tableros:
+        visibilidad([tab], 1, False)
+        visibilidad([tab], int(f(t_desp[0] + 0.5)), True)
+        visibilidad([tab], int(f(t_mont[1])) + 1, False)
 
     # --- Líneas de los SVG y corte láser -----------------------------------------
     trayectorias_hoja = {}
@@ -326,40 +545,44 @@ def main():
 
     # --- Cámara --------------------------------------------------------------------
     interpolacion("BEZIER")
-    cx, cy = (bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2
     c_castillo = Vector(man["castillo"]["centro"])
     radio = 0.5 * math.dist(bb[:3], bb[3:])
-
-    def orbita(azimut, elev, dist_factor=3.6, centro=None):
-        centro = centro or c_castillo
-        az, el = math.radians(azimut), math.radians(elev)
-        d = radio * dist_factor
-        return (centro + Vector((math.cos(el) * math.cos(az), math.cos(el) * math.sin(az),
-                                 math.sin(el))) * d), centro
-
     fov_h = 2 * math.atan(18 / cam.data.lens)
 
     def distancia_para(ancho):
         return (ancho / 2) / math.tan(fov_h / 2)
 
+    def orbita(azimut, elev, dist, centro):
+        az, el = math.radians(azimut), math.radians(elev)
+        return (centro + Vector((math.cos(el) * math.cos(az), math.cos(el) * math.sin(az),
+                                 math.sin(el))) * dist), centro
+
+    zonas = unir(*regiones)
+    c_zonas = Vector(((zonas[0] + zonas[3]) / 2, (zonas[1] + zonas[4]) / 2, (zonas[2] + zonas[5]) / 3))
+    d_zonas = distancia_para(max(zonas[3] - zonas[0], zonas[4] - zonas[1]) * 1.35)
     alto_rej = filas * p["AltoHoja"] + (filas - 1) * SEP_TABLEROS
     c_hojas = Vector((x0 + ancho_rej / 2, y0 + alto_rej / 2, z_suelo))
     d_hojas = distancia_para(max(ancho_rej, alto_rej * 16 / 9) * 1.12)
     inclinacion = math.radians(22)
     vista_hojas = (c_hojas + Vector((0, -math.sin(inclinacion), math.cos(inclinacion))) * d_hojas
                    + Vector((0, alto_rej * 0.08, 0)), c_hojas)
-    mixta_c = (c_castillo + c_hojas) / 2
-    d_mixta = distancia_para(max(ancho_rej, (bb[4] - y0)) * 1.15)
-    vista_mixta = (mixta_c + Vector((0.25, -0.75, 0.62)).normalized() * d_mixta, mixta_c)
+    todo = unir(zonas, [x0, y0, z_suelo, x0 + ancho_rej, y0 + alto_rej, z_suelo])
+    c_todo = Vector(((todo[0] + todo[3]) / 2, (todo[1] + todo[4]) / 2, z_suelo))
+    d_todo = distancia_para(max(todo[3] - todo[0], (todo[4] - todo[1]) * 16 / 9) * 1.1)
+    vista_todo = (c_todo + Vector((0.2, -0.7, 0.68)).normalized() * d_todo, c_todo)
     claves_cam = []
     for i in range(9):
-        s = t_ini[0] + i / 8 * (t_desp[1] - t_ini[0])
-        claves_cam.append((s, *orbita(-115 + 70 * i / 8, 26)))
-    claves_cam += [(t_vuelo[0] + 1.0, *vista_mixta), (t_vuelo[1], *vista_hojas),
-                   (t_ext[1], *vista_hojas)]
-    for i in range(9):
-        s = t_mont[0] + 0.6 + i / 8 * (t_fin[1] - t_mont[0] - 0.6)
-        claves_cam.append((s, *orbita(-60 - 120 * i / 8, 30 - 6 * math.sin(i / 8 * math.pi), 4.2)))
+        s = t_ini[0] + i / 8 * (t_ini[1] - t_ini[0] + 1.0)
+        claves_cam.append((s, *orbita(-115 + 50 * i / 8, 26, radio * 3.6, c_castillo)))
+    claves_cam += [(t_desp[0] + 2.0, *vista_todo), (t_desp[1] - 1.0, *vista_todo),
+                   (t_desp[1] + 0.8, *vista_hojas), (t_ext[1], *vista_hojas)]
+    n_orb = 12
+    for i in range(n_orb + 1):
+        s = t_mont[0] + 1.0 + i / n_orb * (t_mont[1] - t_mont[0] - 1.0)
+        claves_cam.append((s, *orbita(-70 - 40 * math.sin(i / n_orb * math.pi), 32, d_zonas, c_zonas)))
+    for i in range(1, 7):
+        s = t_fin[0] + i / 6 * (t_fin[1] - t_fin[0])
+        claves_cam.append((s, *orbita(-70 - 70 * i / 6, 28, radio * 3.8, c_castillo)))
     for s, pos, obj in claves_cam:
         cam.location = be.mm(pos)
         objetivo.location = be.mm(obj)
@@ -376,17 +599,30 @@ def main():
             err = max(abs(real[i][j] - esperada[i][j]) for i in range(3) for j in range(4))
             if err > 0.01:
                 errores.append({"pieza": pid, "fotograma": fotograma, "error_mm": err})
+    solapes = []
+    for prog, nombre in ((prog_d, "despiece"), (prog_m, "montaje")):
+        ocup = sorted(prog.ocupado, key=lambda o: o[0])
+        for i, (a0, a1, ca, ia) in enumerate(ocup):
+            for b0, b1, cb, ib in ocup[i + 1:]:
+                if b0 >= a1:
+                    break
+                if not (set(ia) & set(ib)) and se_tocan(ca, cb):
+                    solapes.append(f"{nombre}: {ia} y {ib} a la vez en t={b0:.2f}")
     verif = {
         "piezas_en_escena": len(objetos), "piezas_manifiesto": len(piezas),
         "lineas_svg": total_lineas, "objetos_linea": objetos_linea // 2,
         "fotogramas": esc.frame_end, "fps": fps, "duracion_s": esc.frame_end / fps,
         "errores_pose": errores, "fases": tiempo.marcas,
+        "movimientos_montaje": len(montaje), "puntos_trayectoria_comprobados":
+            sum(len(c) for c in poses_control.values()),
+        "choques_en_vuelo": solapes, "esperas": prog_d.esperas + prog_m.esperas,
         "mm_por_segundo_corte": 1 / ritmo * fps,
     }
     comun.escribir_json(os.path.join(comun.DIR_TMP, "verificacion_animacion.json"), verif)
-    print(f"Escena: {len(objetos)} piezas, {total_lineas} trayectorias, {esc.frame_end} fotogramas "
-          f"({esc.frame_end / fps:.1f} s), errores de pose: {len(errores)}", flush=True)
-    if errores:
+    print(f"Escena: {len(objetos)} piezas, {len(montaje)} movimientos de montaje, "
+          f"{total_lineas} trayectorias, {esc.frame_end} fotogramas ({esc.frame_end / fps:.1f} s), "
+          f"errores de pose: {len(errores)}, choques en vuelo: {len(solapes)}", flush=True)
+    if errores or solapes:
         raise SystemExit(1)
 
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(comun.DIR_TMP, "animacion.blend"))

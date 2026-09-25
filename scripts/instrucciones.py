@@ -28,14 +28,32 @@ COLOR_ACENTO = "#c0561b"
 COLOR_TEXTO = "#222222"
 COLOR_SUAVE = "#6b6b6b"
 
-DIRECCION = {  # dirección de salida → cómo entra la pieza
+DIRECCION = {  # dirección de salida → desde dónde entra la pieza
     "+z": ("desde arriba", "from above"),
-    "-z": ("desde abajo", "from below"),
     "+x": ("desde la derecha", "from the right"),
     "-x": ("desde la izquierda", "from the left"),
     "+y": ("desde atrás", "from the back"),
     "-y": ("desde delante", "from the front"),
 }
+MOVIMIENTO = {  # tramo de salida → movimiento al montar (el contrario)
+    "+z": ("hacia abajo", "down"),
+    "-z": ("hacia arriba", "up"),
+    "+x": ("hacia la izquierda", "to the left"),
+    "-x": ("hacia la derecha", "to the right"),
+    "+y": ("hacia delante", "forwards"),
+    "-y": ("hacia atrás", "backwards"),
+}
+
+
+def descripcion_movimiento(tray):
+    """Cómo se monta: acercamiento y después los tramos cortos al revés."""
+    es, en = DIRECCION[tray["salida"]]
+    es, en = [f"entra {es}"], [f"comes in {en}"]
+    for d, largo in reversed(tray["tramos"]):
+        m_es, m_en = MOVIMIENTO[d]
+        es.append(f"desliza {largo:g} mm {m_es}")
+        en.append(f"slide {largo:g} mm {m_en}")
+    return ", luego ".join(es), ", then ".join(en)
 
 
 def texto(x, y, contenido, tam=4, peso="normal", color=COLOR_TEXTO, anclaje="start", estilo="normal"):
@@ -240,6 +258,7 @@ def main():
             y += alto_dib + 16
 
     # Consejos y seguridad
+    n_tope = len({frozenset((j["A"], j["B"])) for j in man.get("juntas_a_tope", [])})
     pag = nueva()
     cabecera(pag, "Antes de empezar", "Before you start")
     y = 46
@@ -256,11 +275,25 @@ def main():
             "con una presión suave; si alguna aprieta demasiado, lija un poco.",
             "Las piezas cortadas con corte común (bordes compartidos) encajan con algo más "
             "de holgura: pon una gota de cola en esas juntas.",
-            "Sigue los pasos en orden: cada paso indica desde dónde entra la pieza nueva (en naranja).",
-            "Los pasos marcados con ⚠ no se pueden montar en línea recta: inclina la pieza "
-            "o separa ligeramente las vecinas para meter las lengüetas.",
-        ]),
+            "Sigue los pasos en orden: cada paso indica desde dónde entra la pieza nueva (en "
+            "naranja) y, si hace falta, cuántos milímetros deslizarla después para encajar sus "
+            "lengüetas (flechas encadenadas).",
+        ] + ([f"{n_tope} uniones van a tope, sin lengüetas, para que todo se pueda montar: "
+              "cada paso las indica; encólalas con cuidado."] if n_tope else [])),
     ]
+    subs = man["montaje"]["subconjuntos"]
+    if subs:
+        lineas = [f"Algunas partes se montan aparte, sobre la mesa, y después se colocan enteras "
+                  f"(en el orden de los pasos):"]
+        pasos_por_ctx = {}
+        for paso in man["montaje"]["pasos"]:
+            pasos_por_ctx.setdefault(paso["contexto"], []).append(paso["numero"])
+        for sub in subs:
+            nums = pasos_por_ctx.get(sub["id"], [])
+            destino = "el castillo" if sub["contexto"] is None else f"el subconjunto {sub['contexto']}"
+            lineas.append(f"Subconjunto {sub['id']} ({len(sub['piezas'])} piezas): pasos "
+                          f"{min(nums)}–{max(nums)}; se coloca en {destino} en el paso {sub['paso']}.")
+        bloques.append(("Plan de montaje · Assembly plan", lineas))
     for titulo, lineas in bloques:
         pag.add(texto(MARGEN, y, titulo, 4.8, "bold", COLOR_TITULO))
         y += 7
@@ -281,24 +314,38 @@ def main():
             y0 = 38 + k * alto_bloque
             pag.add(circulo_numero(MARGEN + 7, y0 + 7, 6.5, paso["numero"]))
             pz = [por_id[pid] for pid in paso["piezas"]]
-            forzada = any(p["montaje"]["forzada"] for p in pz)
-            titulo = paso["titulo"] + (f" ×{len(pz)}" if len(pz) > 1 else "")
-            pag.add(texto(MARGEN + 17, y0 + 6, titulo + ("  ⚠" if forzada else ""), 5, "bold", COLOR_TITULO))
-            es, en = DIRECCION[paso["direccion"]]
-            cuenta = {}
-            for p in pz:
-                cuenta[p["numero"]] = cuenta.get(p["numero"], 0) + 1
-            numeros = ", ".join(f"{n}" + (f" ×{c}" if c > 1 else "") for n, c in cuenta.items())
-            pag.add(texto(MARGEN + 17, y0 + 12,
-                          f"Piezas nº {numeros} · entra {es} / {en}", 3.5, color=COLOR_TEXTO))
+            if paso["tipo"] == "subconjunto":
+                titulo = f"Coloca el subconjunto {paso['subconjunto']}"
+                detalle = f"{len(pz)} piezas montadas aparte"
+            else:
+                titulo = paso["titulo"] + (f" ×{len(pz)}" if len(pz) > 1 else "")
+                cuenta = {}
+                for p in pz:
+                    cuenta[p["numero"]] = cuenta.get(p["numero"], 0) + 1
+                detalle = "Piezas nº " + ", ".join(f"{n}" + (f" ×{c}" if c > 1 else "")
+                                                   for n, c in cuenta.items())
+            if paso["contexto"] is not None:
+                etiqueta = f"SUBCONJUNTO {paso['contexto']} · se monta aparte"
+                pag.add(f'<rect x="{ANCHO - MARGEN - 62}" y="{y0}" width="62" height="6.5" rx="1.5" '
+                        f'fill="{COLOR_ACENTO}" fill-opacity="0.15"/>')
+                pag.add(texto(ANCHO - MARGEN - 31, y0 + 4.6, etiqueta, 3, "bold", COLOR_ACENTO,
+                              "middle"))
+            pag.add(texto(MARGEN + 17, y0 + 6, titulo, 5, "bold", COLOR_TITULO))
+            es, en = descripcion_movimiento(paso["tray"])
+            pag.add(texto(MARGEN + 17, y0 + 12, f"{detalle} · {es}", 3.5, color=COLOR_TEXTO))
+            pag.add(texto(MARGEN + 17, y0 + 16.5, en[0].upper() + en[1:], 3.0, color=COLOR_SUAVE,
+                          estilo="italic"))
             ruta = os.path.join(dir_pasos, f"paso_{paso['numero']:03d}.png")
-            pag.add(imagen(MARGEN, y0 + 15, ANCHO - 2 * MARGEN, alto_bloque - 26, ruta))
-            yn = y0 + alto_bloque - 8
             notas = list(paso.get("notas", []))
-            if not any(p["desmontable"] for p in pz):
+            if paso["tipo"] == "pieza" and not any(p["desmontable"] for p in pz):
                 notas.insert(0, "Encola las juntas después de probar el encaje en seco.")
-            for nota in notas[:2]:
-                pag.add(texto(MARGEN + 2, yn, "› " + nota, 3.1, color=COLOR_SUAVE))
+            lineas = [(("› " if n == 0 else "  ") + sub) for nota in notas
+                      for n, sub in enumerate(envolver(nota, 110))][:4]
+            alto_img = alto_bloque - 24 - 4.2 * len(lineas)
+            pag.add(imagen(MARGEN, y0 + 19, ANCHO - 2 * MARGEN, alto_img, ruta))
+            yn = y0 + 19 + alto_img + 4
+            for linea in lineas:
+                pag.add(texto(MARGEN + 2, yn, linea, 3.1, color=COLOR_SUAVE))
                 yn += 4.2
 
     # SVG → PDF

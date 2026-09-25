@@ -34,6 +34,7 @@ from fc_comun import V  # noqa: E402
 
 TOL = 1e-4
 AREA_MIN = 0.01
+MAX_ITERACIONES = 6
 GRANDE = 1e4
 
 
@@ -254,6 +255,102 @@ def tipo_junta(j, a_original):
     return "T", None, None
 
 
+def direcciones_insercion(j):
+    """Movimientos de B respecto de A con los que entran sus lengüetas.
+
+    En T solo se entra por la normal de A (-m). En esquina la mortaja es una
+    muesca abierta hacia el borde de A, así que B también puede deslizar
+    desde fuera por ese lado.
+    """
+    dirs = [-j["m"]]
+    if j["tipo"] == "esquina":
+        dirs.append(j["u"] * (1 if j["u_interior"] > j["u_borde"] else -1))
+    return dirs
+
+
+def clave_dir(v):
+    return tuple(int(round(c)) for c in (v.x, v.y, v.z))
+
+
+def juntas_compatibles(juntas, por_id, avisos):
+    """Deja en cada pareja de piezas solo juntas con una inserción común.
+
+    Si dos placas tienen juntas que exigen moverse en direcciones distintas
+    (p. ej. un suelo que mete lengüetas en una pared y esa pared otras
+    hacia arriba en el suelo), no se pueden encajar en ningún orden. Se
+    conserva la junta más larga y las compatibles con ella; las demás se
+    quedan como contacto a tope (se pegan, sin lengüetas).
+    """
+    por_pareja = {}
+    for j in juntas:
+        por_pareja.setdefault(tuple(sorted((j["A"], j["B"]))), []).append(j)
+    quedan, descartadas = [], []
+    for (p, _), lista in por_pareja.items():
+        def dirs_canon(j):
+            # movimiento de la segunda pieza de la pareja respecto de la primera
+            signo = 1 if j["A"] == p else -1
+            return {clave_dir(v * signo) for v in direcciones_insercion(j)}
+        lista.sort(key=lambda j: -(j["s1"] - j["s0"]) * (j["u1"] - j["u0"]))
+        comunes = dirs_canon(lista[0])
+        for j in lista:
+            if comunes & dirs_canon(j):
+                comunes &= dirs_canon(j)
+                quedan.append(j)
+            else:
+                descartadas.append(j)
+                avisos.append(f"Junta sin lengüetas entre {por_id[j['A']]['nombre']} y "
+                              f"{por_id[j['B']]['nombre']}: su inserción es incompatible con la "
+                              f"de otra junta de la misma pareja (se pega a tope)")
+    return quedan, descartadas
+
+
+def par(j):
+    return frozenset((j["A"], j["B"]))
+
+
+def contactos_y_lenguetas(juntas, pegadas, a_tope):
+    contactos, lenguetas = {}, {}
+    for j in juntas:
+        n = sum(1 for s in j["segmentos"] if s["aceptado"])
+        if n:
+            lenguetas[par(j)] = lenguetas.get(par(j), 0) + n
+    for a, b in [tuple(j) for j in lenguetas] + list(pegadas) + [tuple(x) for x in a_tope]:
+        contactos.setdefault(a, set()).add(b)
+        contactos.setdefault(b, set()).add(a)
+    return contactos, lenguetas
+
+
+def montaje_posible(piezas, finales, juntas, pegadas, a_tope, perfiles_planos):
+    """Planifica el montaje con la geometría actual.
+
+    Devuelve las parejas que además hay que dejar a tope (sin lengüetas)
+    para que todo se pueda montar; vacío si ya se puede.
+    """
+    import perfiles
+    import planificador
+    fin = {x["id"]: perfiles.Perfil(finales[x["id"]]) for x in piezas}
+    contactos, lenguetas = contactos_y_lenguetas(juntas, pegadas, a_tope)
+    nombres = {x["id"]: x["nombre"] for x in piezas}
+
+    def verificar(ids, vectores, presentes, pares_tope):
+        return not perfiles.choques_trayectoria(fin, ids, vectores, presentes,
+                                                perfiles_planos, pares_tope)
+
+    pl = planificador.Planificador(
+        {k: v.mascara() for k, v in fin.items()}, contactos, lenguetas,
+        {k: v.mascara() for k, v in perfiles_planos.items()}, verificar, nombres,
+        log=lambda m: print(m, flush=True))
+    orden = None
+    if all(x["paso"] > 0 for x in piezas):
+        orden = [x["id"] for x in sorted(piezas, key=lambda x: (x["paso"], x["numero"]))]
+    try:
+        pl.planificar([x["id"] for x in piezas], orden)
+    except planificador.Atasco as e:
+        raise RuntimeError("No hay forma de montar estas piezas ni quitando lengüetas: "
+                           + ", ".join(sorted(nombres[i] for i in e.ids)))
+    return pl.a_tope
+
+
 def vec(v):
     return [v.x, v.y, v.z]
 
@@ -299,18 +396,50 @@ def main():
     por_id = {x["id"]: x for x in piezas}
     for j in juntas:
         j["ta"] = por_id[j["A"]]["grosor"]
-    resolver_conflictos(juntas, por_id)
-    finales = aplicar(piezas, juntas, p, avisos)
+        j["tipo"], j["u_borde"], j["u_interior"] = tipo_junta(j, por_id[j["A"]]["solido"])
+    juntas, descartadas = juntas_compatibles(juntas, por_id, avisos)
+    for j in descartadas:
+        j["motivo"] = "incompatible con otra junta de la misma pareja"
+
+    # Juntas ↔ montaje: si con estas lengüetas no hay forma de montar el
+    # castillo, el planificador indica qué parejas dejar a tope y se repite.
+    import perfiles
+    planos = {x["id"]: perfiles.Perfil(x["solido"]) for x in piezas}
+    a_tope = {}
+    todas = juntas
+    for iteracion in range(1, MAX_ITERACIONES + 1):
+        juntas = [j for j in todas if par(j) not in a_tope]
+        for j in juntas:
+            for sg in j["segmentos"]:
+                sg["profundidad"], sg["aceptado"] = por_id[j["A"]]["grosor"], True
+        resolver_conflictos(juntas, por_id)
+        avisos_aplicar = []
+        finales = aplicar(piezas, juntas, p, avisos_aplicar)
+        print(f"Comprobando el montaje (iteración {iteracion}, "
+              f"{len(a_tope)} parejas a tope)...", flush=True)
+        nuevas = montaje_posible(piezas, finales, juntas, pegadas, a_tope, planos)
+        nuevas = {k: v for k, v in nuevas.items() if k not in a_tope}
+        if not nuevas:
+            break
+        a_tope.update(nuevas)
+    else:
+        raise RuntimeError(f"El montaje sigue sin ser posible tras {MAX_ITERACIONES} iteraciones")
+    avisos += avisos_aplicar
+    for j in todas:
+        if par(j) in a_tope:
+            j["motivo"] = "montaje: " + a_tope[par(j)]
+            descartadas.append(j)
+            avisos.append(f"Junta sin lengüetas entre {por_id[j['A']]['nombre']} y "
+                          f"{por_id[j['B']]['nombre']} para poder montarlas (se pega a tope)")
 
     datos_juntas = []
     for j in juntas:
-        tipo, u_borde, u_int = tipo_junta(j, por_id[j["A"]]["solido"])
         segs = [s for s in j["segmentos"] if s["aceptado"]]
         datos_juntas.append({
-            "A": j["A"], "B": j["B"], "tipo": tipo,
+            "A": j["A"], "B": j["B"], "tipo": j["tipo"],
             "m": vec(j["m"]), "d": vec(j["d"]), "u": vec(j["u"]),
             "s0": j["s0"], "s1": j["s1"], "u0": j["u0"], "u1": j["u1"],
-            "u_borde": u_borde, "u_interior": u_int, "plano": j["plano"],
+            "u_borde": j["u_borde"], "u_interior": j["u_interior"], "plano": j["plano"],
             "segmentos": j["n"], "lenguetas": len(segs),
             "profundidades": sorted({round(s["profundidad"], 3) for s in segs}),
         })
@@ -345,6 +474,8 @@ def main():
                      "centro": vec(centro)},
         "piezas": salida,
         "juntas": datos_juntas,
+        "juntas_a_tope": [{"A": j["A"], "B": j["B"], "m": vec(j["m"]), "motivo": j["motivo"]}
+                          for j in descartadas],
         "pegadas": pegadas,
         "avisos": avisos,
         "errores": errores,
