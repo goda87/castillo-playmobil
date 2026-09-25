@@ -312,12 +312,12 @@ Implementación:
   hoja (hoja, x, y, giro, volteo), trayectorias de corte en orden y
   `PasoMontaje`. SVG, PDF y animación leen ese manifiesto, así nunca se
   desincronizan.
-- Motor recomendado: **Blender en modo headless**
+- Motor: **Blender en modo headless**
   (`blender -b -P scripts/animacion.py`) con keyframes generados por
-  script y render EEVEE; montaje final con `ffmpeg` (ya instalado).
-  Blender aún **no está instalado** en la máquina. Alternativa ligera:
-  animación web con three.js o render offscreen de FreeCAD, si Blender no
-  es viable.
+  script y render EEVEE (`BLENDER_EEVEE`, probado en headless); montaje
+  final con `ffmpeg`. Blender usa su propio Python (3.14): el script de
+  animación **no importa FreeCAD**, solo lee `out/manifest.json` y las
+  mallas exportadas.
 - Estilo: madera teñida oscura con la sillería grabada visible, fondo
   claro y limpio, como en `referencias/`. Rótulos de fase opcionales
   (ES/EN).
@@ -367,6 +367,7 @@ representación fiel del proceso real, no una ilustración aproximada:
 - Los scripts deben ser **idempotentes**: ejecutarlos dos veces da el mismo
   resultado y no duplica objetos.
 - No modificar a mano los ficheros de `out/`; se regeneran.
-- FreeCAD disponible: `freecad` / `freecadcmd` 1.1.3.
+- Herramientas instaladas: FreeCAD 1.1.3 (`freecad` / `freecadcmd`),
+  Blender 5.2.2 LTS (`blender`), `ffmpeg`.
 - Gestión de paquetes JS (si hiciera falta): `pnpm`.
 - Commits pequeños, un cambio de diseño por commit.
