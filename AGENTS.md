@@ -26,6 +26,7 @@ Estructura propuesta para lo que falta (crear cuando se implemente):
 scripts/        # scripts Python ejecutables con freecadcmd
 out/svg/        # SVG generados para el láser (no editar a mano; regenerables)
 out/stl/        # STL/3MF generados para impresión 3D
+out/pdf/        # instrucciones de montaje generadas (PDF)
 ```
 
 ## Estructura del modelo FreeCAD
@@ -87,7 +88,8 @@ Script `scripts/juntas.py` ejecutable con `freecadcmd`:
   intersección de sólidos) y generar dientes y ranuras alternados a lo largo
   de la arista común.
 - Parámetros en un nuevo VarSet `Laser`: `Kerf`, `AnchoDiente`,
-  `Holgura`, margen en extremos, `AnchoHoja`/`AltoHoja` de la máquina.
+  `Holgura`, margen en extremos, `AnchoHoja` (900), `AltoHoja` (600),
+  `MargenHoja` (5), `SeparacionPiezas`, `CorteComun` (bool).
 - Compensación de kerf y holgura para encaje a presión sin romper la madera.
 - Las placas originales **no se modifican**: se generan objetos derivados
   (p. ej. `<Pieza>_Corte`) para que el diseño siga siendo editable.
@@ -101,8 +103,34 @@ Script `scripts/exportar_svg.py`:
 
 - Para cada pieza `Laser` (ya con juntas), proyectarla sobre su plano,
   obtener el contorno 2D y agrupar por material/grosor.
-- Distribuir (nesting sencillo, rectángulos) en hojas del tamaño de la
-  máquina; una hoja = un SVG en `out/svg/<grosor>mm_hoja<N>.svg`.
+- **Tablero**: hojas de madera de **900 × 600 mm** (tamaño máximo de la
+  cortadora). Dejar un **margen mínimo de 5 mm** en todo el perímetro →
+  área útil 890 × 590 mm. Ninguna geometría (corte, marcado ni grabado)
+  puede salir de esa área; el script debe fallar con un error claro si una
+  pieza no cabe.
+- Distribuir las piezas en hojas (nesting; empezar con rectángulos
+  envolventes, permitir giros de 90°); una hoja = un SVG en
+  `out/svg/<grosor>mm_hoja<N>.svg`. Entre piezas no compartidas dejar
+  `SeparacionPiezas` (p. ej. 2–3 mm).
+- **Corte común (common-line cutting)**: las piezas unidas por junta de
+  peine tienen perfiles complementarios (los dientes de una son las ranuras
+  de la otra). Colocarlas adyacentes en la hoja encajando ese borde y
+  emitir **una sola trayectoria de corte** para ambas (eliminar la línea
+  duplicada). Ahorra madera y tiempo de corte.
+  - Solo entre piezas del mismo grosor y con la cara de grabado orientada
+    igual.
+  - Tratar el borde compartido como una arista única en el grafo de
+    trayectorias; las demás aristas se cortan normalmente. Se pueden
+    encadenar varias piezas (A–B–C) si la geometría lo permite.
+  - **Kerf**: con una sola línea no se puede compensar el kerf hacia ambos
+    lados; el diente queda `Kerf` más estrecho y la ranura `Kerf` más ancha
+    (junta más floja). Opciones: aceptarlo con cola, compensarlo en el
+    diseño del peine (dientes más anchos cuando se usa corte común) o
+    desactivarlo con `CorteComun = False`. Documentar la elección y probar
+    con una pieza de test.
+  - Evitar que el corte común deje piezas pequeñas sueltas antes de
+    terminar (orden de corte: interiores → bordes compartidos → contorno
+    exterior).
 - Convención de capas/colores (confirmar con el software del láser):
   - Rojo `#FF0000`, trazo fino: **corte**.
   - Azul `#0000FF`: **marcado vectorial** (líneas de ayuda, numeración).
@@ -112,7 +140,8 @@ Script `scripts/exportar_svg.py`:
 - Salida en mm reales (`width="…mm"`, `viewBox` en mm).
 - Generar también un resumen (lista de piezas, cantidades, hojas).
 - El proceso completo debe ser reproducible:
-  `freecadcmd scripts/build.py` → etiquetas, juntas, SVG, STL.
+  `freecadcmd scripts/build.py` → etiquetas, juntas, SVG, STL e
+  instrucciones de montaje en PDF (ver tarea 9).
 
 ### 4. Fachada izquierda extraíble con imanes
 
@@ -179,6 +208,45 @@ Script `scripts/exportar_svg.py`:
   juntas y un margen en los bordes.
 - Tener en cuenta la cara: si la pieza se corta con la cara exterior hacia
   arriba o hay que espejar el grabado.
+
+### 9. Instrucciones de montaje en PDF
+
+Además de los SVG de corte, el build genera
+`out/pdf/instrucciones-montaje.pdf`, **siempre coherente con el diseño
+actual** (se regenera con el resto; nunca se edita a mano).
+
+Contenido:
+
+- **Portada** con vista general del castillo montado, fecha y commit
+  (`git describe`) con el que se generó.
+- **Lista de materiales**: tableros por grosor y nº de hojas; piezas láser
+  (ID, nombre, grosor, hoja SVG donde está); piezas impresas en 3D (fichero
+  STL, cantidad); elementos comprados (imanes 19×9×1,5 mm, LEDs, cables,
+  portapilas, interruptor, varillas/ejes de bisagras, cola…).
+- **Mapa de hojas**: miniatura de cada SVG con los IDs de pieza, para
+  localizarlas tras el corte.
+- **Pasos de montaje** ordenados, uno por página o media página:
+  - vista isométrica del conjunto hasta ese paso, con las piezas **nuevas
+    resaltadas** (color) y las ya montadas en gris;
+  - IDs de las piezas que intervienen (los mismos que van grabados en la
+    madera);
+  - notas: encolar o no, orientación de la cara grabada, lado interior.
+- **Pasos específicos**: colocación de imanes y **polaridad** de cada
+  pareja (fachada izquierda), montaje del puente levadizo y su cadena/torno,
+  bisagras de las puertas, cableado LED y electrónica.
+- **Avisos de seguridad** (imanes, piezas pequeñas, pilas) y consejos
+  (lijar cantos, probar encaje en seco antes de encolar).
+
+Implementación:
+
+- Orden de montaje definido en el modelo: propiedad `PasoMontaje` (entero)
+  y opcional `NotaMontaje` (texto) en el grupo `Fabricacion` de cada objeto.
+  El script avisa de piezas sin paso asignado.
+- Vistas generadas sin GUI desde `freecadcmd` (p. ej. proyección
+  isométrica con `TechDraw.projectEx` / `Part` → SVG), luego maquetadas en
+  PDF (p. ej. `reportlab`, o HTML + `weasyprint`). Evitar dependencias que
+  requieran la interfaz gráfica para que el build sea automático.
+- Textos en español.
 
 ## Convenciones de trabajo
 
