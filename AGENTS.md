@@ -1,0 +1,177 @@
+# AGENTS.md — Castillo gótico Playmobil
+
+Guía para agentes (y personas) que trabajen en este repositorio.
+
+## Objetivo del proyecto
+
+Castillo gótico de juguete para que niños jueguen con figuras **Playmobil**
+(figura ≈ 75 mm de alto). Se fabrica principalmente en **madera cortada con
+láser**, con algunas piezas en **impresión 3D** y elementos comprados
+(imanes, LEDs, bisagras, etc.).
+
+El diseño vive en FreeCAD y debe ser **paramétrico**: se modifica el modelo,
+se vuelve a ejecutar el script automático y se obtienen de nuevo las juntas y
+los ficheros de corte correctos, sin trabajo manual.
+
+## Contenido del repositorio
+
+| Fichero | Descripción |
+|---|---|
+| `Castillo-playmobil-constraints.FCStd` | Modelo principal de FreeCAD (1.1.x). Binario (zip); los cambios se versionan con commits pequeños y descriptivos. |
+| `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
+
+Estructura propuesta para lo que falta (crear cuando se implemente):
+
+```
+scripts/        # scripts Python ejecutables con freecadcmd
+out/svg/        # SVG generados para el láser (no editar a mano; regenerables)
+out/stl/        # STL/3MF generados para impresión 3D
+```
+
+## Estructura del modelo FreeCAD
+
+- Unidades: **mm**.
+- Las piezas son casi todas `Part::Extrusion` de un `Sketch` (una placa de
+  madera = un sketch extruido el grosor de la madera), más `Part::Mirroring`
+  y arrays (`Part::FeaturePython`) para piezas repetidas.
+- El grupo `Completado` contiene las piezas consideradas terminadas.
+- Los parámetros se centralizan en `App::VarSet` (referenciarlos siempre por
+  expresión, nunca con números sueltos):
+
+| VarSet (Label) | Parámetros principales |
+|---|---|
+| `Madera` | `GrosorBase` (8), `GrosorSturctural` (4), `GrosorNormal` (3) |
+| `MedidasGlobales` | alturas de plantas, `FachadaAncho/Alto`, `TorreAncho`, `FondoNave`, recesos de fachadas, balcón… |
+| `Almena` | `Altura`, `Ancho`, `Base`, `Spacio` |
+| `Ventana` | `Alto`, `Ancho`, `AlturaBase`, `RadioArco` |
+| `Puerta` | `Alto` (100), `Ancho` (40) |
+| `Matacan` | `AltoMensula`, `BaseMensula`, `Vuelo` |
+| `Establo` | arco, valla, postes, puerta del establo |
+
+Piezas principales: `Base`, `StructWallDerecha/Izquierda`, `Fachada`,
+`TorreFachada`, `ContraFachada`, `TorresContrafachada`, `TorreDerecha`,
+`TorreIzquierda`, `TorresInterior(Atras)`, `FachadaIzquierda`,
+`FachadaBalcon`, `FrenteBalcon`/`FondoBalcon`, suelos (`Suelo*`),
+`TechoTorres`, ménsulas/matacanes (`Mensula*`), almenas (`Almenas*`),
+soportes (`Soportes*`), establo (`VallaEstablo`, `PuertaEstablo`).
+
+Para inspeccionar el modelo sin abrir la GUI:
+`unzip -p Castillo-playmobil-constraints.FCStd Document.xml` o un script con
+`freecadcmd`.
+
+## Tareas pendientes
+
+### 1. Etiquetado del tipo de fabricación de cada objeto
+
+Cada objeto con forma debe declarar cómo se fabrica. Propuesta:
+
+- Propiedad personalizada en cada objeto, grupo `Fabricacion`:
+  - `Fabricacion` (`App::PropertyEnumeration`): `Laser`, `Impresion3D`,
+    `Comprado`, `Referencia` (geometría auxiliar que no se fabrica).
+  - `Material` / `Grosor`: para piezas láser, expresión ligada a `Madera.*`.
+  - `Grabado` (bool): si la cara exterior lleva trama de piedra.
+  - `Desmontable` (bool): la pieza no se pega (p. ej. fachada izquierda).
+- Opcionalmente, grupos (`DocumentObjectGroup`) `Laser`, `Impresion3D`,
+  `Otros` para organizar el árbol, pero **la propiedad es la fuente de
+  verdad** que leen los scripts.
+- Un script (`scripts/etiquetar.py`) debe añadir las propiedades que falten
+  sin sobrescribir las existentes, y listar objetos sin etiquetar.
+- Objetos derivados (`Mirroring`, arrays) generan varias piezas físicas: el
+  script de exportación debe expandirlos.
+
+### 2. Juntas de peine (finger joints) automáticas
+
+Script `scripts/juntas.py` ejecutable con `freecadcmd`:
+
+- Detectar qué placas `Laser` se tocan (caras coplanares en contacto /
+  intersección de sólidos) y generar dientes y ranuras alternados a lo largo
+  de la arista común.
+- Parámetros en un nuevo VarSet `Laser`: `Kerf`, `AnchoDiente`,
+  `Holgura`, margen en extremos, `AnchoHoja`/`AltoHoja` de la máquina.
+- Compensación de kerf y holgura para encaje a presión sin romper la madera.
+- Las placas originales **no se modifican**: se generan objetos derivados
+  (p. ej. `<Pieza>_Corte`) para que el diseño siga siendo editable.
+- Cuando dos placas se cruzan en T (una placa que atraviesa otra) usar
+  ranura pasante + lengüetas (tab-and-slot) en vez de peine de esquina.
+- Las piezas `Desmontable` no llevan juntas pegadas (ver fachada izquierda).
+
+### 3. Exportación del plot de corte a SVG
+
+Script `scripts/exportar_svg.py`:
+
+- Para cada pieza `Laser` (ya con juntas), proyectarla sobre su plano,
+  obtener el contorno 2D y agrupar por material/grosor.
+- Distribuir (nesting sencillo, rectángulos) en hojas del tamaño de la
+  máquina; una hoja = un SVG en `out/svg/<grosor>mm_hoja<N>.svg`.
+- Convención de capas/colores (confirmar con el software del láser):
+  - Rojo `#FF0000`, trazo fino: **corte**.
+  - Azul `#0000FF`: **marcado vectorial** (líneas de ayuda, numeración).
+  - Negro relleno: **grabado raster** (trama de piedra).
+- Grabar un identificador pequeño en cada pieza (cara interior) para el
+  montaje.
+- Salida en mm reales (`width="…mm"`, `viewBox` en mm).
+- Generar también un resumen (lista de piezas, cantidades, hojas).
+- El proceso completo debe ser reproducible:
+  `freecadcmd scripts/build.py` → etiquetas, juntas, SVG, STL.
+
+### 4. Fachada izquierda extraíble con imanes
+
+- `FachadaIzquierda` debe poder retirarse fácilmente para que los niños
+  metan la mano en las naves.
+- Sin cola ni juntas de peine fijas: lengüetas de posicionamiento que
+  apoyen en la base/estructura + **imanes de neodimio** (p. ej. discos
+  8×3 mm) en alojamientos. Pareja de imán en la estructura (o chapa/tornillo
+  de acero).
+- Alojamientos: piezas láser apiladas o soportes impresos en 3D, porque el
+  grosor de 4 mm no admite el imán embutido.
+- Añadir un asidero o hueco para los dedos. Robusto para niños.
+
+### 5. Puente levadizo en la puerta delantera
+
+- Tablero abatible con eje en la parte inferior de la puerta de `Fachada`,
+  dimensionado desde `Puerta.Ancho/Alto`.
+- Cadenas o cordel hasta un torno/manivela (candidato a impresión 3D) en el
+  interior; cerrado tapa el hueco de la puerta.
+- Tope para que al bajar quede horizontal apoyado en el suelo.
+
+### 6. Puertas practicables
+
+- Diseñar las puertas (góticas, arco apuntado) que se abran y cierren:
+  puerta principal, establo (`PuertaEstablo`) y las que se definan.
+- Opciones de bisagra: eje con varilla/espiga de madera o metálica,
+  bisagras impresas en 3D, o bisagra de pivote superior/inferior
+  integrada en las placas. Evitar bisagras "living hinge" frágiles.
+- Holguras suficientes para el grosor de la madera y el kerf.
+
+### 7. Iluminación LED
+
+- Baja tensión y segura para niños: 5 V (USB o portapilas con tapa
+  atornillada), interruptor accesible.
+- LEDs blanco cálido (opcional efecto antorcha parpadeante) en naves,
+  torres y ventanas.
+- Prever en el diseño: canales o taladros para cableado, soportes para
+  LEDs/tiras, hueco para portapilas/electrónica (probablemente en la base de
+  8 mm o en un falso suelo).
+- Etiquetar estos elementos como `Comprado` / `Impresion3D` según proceda.
+
+### 8. Trama de piedra grabada
+
+- Grabado láser de sillería en las **caras exteriores** de muros y torres
+  (`Grabado = True`).
+- Generada por script, paramétrica (alto de hilada, largo de sillar,
+  aleatoriedad controlada por semilla para que sea reproducible).
+- Recortada al contorno de la pieza, excluyendo ventanas, puertas, zonas de
+  juntas y un margen en los bordes.
+- Tener en cuenta la cara: si la pieza se corta con la cara exterior hacia
+  arriba o hay que espejar el grabado.
+
+## Convenciones de trabajo
+
+- Idioma del proyecto: español (nombres de objetos, parámetros, commits).
+- No usar medidas fijas: todo derivado de los VarSets.
+- Los scripts deben ser **idempotentes**: ejecutarlos dos veces da el mismo
+  resultado y no duplica objetos.
+- No modificar a mano los ficheros de `out/`; se regeneran.
+- FreeCAD disponible: `freecad` / `freecadcmd` 1.1.3.
+- Gestión de paquetes JS (si hiciera falta): `pnpm`.
+- Commits pequeños, un cambio de diseño por commit.
