@@ -3,8 +3,9 @@
 Tres páginas con enlaces relativos (funciona en cualquier carpeta del
 servidor y abriendo index.html en local):
 
-  index.html          vídeo de la animación, descripción (web/inicio.html)
-                      y cifras del manifiesto
+  index.html          vídeo de la animación (de YouTube si hay enlace en
+                      web/web.ini; si no, el MP4 del build), descripción
+                      (web/inicio.html) y cifras del manifiesto
   instrucciones.html  descargas (PDF, SVG sueltos y en .zip), mapa de
                       tableros, lista de piezas y los pasos de montaje con
                       las mismas imágenes y textos que el PDF
@@ -272,7 +273,17 @@ def main():
 
     # --- Inicio ---
     video = os.path.join(comun.DIR_VIDEO, "castillo.mp4")
-    if os.path.exists(video):
+    youtube = comun.youtube_video()
+    if youtube:
+        # youtube-nocookie: sin cookies de seguimiento hasta que se reproduce
+        medio = (f'<iframe class="video" src="https://www.youtube-nocookie.com/embed/{youtube}?rel=0" '
+                 f'title="Animación: del diseño al castillo montado" loading="lazy" '
+                 f'allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; web-share" '
+                 f'referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>')
+        if os.path.exists(video):
+            print(f"Vídeo de YouTube {youtube}: si has vuelto a renderizar {video}, "
+                  "súbelo a YouTube y cambia el enlace en web/web.ini")
+    elif os.path.exists(video):
         destino = ruta_web("media/castillo.mp4")
         if not actualizado(video, destino):  # solo reempaqueta (faststart), no recomprime
             ffmpeg("-i", video, "-c", "copy", "-movflags", "+faststart", destino)
@@ -396,7 +407,7 @@ def main():
     total = sum(os.path.getsize(os.path.join(comun.DIR_WEB, r)) for r in generados)
     man.setdefault("salidas", {})["web"] = {
         "directorio": comun.DIR_WEB, "paginas": ["index.html", "instrucciones.html", "galeria.html"],
-        "archivos": len(generados), "galeria": len(fotos), "video": os.path.exists(video),
+        "archivos": len(generados), "galeria": len(fotos), "video": f"youtube:{youtube}" if youtube else os.path.exists(video),
         "bytes": total}
     comun.escribir_manifiesto(man)
     print(f"{comun.DIR_WEB}: 3 páginas, {len(generados)} ficheros ({total / 1e6:.1f} MB), "

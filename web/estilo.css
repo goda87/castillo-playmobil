@@ -51,7 +51,8 @@ main { padding-bottom: 3rem; }
 .hero { background: var(--madera-2); padding: 2rem 0; }
 .hero h1 { color: #fff; margin: 0 0 0.2rem; font-size: clamp(2rem, 5vw, 3.2rem); }
 .hero p { color: #e8d9c4; margin: 0 0 1.2rem; }
-.hero video, .hero img { width: 100%; border-radius: 8px; background: #000; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.hero video, .hero img, .hero iframe { width: 100%; border-radius: 8px; background: #000; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.hero iframe { display: block; aspect-ratio: 16 / 9; height: auto; border: 0; }
 .descripcion { max-width: 46rem; font-size: 1.08rem; }
 
 .cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.8rem; margin: 1.5rem 0; }

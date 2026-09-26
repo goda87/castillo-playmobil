@@ -15,8 +15,9 @@ Comprueba (errores → el build falla; avisos → se informan):
   PDF        existe y tiene el número de páginas esperado.
   Animación  mismas piezas y trayectorias que el manifiesto y los SVG, poses
              clave exactas (≤ 0,01 mm) y vídeo con la duración prevista.
-  Web        están las tres páginas, todos sus enlaces locales existen y
-             las descargas (PDF, SVG, vídeo) son idénticas a las del build.
+  Web        están las tres páginas, todos sus enlaces locales existen,
+             las descargas (PDF, SVG) son idénticas a las del build y el
+             vídeo está (de YouTube si hay enlace en web/web.ini).
 
 Escribe out/informe_validacion.json. Uso: freecadcmd scripts/validar.py
 """
@@ -347,7 +348,12 @@ def validar_web(inf, man):
     inf.check(not distintas, f"web: descargas al día ({len(copias)} ficheros)",
               f"web: descargas desactualizadas: {', '.join(distintas)}")
     video = os.path.join(comun.DIR_VIDEO, "castillo.mp4")
-    if os.path.exists(video) and not os.path.exists(os.path.join(web, "media", "castillo.mp4")):
+    youtube = comun.youtube_video()
+    if youtube:
+        with open(os.path.join(web, "index.html"), encoding="utf-8") as f:
+            inf.check(f"/embed/{youtube}" in f.read(), f"web: vídeo de YouTube {youtube} incrustado",
+                      f"web: falta el vídeo de YouTube {youtube} en la portada")
+    elif os.path.exists(video) and not os.path.exists(os.path.join(web, "media", "castillo.mp4")):
         inf.errores.append("web: falta el vídeo de la animación")
     elif os.path.exists(video) and os.path.getmtime(os.path.join(web, "media", "castillo.mp4")) < os.path.getmtime(video):
         inf.errores.append("web: el vídeo de la web es anterior al del build")

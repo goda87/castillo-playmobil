@@ -4,6 +4,7 @@ Se importan desde FreeCAD (freecadcmd), Blender y Python del sistema, así
 que aquí solo hay rutas, parámetros, JSON y parseo de los SVG generados.
 """
 
+import configparser
 import json
 import os
 import re
@@ -43,6 +44,20 @@ SEPARACION_MINIMA = 5.0
 COLOR_CORTE = "#FF0000"
 COLOR_MARCADO = "#0000FF"
 COLOR_GRABADO = "#000000"
+
+
+def youtube_video():
+    """Identificador del vídeo de YouTube de web/web.ini, o None si no hay."""
+    ini = configparser.ConfigParser()
+    ini.read(os.path.join(FUENTE_WEB, "web.ini"), encoding="utf-8")
+    enlace = ini.get("video", "youtube", fallback="").strip()
+    if not enlace:
+        return None
+    m = re.search(r"(?:v=|youtu\.be/|shorts/|embed/|live/)([\w-]{11})", enlace) \
+        or re.fullmatch(r"([\w-]{11})", enlace)
+    if not m:
+        raise ValueError(f"web/web.ini: enlace de YouTube no reconocido: {enlace}")
+    return m.group(1)
 
 
 def asegurar_dirs():

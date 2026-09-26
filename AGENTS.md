@@ -48,7 +48,7 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 | `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
 | `referencias/` | Imágenes de estilo (ver arriba). |
 | `scripts/` | Build automático (ver «Build»). |
-| `web/` | Fuentes de la web que no genera el build: `inicio.html` (descripción del proyecto), `estilo.css` y `galeria/` (fotos y vídeos del montaje real; solo se versiona su `LEEME.md`). Ver tarea 11. |
+| `web/` | Fuentes de la web que no genera el build: `inicio.html` (descripción del proyecto), `web.ini` (enlace de YouTube del vídeo), `estilo.css` y `galeria/` (fotos y vídeos del montaje real; solo se versiona su `LEEME.md`). Ver tarea 11. |
 | `out/` | Todo lo generado por el build. **No** se versiona (`.gitignore`); se regenera. |
 
 ```
@@ -107,7 +107,12 @@ Notas técnicas:
 - Argumentos: `freecadcmd script.py -- args` / `blender -b -P script.py -- args`.
 - Blender usa su propio Python (3.14) sin FreeCAD: los scripts de Blender
   solo leen el manifiesto, los STL y los SVG.
-- PDF sin dependencias extra: páginas SVG → `rsvg-convert` → `pdfunite`.
+- PDF sin dependencias de Python: páginas SVG → `rsvg-convert` →
+  `pdfunite` → Ghostscript (`gs`, perfil `/ebook`) para recomprimir las
+  imágenes en JPEG: ~3 MB en vez de ~85 MB, cabe en el hosting (50 MB).
+  Los renders se pasan antes a JPEG sobre fondo blanco con ffmpeg
+  (caché en `out/tmp/pasos_jpg`). `rsvg-convert` guarda las imágenes sin
+  pérdida aunque sean JPEG: sin `gs` el PDF vuelve a pesar decenas de MB.
 
 ## Estructura del modelo FreeCAD
 
@@ -538,9 +543,15 @@ carpeta del servidor y abriendo `out/web/index.html` en local
 Secciones (cabecera común con navegación; textos en español con
 subtítulos en inglés, como el PDF):
 
-- **Inicio** (`index.html`): vídeo de la animación
-  (`out/video/castillo.mp4`, reempaquetado con `faststart`, sin
-  recomprimir; si no hay vídeo, la portada del PDF), la descripción de
+- **Inicio** (`index.html`): vídeo de la animación. Si `web/web.ini`
+  tiene enlace de YouTube (`[video] youtube = …`), se incrusta desde
+  `youtube-nocookie.com` y el MP4 no se sube (el hosting solo admite
+  50 MB). Si no, `out/video/castillo.mp4` reempaquetado con `faststart`,
+  sin recomprimir; y si tampoco hay vídeo, la portada del PDF. **El
+  vídeo de YouTube no se actualiza solo**: tras volver a renderizarlo hay
+  que subirlo a mano y cambiar el enlace (el build lo recuerda). YouTube
+  exige `Referer`: en `file://` sale «Error 153», hay que probarlo con
+  `python3 -m http.server -d out/web`. Después, la descripción de
   `web/inicio.html`, cifras sacadas del manifiesto (piezas, tableros,
   pasos, grosores) y las últimas fotos de la galería.
 - **Instrucciones** (`instrucciones.html`): descarga del PDF, de cada SVG
@@ -574,8 +585,6 @@ Reglas:
   `web/publicar.ini`) no lo sube y quita de las páginas subidas todo lo
   que `web.py` marca entre `<!--pdf-->` y `<!--/pdf-->`, para que no
   queden enlaces rotos. Todo lo nuevo que enlace al PDF debe ir marcado.
-- Pendiente: el PDF pesa ~85 MB (renders PNG a 1400 px incrustados); para
-  la web convendría una versión ligera.
 
 ## Convenciones de trabajo
 
@@ -587,7 +596,8 @@ Reglas:
 - Dependencias (Arch): FreeCAD 1.1.3 (`freecadcmd`) con los módulos de
   Python del sistema `numpy`, `matplotlib` y `shapely`
   (`python-shapely`); Blender 5.2.2 LTS; `ffmpeg`; `rsvg-convert`
-  (librsvg); `pdfunite` (poppler); `ffmpeg` también lo usa la web.
+  (librsvg); `pdfunite` (poppler); `gs` (ghostscript); `ffmpeg`
+  también lo usan el PDF y la web.
   `build.py` las comprueba al empezar y
   muestra el comando de instalación de lo que falte. Ojo: dentro de
   `freecadcmd -c`, `importlib.util.find_spec` cuelga el proceso.
