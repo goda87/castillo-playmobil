@@ -58,6 +58,11 @@ SEP_TABLEROS = 120.0
 COLUMNAS = 4
 ELEVACION_EXTRAE = 60.0
 HUECO_TABLEROS = 250.0
+# El tablero se dibuja un poco más fino que la madera: las piezas tumbadas en
+# él ocupan su mismo volumen y, con las caras superiores coplanarias, el
+# z-buffer las haría parpadear (z-fighting). Solo visual: las piezas siguen
+# en su posición exacta del nesting.
+REBAJE_TABLERO = 0.5
 
 
 def args():
@@ -95,7 +100,7 @@ class Tiempo:
 def crear_tablero(raiz, x, y, z, ancho, alto, grosor, material):
     malla = bpy.data.meshes.new("Tablero")
     v = [(x, y, z), (x + ancho, y, z), (x + ancho, y + alto, z), (x, y + alto, z)]
-    v += [(a, b, c + grosor) for a, b, c in v]
+    v += [(a, b, c + grosor - REBAJE_TABLERO) for a, b, c in v]
     caras = [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
     malla.from_pydata(v, [], caras)
     malla.materials.append(material)

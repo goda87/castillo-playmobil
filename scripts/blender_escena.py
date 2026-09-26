@@ -179,7 +179,7 @@ def suelo(raiz, z, tam=20000):
 def camara(nombre="Camara", lente=50):
     cam = bpy.data.cameras.new(nombre)
     cam.lens = lente
-    cam.clip_start = 0.01
+    cam.clip_start = 0.1   # m; más pequeño resta precisión al z-buffer
     cam.clip_end = 100
     o = bpy.data.objects.new(nombre, cam)
     bpy.context.scene.collection.objects.link(o)
