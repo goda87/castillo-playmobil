@@ -507,7 +507,11 @@ representación fiel del proceso real, no una ilustración aproximada:
 - Los scripts deben ser **idempotentes**: ejecutarlos dos veces da el mismo
   resultado y no duplica objetos.
 - No modificar a mano los ficheros de `out/`; se regeneran.
-- Herramientas instaladas: FreeCAD 1.1.3 (`freecad` / `freecadcmd`),
-  Blender 5.2.2 LTS (`blender`), `ffmpeg`.
+- Dependencias (Arch): FreeCAD 1.1.3 (`freecadcmd`) con los módulos de
+  Python del sistema `numpy`, `matplotlib` y `shapely`
+  (`python-shapely`); Blender 5.2.2 LTS; `ffmpeg`; `rsvg-convert`
+  (librsvg); `pdfunite` (poppler). `build.py` las comprueba al empezar y
+  muestra el comando de instalación de lo que falte. Ojo: dentro de
+  `freecadcmd -c`, `importlib.util.find_spec` cuelga el proceso.
 - Gestión de paquetes JS (si hiciera falta): `pnpm`.
 - Commits pequeños, un cambio de diseño por commit.

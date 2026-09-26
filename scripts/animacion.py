@@ -292,7 +292,10 @@ class Programa:
         return True
 
     def colocar(self, mov, t_min, estaticas):
-        t = t_min
+        # Un movimiento no empieza hasta que acaban los anteriores que mueven
+        # alguna de sus piezas (p. ej. una pieza que entra en un subconjunto y
+        # luego el subconjunto entero): si no, sus claves se entrelazarían.
+        t = max([t_min] + [b for _, b, ids in self.intervalos if set(ids) & set(mov.ids)])
         while True:
             r = self.libre(mov, t, estaticas)
             if r is None:

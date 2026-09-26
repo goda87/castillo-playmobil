@@ -271,9 +271,12 @@ def validar_montaje(inf, man):
     sin = [p["nombre"] for p in piezas if "montaje" not in p]
     inf.check(not sin, f"{len(man['montaje']['pasos'])} pasos de montaje para {len(piezas)} piezas",
               f"piezas sin paso de montaje: {sin}")
-    en_pasos = [i for paso in man["montaje"]["pasos"] for i in paso["piezas"]]
+    # Cada pieza se coloca una sola vez; los pasos de tipo «subconjunto»
+    # vuelven a mover piezas ya montadas en él y no cuentan.
+    en_pasos = [i for paso in man["montaje"]["pasos"] if paso.get("tipo", "pieza") != "subconjunto"
+                for i in paso["piezas"]]
     inf.check(sorted(en_pasos) == sorted(p["id"] for p in piezas),
-              "cada pieza aparece en un único paso", "piezas repetidas o ausentes en los pasos")
+              "cada pieza se coloca en un único paso", "piezas repetidas o ausentes en los pasos")
     forzadas = [p["nombre"] for p in piezas if p.get("montaje", {}).get("forzada")]
     if forzadas:
         inf.avisos.append(f"montaje: {len(forzadas)} piezas no tienen trayectoria recta libre "

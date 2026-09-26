@@ -26,6 +26,7 @@ encuentra errores.
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -58,6 +59,41 @@ def comando(paso, op):
         "validar": fc + [os.path.join(DIR, "validar.py")]
         + (["--", "--sin-video"] if op.sin_video else []),
     }[paso]
+
+
+# (programa, módulos de Python que necesita, pasos que lo usan, cómo instalarlo en Arch)
+DEPENDENCIAS = [
+    ("freecadcmd", ["numpy", "matplotlib", "shapely"],
+     {"preparar", "juntas", "svg", "montaje", "validar"},
+     "sudo pacman -S freecad python-numpy python-matplotlib python-shapely"),
+    ("blender", [], {"pasos", "animacion"}, "sudo pacman -S blender"),
+    ("rsvg-convert", [], {"pdf"}, "sudo pacman -S librsvg"),
+    ("pdfunite", [], {"pdf"}, "sudo pacman -S poppler"),
+    ("ffmpeg", [], {"animacion"}, "sudo pacman -S ffmpeg"),
+]
+
+
+def comprobar_dependencias(pasos):
+    """Falla al principio, con el comando de instalación, si falta algo."""
+    faltan = []
+    for programa, modulos, usan, instalar in DEPENDENCIAS:
+        if not usan & set(pasos):
+            continue
+        if shutil.which(programa) is None:
+            faltan.append((programa, instalar))
+            continue
+        if modulos:
+            # (importlib.util.find_spec cuelga freecadcmd: se prueba con import)
+            prueba = "".join(f"try:\n    import {m}\nexcept ImportError:\n    print('FALTA {m}')\n"
+                             for m in modulos)
+            r = subprocess.run([programa, "-c", prueba], capture_output=True, text=True)
+            salida = r.stdout + r.stderr  # freecadcmd escribe por stderr
+            for linea in salida.splitlines():
+                if linea.startswith("FALTA "):
+                    faltan.append((f"módulo Python '{linea.split()[1]}' para {programa}", instalar))
+    for que, instalar in faltan:
+        print(f"✗ Falta {que}. Instálalo con: {instalar}", flush=True)
+    return not faltan
 
 
 def limpiar(linea):
@@ -94,6 +130,8 @@ def main():
     op = ap.parse_args()
 
     pasos = [op.solo] if op.solo else PASOS[PASOS.index(op.desde):] if op.desde else PASOS
+    if not comprobar_dependencias(pasos):
+        return 2
     comun.asegurar_dirs()
     inicio = time.time()
     for paso in pasos:
