@@ -71,7 +71,8 @@ DEPENDENCIAS = [
     ("blender", [], {"pasos", "animacion"}, "sudo pacman -S blender"),
     ("rsvg-convert", [], {"pdf"}, "sudo pacman -S librsvg"),
     ("pdfunite", [], {"pdf"}, "sudo pacman -S poppler"),
-    ("ffmpeg", [], {"animacion", "web"}, "sudo pacman -S ffmpeg"),
+    ("gs", [], {"pdf"}, "sudo pacman -S ghostscript"),
+    ("ffmpeg", [], {"pdf", "animacion", "web"}, "sudo pacman -S ffmpeg"),
 ]
 
 

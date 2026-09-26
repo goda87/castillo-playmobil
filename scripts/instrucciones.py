@@ -2,7 +2,9 @@
 
 Compone páginas A4 en SVG (portada, materiales, mapa de hojas, consejos y
 un paso de montaje por media página) y las convierte a PDF con
-rsvg-convert + pdfunite. Las imágenes vienen de render_pasos.py y los
+rsvg-convert + pdfunite. Al final Ghostscript recomprime las imágenes en
+JPEG (el texto y los dibujos siguen siendo vectoriales): ~3 MB en vez de
+~85 MB, para poder subirlo a la web. Las imágenes vienen de render_pasos.py y los
 mapas de hojas se dibujan con la geometría de los propios SVG de corte.
 
 Salida: out/pdf/instrucciones-montaje.pdf
@@ -27,6 +29,10 @@ COLOR_TITULO = "#3b2a1c"
 COLOR_ACENTO = "#c0561b"
 COLOR_TEXTO = "#222222"
 COLOR_SUAVE = "#6b6b6b"
+CALIDAD_JPEG = 4  # escala de ffmpeg: 2 = máxima … 31 = mínima
+# Perfil de Ghostscript: /ebook = imágenes a 150 ppp (sobra para A4);
+# /printer = 300 ppp (~9 MB).
+PERFIL_GS = "/ebook"
 
 DIRECCION = {  # dirección de salida → desde dónde entra la pieza
     "+z": ("desde arriba", "from above"),
@@ -82,11 +88,26 @@ def texto(x, y, contenido, tam=4, peso="normal", color=COLOR_TEXTO, anclaje="sta
             f'text-anchor="{anclaje}">{escape(contenido)}</text>')
 
 
+def jpeg_ligero(ruta_png):
+    """Copia JPEG sobre fondo blanco de un render PNG (con caché en out/tmp).
+
+    Los PNG con transparencia hacen que el PDF pese ~85 MB; en JPEG
+    (rsvg-convert lo incrusta tal cual) se queda en unos pocos MB.
+    """
+    destino = os.path.join(comun.DIR_TMP, "pasos_jpg", os.path.basename(ruta_png)[:-4] + ".jpg")
+    if not os.path.exists(destino) or os.path.getmtime(destino) < os.path.getmtime(ruta_png):
+        os.makedirs(os.path.dirname(destino), exist_ok=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", ruta_png, "-filter_complex",
+                        "[0]split[a][b];[a]drawbox=c=white:t=fill[fondo];[fondo][b]overlay",
+                        "-frames:v", "1", "-q:v", str(CALIDAD_JPEG), destino], check=True)
+    return destino
+
+
 def imagen(x, y, w, h, ruta):
-    with open(ruta, "rb") as f:
+    with open(jpeg_ligero(ruta), "rb") as f:
         datos = base64.b64encode(f.read()).decode()
     return (f'<image x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}" '
-            f'preserveAspectRatio="xMidYMid meet" href="data:image/png;base64,{datos}"/>')
+            f'preserveAspectRatio="xMidYMid meet" href="data:image/jpeg;base64,{datos}"/>')
 
 
 def circulo_numero(x, y, r, n):
@@ -365,10 +386,15 @@ def main():
         pdfs.append(ruta_pdf)
     os.makedirs(comun.DIR_PDF, exist_ok=True)
     destino = os.path.join(comun.DIR_PDF, "instrucciones-montaje.pdf")
-    subprocess.run(["pdfunite", *pdfs, destino], check=True)
+    unido = os.path.join(dir_paginas, "unido.pdf")
+    subprocess.run(["pdfunite", *pdfs, unido], check=True)
+    # (rsvg-convert guarda las imágenes sin pérdida aunque sean JPEG)
+    subprocess.run(["gs", "-q", "-sDEVICE=pdfwrite", f"-dPDFSETTINGS={PERFIL_GS}",
+                    "-sColorConversionStrategy=RGB", "-dNOPAUSE", "-dBATCH",
+                    f"-sOutputFile={destino}", unido], check=True)
     man.setdefault("salidas", {})["pdf"] = {"archivo": destino, "paginas": len(paginas)}
     comun.escribir_manifiesto(man)
-    print(f"{destino}: {len(paginas)} páginas")
+    print(f"{destino}: {len(paginas)} páginas, {os.path.getsize(destino) / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":
