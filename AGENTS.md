@@ -55,6 +55,7 @@ scripts/
   build.py              script global: ejecuta todos los pasos y valida
   comun.py              rutas, parámetros por defecto, JSON, lectura de SVG (sin FreeCAD)
   fc_comun.py           utilidades FreeCAD: piezas físicas, marcos locales, guardado
+  crear_accesorios.py   añade bancos y abrevaderos al modelo (una vez; idempotente)
   etiquetar.py          tarea 1 (también se puede lanzar desde la GUI como macro)
   preparar.py           paso 0: etiquetar + VarSet `Laser`
   juntas.py             paso 1: juntas de peine
@@ -122,6 +123,8 @@ Notas técnicas:
 | `Puerta` | `Alto` (100), `Ancho` (40) |
 | `Matacan` | `AltoMensula`, `BaseMensula`, `Vuelo` |
 | `Establo` | arco, valla, postes, puerta del establo |
+| `Banco` | `Largo`, `Fondo`, `Alto`, patas (`RecesoPata`, `AnchoPie`, `AltoHueco`), `PosX/PosY`, `Separacion` |
+| `Abrevadero` | `Largo`, `Ancho`, `Alto` (exteriores), `PosX/PosY`, `Separacion` |
 
 Piezas principales: `Base`, `StructWallDerecha/Izquierda`, `Fachada`,
 `TorreFachada`, `ContraFachada`, `TorresContrafachada`, `TorreDerecha`,
@@ -129,6 +132,13 @@ Piezas principales: `Base`, `StructWallDerecha/Izquierda`, `Fachada`,
 `FachadaBalcon`, `FrenteBalcon`/`FondoBalcon`, suelos (`Suelo*`),
 `TechoTorres`, ménsulas/matacanes (`Mensula*`), almenas (`Almenas*`),
 soportes (`Soportes*`), establo (`VallaEstablo`, `PuertaEstablo`).
+
+Accesorios sueltos (grupo `Accesorios`, madera de 3 mm, creados por
+`scripts/crear_accesorios.py`): 4 bancos (`AsientosBancos`,
+`PatasBancosIzq/Der`) y 2 abrevaderos (`FondosAbrevaderos`,
+`LateralesAbrevaderos*`, `ExtremosAbrevaderos*`). Están sobre la mesa a la
+izquierda del castillo **sin tocar la base**, para que solo lleven juntas
+entre sus propias piezas; el nº de copias es el `NumberY` de cada array.
 
 Para inspeccionar el modelo sin abrir la GUI:
 `unzip -p Castillo-playmobil-constraints.FCStd Document.xml` o un script con
@@ -367,6 +377,9 @@ en una rejilla de 0,5 mm. Las piezas sin movimiento recto posible (peines
 en dos direcciones a la vez, p. ej. un suelo entre dos paredes) se marcan
 como **forzadas** (⚠ en el PDF, aviso en la validación): en la realidad se
 montan inclinándolas o abriendo un poco las piezas vecinas.
+Las piezas sueltas (conjuntos no unidos al castillo, como bancos y
+abrevaderos) se montan **al final**, agrupadas por familia: las piezas
+iguales de todas las copias entran en el mismo paso.
 
 Además de los SVG de corte, el build genera
 `out/pdf/instrucciones-montaje.pdf`, **siempre coherente con el diseño

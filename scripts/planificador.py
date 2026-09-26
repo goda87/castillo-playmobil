@@ -23,6 +23,11 @@ menos lengüetas: aquellas cuyo bloqueo se debe solo a las juntas con sus
 vecinas. Esas parejas se marcan `a_tope` (juntas.py las regenera sin
 lengüetas, se pegan) y se sigue.
 
+Piezas sueltas: los conjuntos que no están unidos al principal (el de más
+piezas) y quedan fuera de su caja, p. ej. bancos o abrevaderos, se montan al final. Los conjuntos
+iguales (mismos objetos) forman una familia que se monta seguida, de modo
+que las piezas iguales de todas las copias entran juntas.
+
 Colisiones: cada placa es un prisma alineado con los ejes, muestreado en
 una rejilla de vóxeles (máscara 2D del perfil × intervalo de grosor):
 - salida infinita: exacta con el mínimo/máximo de cada columna;
@@ -31,6 +36,8 @@ La rejilla está desplazada para que las piezas que se tocan no compartan
 centros de celda (el contacto no es choque). La comprobación exacta final
 (perfiles.py) la hace quien llama, mediante `verificar`.
 """
+
+import re
 
 import numpy as np
 
@@ -258,6 +265,7 @@ class Planificador:
         self.a_tope = {}          # frozenset({a, b}) → motivo
         self.rechazadas = set()   # (ids, tr) descartadas por la comprobación exacta
         self._ultimo = {}
+        self.prioridad = {}       # id → orden de retirada (0 = antes); ver familias()
         self.trs, self.n_simples = trayectorias()
 
     # --- consultas ------------------------------------------------------------------
@@ -338,6 +346,11 @@ class Planificador:
         caja = self.caja_mm(rest)
         plan = []
         forzado = list(reversed(orden)) if orden else None
+        if nivel == 0 and not orden:
+            self.prioridad = self.familias(rest)
+            if len(set(self.prioridad.values())) > 1:
+                self.log(f"{len(set(self.prioridad.values())) - 1} familias de piezas sueltas "
+                         f"se montan al final")
         while rest:
             elegido = self._mejor_pieza(rest, suelo, forzado)
             if elegido is not None:
@@ -369,15 +382,13 @@ class Planificador:
                 continue
             bb = self.occ[pid]["bb"]
             # se retira antes lo más alto: el montaje va de abajo arriba
-            clave = (-round(bb[2][0] / 10), -round(bb[2][1] / 100), len(tr[0]),
+            clave = (self.prioridad.get(pid, 0), -round(bb[2][0] / 10), -round(bb[2][1] / 100), len(tr[0]),
                      self.trs.index(tr), self.nombres[pid])
             if mejor is None or clave < mejor[0]:
                 mejor = (clave, pid, tr)
         return None if mejor is None else (mejor[1], mejor[2])
 
-    def _conexo(self, ids):
-        ids = set(ids)
-        ini = next(iter(ids))
+    def _componente(self, ini, ids):
         vistos, pila = {ini}, [ini]
         while pila:
             x = pila.pop()
@@ -385,7 +396,43 @@ class Planificador:
                 if y in ids and y not in vistos:
                     vistos.add(y)
                     pila.append(y)
-        return vistos == ids
+        return vistos
+
+    def _conexo(self, ids):
+        ids = set(ids)
+        return self._componente(next(iter(ids)), ids) == ids
+
+    @staticmethod
+    def _solapa(a, b, margen=1.0):
+        return all(a[e][0] < b[e][1] + margen and b[e][0] < a[e][1] + margen for e in range(3))
+
+    def familias(self, conjunto):
+        """Prioridad de retirada: piezas sueltas antes que el conjunto principal.
+
+        Son sueltos los conjuntos conexos fuera de la caja del principal (el de
+        más piezas). Se agrupan por familia (mismos objetos, sin el sufijo #n
+        de la copia). El principal se monta primero y las familias después,
+        por orden de su primera pieza; como se desmonta al revés, la última
+        familia es la primera que se retira.
+        """
+        resto, comps = set(conjunto), []
+        while resto:
+            c = self._componente(min(resto), resto)
+            comps.append(c)
+            resto -= c
+        principal = max(comps, key=len)
+        caja = self.caja_mm(principal)
+        fams = {}
+        for c in comps:
+            # Sin juntas pero dentro del castillo (p. ej. piezas desmontables
+            # o que solo se apoyan) no es una pieza suelta.
+            if c is principal or self._solapa(self.caja_mm(c), caja):
+                principal |= c
+            else:
+                firma = tuple(sorted({re.sub(r"#\d+$", "", self.nombres[i]) for i in c}))
+                fams.setdefault(firma, set()).update(c)
+        orden = [principal] + sorted(fams.values(), key=min)
+        return {pid: len(orden) - 1 - k for k, ids in enumerate(orden) for pid in ids}
 
     def _cierre(self, pid, tr, rest):
         grupo, pila = {pid}, [pid]
