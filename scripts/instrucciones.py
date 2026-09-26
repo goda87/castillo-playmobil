@@ -56,6 +56,26 @@ def descripcion_movimiento(tray):
     return ", luego ".join(es), ", then ".join(en)
 
 
+def textos_paso(paso, por_id):
+    """(título, piezas, movimiento ES, movimiento EN, notas) de un paso (PDF y web)."""
+    pz = [por_id[pid] for pid in paso["piezas"]]
+    if paso["tipo"] == "subconjunto":
+        titulo = f"Coloca el subconjunto {paso['subconjunto']}"
+        detalle = f"{len(pz)} piezas montadas aparte"
+    else:
+        titulo = paso["titulo"] + (f" ×{len(pz)}" if len(pz) > 1 else "")
+        cuenta = {}
+        for p in pz:
+            cuenta[p["numero"]] = cuenta.get(p["numero"], 0) + 1
+        detalle = "Piezas nº " + ", ".join(f"{n}" + (f" ×{c}" if c > 1 else "")
+                                           for n, c in cuenta.items())
+    es, en = descripcion_movimiento(paso["tray"])
+    notas = list(paso.get("notas", []))
+    if paso["tipo"] == "pieza" and not any(p["desmontable"] for p in pz):
+        notas.insert(0, "Encola las juntas después de probar el encaje en seco.")
+    return titulo, detalle, es, en, notas
+
+
 def texto(x, y, contenido, tam=4, peso="normal", color=COLOR_TEXTO, anclaje="start", estilo="normal"):
     return (f'<text x="{x:.2f}" y="{y:.2f}" font-family="{FUENTE}" font-size="{tam}" '
             f'font-weight="{peso}" font-style="{estilo}" fill="{color}" '
@@ -313,17 +333,7 @@ def main():
         for k, paso in enumerate(pasos[i:i + 2]):
             y0 = 38 + k * alto_bloque
             pag.add(circulo_numero(MARGEN + 7, y0 + 7, 6.5, paso["numero"]))
-            pz = [por_id[pid] for pid in paso["piezas"]]
-            if paso["tipo"] == "subconjunto":
-                titulo = f"Coloca el subconjunto {paso['subconjunto']}"
-                detalle = f"{len(pz)} piezas montadas aparte"
-            else:
-                titulo = paso["titulo"] + (f" ×{len(pz)}" if len(pz) > 1 else "")
-                cuenta = {}
-                for p in pz:
-                    cuenta[p["numero"]] = cuenta.get(p["numero"], 0) + 1
-                detalle = "Piezas nº " + ", ".join(f"{n}" + (f" ×{c}" if c > 1 else "")
-                                                   for n, c in cuenta.items())
+            titulo, detalle, es, en, notas = textos_paso(paso, por_id)
             if paso["contexto"] is not None:
                 etiqueta = f"SUBCONJUNTO {paso['contexto']} · se monta aparte"
                 pag.add(f'<rect x="{ANCHO - MARGEN - 62}" y="{y0}" width="62" height="6.5" rx="1.5" '
@@ -331,14 +341,10 @@ def main():
                 pag.add(texto(ANCHO - MARGEN - 31, y0 + 4.6, etiqueta, 3, "bold", COLOR_ACENTO,
                               "middle"))
             pag.add(texto(MARGEN + 17, y0 + 6, titulo, 5, "bold", COLOR_TITULO))
-            es, en = descripcion_movimiento(paso["tray"])
             pag.add(texto(MARGEN + 17, y0 + 12, f"{detalle} · {es}", 3.5, color=COLOR_TEXTO))
             pag.add(texto(MARGEN + 17, y0 + 16.5, en[0].upper() + en[1:], 3.0, color=COLOR_SUAVE,
                           estilo="italic"))
             ruta = os.path.join(dir_pasos, f"paso_{paso['numero']:03d}.png")
-            notas = list(paso.get("notas", []))
-            if paso["tipo"] == "pieza" and not any(p["desmontable"] for p in pz):
-                notas.insert(0, "Encola las juntas después de probar el encaje en seco.")
             lineas = [(("› " if n == 0 else "  ") + sub) for nota in notas
                       for n, sub in enumerate(envolver(nota, 110))][:4]
             alto_img = alto_bloque - 24 - 4.2 * len(lineas)
