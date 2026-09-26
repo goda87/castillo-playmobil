@@ -48,6 +48,7 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 | `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
 | `referencias/` | Imágenes de estilo (ver arriba). |
 | `scripts/` | Build automático (ver «Build»). |
+| `web/` | Fuentes de la web que no genera el build: `inicio.html` (descripción del proyecto), `estilo.css` y `galeria/` (fotos y vídeos del montaje real; solo se versiona su `LEEME.md`). Ver tarea 11. |
 | `out/` | Todo lo generado por el build. **No** se versiona (`.gitignore`); se regenera. |
 
 ```
@@ -66,6 +67,8 @@ scripts/
   render_pasos.py       paso 4a: imágenes de los pasos (Blender)
   instrucciones.py      paso 4b: PDF de instrucciones
   animacion.py          paso 5: vídeo (Blender + ffmpeg)
+  web.py                paso 5b: web estática del proyecto (python3 + ffmpeg)
+  publicar_web.py       sube out/web al servidor FTP (a mano, no es un paso del build)
   validar.py            paso 6: validación de todas las salidas
 out/
   manifest.json         fuente única de datos: piezas, juntas, hojas, montaje
@@ -73,6 +76,7 @@ out/
   svg/<grosor>mm_hoja<N>.svg
   pdf/instrucciones-montaje.pdf
   video/castillo.mp4
+  web/                  la web lista para subir (index, instrucciones, galería)
   informe_validacion.json
   logs/<paso>.log       salida completa de cada paso
   tmp/                  intermedios (imágenes de pasos, fotogramas, .blend)
@@ -89,7 +93,7 @@ python3 scripts/build.py --solo validar  # un único paso
 ```
 
 Pasos: `preparar` → `juntas` → `svg` → `montaje` → `pasos` → `pdf` →
-`animacion` → `validar`. Cada paso es un script independiente (freecadcmd,
+`animacion` → `web` → `validar`. Cada paso es un script independiente (freecadcmd,
 blender o python3) que lee y amplía `out/manifest.json`. El build se para
 en el primer paso que falla; la validación falla si hay errores (los
 avisos solo se informan). `preparar` es el único que escribe en el `.FCStd`
@@ -523,6 +527,56 @@ representación fiel del proceso real, no una ilustración aproximada:
   falla, el build falla con un error claro en lugar de generar un vídeo
   incorrecto.
 
+### 11. Web del proyecto
+
+Estado: **implementado** en `scripts/web.py` (paso `web` del build) y
+`scripts/publicar_web.py` (subida por FTP, se lanza a mano). Web estática,
+sin dependencias ni CDN, con enlaces relativos: funciona en cualquier
+carpeta del servidor y abriendo `out/web/index.html` en local
+(`python3 -m http.server -d out/web` para probarla).
+
+Secciones (cabecera común con navegación; textos en español con
+subtítulos en inglés, como el PDF):
+
+- **Inicio** (`index.html`): vídeo de la animación
+  (`out/video/castillo.mp4`, reempaquetado con `faststart`, sin
+  recomprimir; si no hay vídeo, la portada del PDF), la descripción de
+  `web/inicio.html`, cifras sacadas del manifiesto (piezas, tableros,
+  pasos, grosores) y las últimas fotos de la galería.
+- **Instrucciones** (`instrucciones.html`): descarga del PDF, de cada SVG
+  de corte y de un `.zip` con todos; tabla de tableros; mapa de cada
+  tablero con los números de pieza (el mismo dibujo que el PDF);
+  lista de piezas; y **todos los pasos de montaje** con las mismas
+  imágenes y textos que el PDF (`instrucciones.textos_paso`, compartido).
+- **Galería** (`galeria.html`): fotos y vídeos del montaje real puestos
+  en `web/galeria/` (ver su `LEEME.md`): orden por nombre de fichero,
+  pie de foto opcional en `<nombre>.txt`, visor a pantalla completa.
+  ffmpeg convierte las fotos a WebP (1600 px + miniatura) y los vídeos a
+  MP4 H.264 ≤ 1080p; solo se rehace lo que ha cambiado. Los ficheros de
+  la galería **no se versionan** (pesan): guardarlos también en otro sitio.
+
+Reglas:
+
+- Todo lo de `out/web/` se genera; los textos fijos se editan en `web/`.
+  Lo que ya no se genera (fotos borradas, tableros que desaparecen) se
+  borra de `out/web/` en cada build.
+- `validar.py` comprueba que están las tres páginas, que no hay enlaces
+  locales rotos y que las descargas son idénticas a las del build.
+- Publicar: `python3 scripts/publicar_web.py [--simular]`. Servidor y
+  carpeta en `web/publicar.ini` (no se versiona) o en
+  `CASTILLO_FTP_HOST/_USUARIO/_DIR/_TLS`. Usuario y contraseña en
+  `secrets/ftp.ini` (`[ftp]` con `usuario` y `clave`; la carpeta
+  `secrets/` está en `.gitignore`), o en `CASTILLO_FTP_CLAVE`, `~/.netrc`
+  o por teclado: **nunca en el repositorio**.
+  Sube solo lo cambiado (sha256, estado en `out/tmp/web_publicado.json`)
+  y solo borra del servidor ficheros que subió él.
+- El PDF es opcional al publicar: `--sin-pdf` (o `pdf = no` en
+  `web/publicar.ini`) no lo sube y quita de las páginas subidas todo lo
+  que `web.py` marca entre `<!--pdf-->` y `<!--/pdf-->`, para que no
+  queden enlaces rotos. Todo lo nuevo que enlace al PDF debe ir marcado.
+- Pendiente: el PDF pesa ~85 MB (renders PNG a 1400 px incrustados); para
+  la web convendría una versión ligera.
+
 ## Convenciones de trabajo
 
 - Idioma del proyecto: español (nombres de objetos, parámetros, commits).
@@ -533,7 +587,8 @@ representación fiel del proceso real, no una ilustración aproximada:
 - Dependencias (Arch): FreeCAD 1.1.3 (`freecadcmd`) con los módulos de
   Python del sistema `numpy`, `matplotlib` y `shapely`
   (`python-shapely`); Blender 5.2.2 LTS; `ffmpeg`; `rsvg-convert`
-  (librsvg); `pdfunite` (poppler). `build.py` las comprueba al empezar y
+  (librsvg); `pdfunite` (poppler); `ffmpeg` también lo usa la web.
+  `build.py` las comprueba al empezar y
   muestra el comando de instalación de lo que falte. Ojo: dentro de
   `freecadcmd -c`, `importlib.util.find_spec` cuelga el proceso.
 - Gestión de paquetes JS (si hiciera falta): `pnpm`.

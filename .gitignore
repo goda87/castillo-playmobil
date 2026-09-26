@@ -2,3 +2,11 @@
 *.FCBak
 __pycache__/
 out/
+
+# Fotos y vídeos del montaje real (solo se versiona el LEEME)
+web/galeria/*
+!web/galeria/LEEME.md
+# Configuración local de publicación FTP
+web/publicar.ini
+# Credenciales (FTP…): nunca se versionan
+secrets/

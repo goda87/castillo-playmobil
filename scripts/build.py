@@ -9,6 +9,7 @@ Pasos (cada uno es un script independiente que se puede lanzar suelto):
   pasos        blender     imágenes de los pasos → out/tmp/pasos
   pdf          python3     instrucciones → out/pdf/instrucciones-montaje.pdf
   animacion    blender     vídeo → out/video/castillo.mp4
+  web          python3     web estática → out/web (publicar: scripts/publicar_web.py)
   validar      freecadcmd  comprobaciones → out/informe_validacion.json
 
 Uso:
@@ -35,7 +36,7 @@ DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, DIR)
 import comun  # noqa: E402
 
-PASOS = ["preparar", "juntas", "svg", "montaje", "pasos", "pdf", "animacion", "validar"]
+PASOS = ["preparar", "juntas", "svg", "montaje", "pasos", "pdf", "animacion", "web", "validar"]
 RUIDO = re.compile(r"^\s*$|^(Importing project files|Postprocessing|Recompute|saving)\.*$|"
                    r"^FreeCAD (1|is free)|^\(C\) 20|^Blender |^Read blend|^Fra:|^Saved|"
                    r"^Time:|^Timer |^Blender quit|^\d\d:\d\d\.\d+ ")
@@ -56,6 +57,7 @@ def comando(paso, op):
         "pdf": [sys.executable, os.path.join(DIR, "instrucciones.py")],
         "animacion": bl + [os.path.join(DIR, "animacion.py"), "--"]
         + (["--preview"] if op.preview else []) + (["--sin-render"] if op.sin_video else []),
+        "web": [sys.executable, os.path.join(DIR, "web.py")],
         "validar": fc + [os.path.join(DIR, "validar.py")]
         + (["--", "--sin-video"] if op.sin_video else []),
     }[paso]
@@ -69,7 +71,7 @@ DEPENDENCIAS = [
     ("blender", [], {"pasos", "animacion"}, "sudo pacman -S blender"),
     ("rsvg-convert", [], {"pdf"}, "sudo pacman -S librsvg"),
     ("pdfunite", [], {"pdf"}, "sudo pacman -S poppler"),
-    ("ffmpeg", [], {"animacion"}, "sudo pacman -S ffmpeg"),
+    ("ffmpeg", [], {"animacion", "web"}, "sudo pacman -S ffmpeg"),
 ]
 
 

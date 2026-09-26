@@ -17,7 +17,11 @@ DIR_SVG = os.path.join(OUT, "svg")
 DIR_PDF = os.path.join(OUT, "pdf")
 DIR_VIDEO = os.path.join(OUT, "video")
 DIR_TMP = os.path.join(OUT, "tmp")
+DIR_WEB = os.path.join(OUT, "web")
 MANIFIESTO = os.path.join(OUT, "manifest.json")
+# Fuentes de la web que no genera el build (textos, estilo y fotos reales).
+FUENTE_WEB = os.path.join(RAIZ, "web")
+DIR_GALERIA = os.environ.get("CASTILLO_GALERIA", os.path.join(FUENTE_WEB, "galeria"))
 
 # Valores por defecto del VarSet `Laser` (se crean en el modelo si faltan).
 PARAMETROS_LASER = {
@@ -42,7 +46,7 @@ COLOR_GRABADO = "#000000"
 
 
 def asegurar_dirs():
-    for d in (OUT, DIR_PIEZAS, DIR_SVG, DIR_PDF, DIR_VIDEO, DIR_TMP):
+    for d in (OUT, DIR_PIEZAS, DIR_SVG, DIR_PDF, DIR_VIDEO, DIR_TMP, DIR_WEB):
         os.makedirs(d, exist_ok=True)
 
 

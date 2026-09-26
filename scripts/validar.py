@@ -15,13 +15,17 @@ Comprueba (errores → el build falla; avisos → se informan):
   PDF        existe y tiene el número de páginas esperado.
   Animación  mismas piezas y trayectorias que el manifiesto y los SVG, poses
              clave exactas (≤ 0,01 mm) y vídeo con la duración prevista.
+  Web        están las tres páginas, todos sus enlaces locales existen y
+             las descargas (PDF, SVG, vídeo) son idénticas a las del build.
 
 Escribe out/informe_validacion.json. Uso: freecadcmd scripts/validar.py
 """
 
+import filecmp
 import itertools
 import math
 import os
+import re
 import subprocess
 import sys
 
@@ -318,6 +322,37 @@ def validar_animacion(inf, man, total_svg, exigir_video):
               f"vídeo de {dur:.1f} s (se esperaban {v['duracion_s']:.1f} s)")
 
 
+def validar_web(inf, man):
+    web = comun.DIR_WEB
+    paginas = ["index.html", "instrucciones.html", "galeria.html"]
+    faltan = [p for p in paginas if not os.path.exists(os.path.join(web, p))]
+    if not inf.check(not faltan, "web: 3 páginas generadas", f"web: faltan {', '.join(faltan)}"):
+        return
+    rotos = set()
+    for p in paginas:
+        with open(os.path.join(web, p), encoding="utf-8") as f:
+            html = f.read()
+        for enlace in re.findall(r'(?:href|src|poster)="([^"#]+)"', html):
+            if "://" not in enlace and not enlace.startswith("mailto:") \
+                    and not os.path.exists(os.path.join(web, enlace)):
+                rotos.add(f"{p} → {enlace}")
+    inf.check(not rotos, "web: todos los enlaces locales existen",
+              f"web: {len(rotos)} enlaces rotos: {', '.join(sorted(rotos)[:5])}")
+    copias = [(os.path.join(comun.DIR_PDF, "instrucciones-montaje.pdf"),
+               os.path.join(web, "descargas", "instrucciones-montaje.pdf"))]
+    copias += [(os.path.join(comun.DIR_SVG, h["archivo"]), os.path.join(web, "descargas", "svg", h["archivo"]))
+               for h in man["hojas"]]
+    distintas = [os.path.basename(a) for a, b in copias
+                 if not os.path.exists(b) or not filecmp.cmp(a, b, shallow=False)]
+    inf.check(not distintas, f"web: descargas al día ({len(copias)} ficheros)",
+              f"web: descargas desactualizadas: {', '.join(distintas)}")
+    video = os.path.join(comun.DIR_VIDEO, "castillo.mp4")
+    if os.path.exists(video) and not os.path.exists(os.path.join(web, "media", "castillo.mp4")):
+        inf.errores.append("web: falta el vídeo de la animación")
+    elif os.path.exists(video) and os.path.getmtime(os.path.join(web, "media", "castillo.mp4")) < os.path.getmtime(video):
+        inf.errores.append("web: el vídeo de la web es anterior al del build")
+
+
 def main():
     exigir_video = "--sin-video" not in fc_comun.args_script()
     man = comun.leer_manifiesto()
@@ -329,6 +364,7 @@ def main():
     validar_montaje(inf, man)
     validar_pdf(inf, man)
     validar_animacion(inf, man, total_svg, exigir_video)
+    validar_web(inf, man)
     comun.escribir_json(os.path.join(comun.OUT, "informe_validacion.json"),
                         {"errores": inf.errores, "avisos": inf.avisos, "correcto": inf.ok})
     for m in inf.ok:
