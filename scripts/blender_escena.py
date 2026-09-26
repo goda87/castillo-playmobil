@@ -22,6 +22,7 @@ COLOR_MADERA = (0.11, 0.072, 0.045, 1)     # madera teñida oscura (referencias/
 COLOR_TABLERO = (0.72, 0.56, 0.38, 1)      # contrachapado sin teñir
 COLOR_RESALTE = (0.85, 0.32, 0.04, 1)      # piezas nuevas en cada paso
 COLOR_FONDO = (0.93, 0.93, 0.92, 1)
+COLOR_METAL = (0.55, 0.55, 0.57, 1)        # imanes, bisagras y otros comprados
 
 
 def limpiar_escena():
@@ -64,6 +65,15 @@ def mat_madera(nombre, color, rugosidad=0.65, alfa=False):
         valor.outputs[0].default_value = 1.0
         nt.links.new(valor.outputs[0], bsdf.inputs["Alpha"])
         m.surface_render_method = "DITHERED"
+    return m
+
+
+def mat_metal(nombre, color=COLOR_METAL):
+    m = bpy.data.materials.new(nombre)
+    bsdf = m.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = color
+    bsdf.inputs["Metallic"].default_value = 0.9
+    bsdf.inputs["Roughness"].default_value = 0.35
     return m
 
 
@@ -126,9 +136,10 @@ def clave_pose(obj, mat, fotograma, anterior=None):
     return rot
 
 
-def cargar_piezas(man, raiz, material):
+def cargar_piezas(man, raiz, material, clave="piezas"):
+    """Una malla por pieza del manifiesto (o por elemento comprado, clave="comprados")."""
     objetos = {}
-    for p in man["piezas"]:
+    for p in man.get(clave, []):
         bpy.ops.wm.stl_import(filepath=os.path.join(comun.DIR_PIEZAS, p["id"] + ".stl"))
         o = bpy.context.selected_objects[0]
         o.name = p["id"]

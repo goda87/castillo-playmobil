@@ -127,12 +127,24 @@ def piezas_fisicas(doc, tipo="Laser"):
                 "grabado": bool(obj.Grabado),
                 "paso": int(obj.PasoMontaje),
                 "nota": obj.NotaMontaje,
+                "despues": list(getattr(obj, "MontarDespues", [])),
                 "solido": s.copy(),
             })
     for n, p in enumerate(piezas, 1):
         p["id"] = f"P{n:03d}"
         p["numero"] = n
+    # MontarDespues (nombres de objeto) → ids de las piezas que van antes
+    por_objeto = {}
+    for p in piezas:
+        por_objeto.setdefault(p["objeto"], []).append(p["id"])
+    for p in piezas:
+        p["despues_de"] = [i for o in p.pop("despues") for i in por_objeto.get(o, [])]
     return piezas
+
+
+def precedencias(piezas):
+    """{id: ids que deben estar montados antes} a partir de `despues_de`."""
+    return {p["id"]: set(p["despues_de"]) for p in piezas if p.get("despues_de")}
 
 
 def normal_placa(solido):

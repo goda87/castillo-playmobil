@@ -135,10 +135,55 @@ def agrupar_pasos(movimientos, por_id):
     return pasos
 
 
+def eje_salida(v):
+    """Vector → dirección de salida (+x, -y…) del eje dominante."""
+    k = max(range(3), key=lambda i: abs(v[i]))
+    return ("+" if v[k] > 0 else "-") + "xyz"[k]
+
+
+def pasos_comprados(pasos, comprados, por_id):
+    """Intercala los pasos de los elementos comprados (imanes, bisagras…).
+
+    Cada elemento va en cuanto están colocadas todas sus piezas anfitrionas:
+    justo después del último paso que coloca una de ellas. Los del mismo
+    objeto que caen en el mismo sitio forman un paso.
+    """
+    paso_de = {pid: k for k, paso in enumerate(pasos) if paso["tipo"] == "pieza"
+               for pid in paso["piezas"]}
+    grupos = {}
+    for c in comprados:
+        k = max(paso_de[a] for a in c["anfitriones"])
+        grupos.setdefault((k, c["objeto"]), []).append(c)
+    nuevos = {}
+    for (k, objeto), cs in sorted(grupos.items()):
+        anfitriones = sorted({a for c in cs for a in c["anfitriones"]})
+        salida = eje_salida(cs[0]["direccion"])
+        nombre = {"Iman": "Imanes", "Bisagra": "Bisagras"}.get(cs[0]["tipo"], cs[0]["label"])
+        lugares = sorted({por_id[a]["label"] for a in anfitriones})
+        nuevos.setdefault(k, []).append({
+            "contexto": pasos[k]["contexto"], "tipo": "comprado", "subconjunto": None,
+            "movimientos": [], "piezas": [], "comprados": [c["id"] for c in cs],
+            "anfitriones": anfitriones, "objeto": objeto,
+            "titulo": f"{nombre}: {' + '.join(lugares)}",
+            "articulo": cs[0]["articulo"],
+            "tray": {"tramos": [], "salida": salida}, "direccion": salida,
+            "notas": sorted({c["nota"] for c in cs if c["nota"]}),
+        })
+    resultado = []
+    for k, paso in enumerate(pasos):
+        resultado.append(paso)
+        resultado += nuevos.get(k, [])
+    for n, paso in enumerate(resultado, 1):
+        paso["numero"] = n
+    return resultado
+
+
 def notas_pasos(pasos, movimientos, por_id, a_tope, subconjuntos):
     presentes = {}
     nombre = {pid: p["nombre"] for pid, p in por_id.items()}
     for paso in pasos:
+        if paso["tipo"] == "comprado":
+            continue
         ctx = presentes.setdefault(paso["contexto"], set())
         notas = []
         if paso["tipo"] == "subconjunto":
@@ -182,7 +227,8 @@ def main():
         return not perfiles.choques_trayectoria(perf, ids, vectores, presentes)
 
     pl = planificador.Planificador({k: v.mascara() for k, v in perf.items()}, contactos, lenguetas,
-                                   None, verificar, nombres)
+                                   None, verificar, nombres,
+                                   precedencias=fc_comun.precedencias(piezas))
     ids = [p["id"] for p in piezas]
     explicito = all(p["paso_modelo"] > 0 for p in piezas)
     orden = sorted(ids, key=lambda i: (por_id[i]["paso_modelo"], i)) \
@@ -221,6 +267,11 @@ def main():
 
     pasos = agrupar_pasos(movs, por_id)
     notas_pasos(pasos, movs, por_id, a_tope, subs)
+    comprados = man.get("comprados", [])
+    pasos = pasos_comprados(pasos, comprados, por_id)
+    for paso in pasos:
+        for cid in paso.get("comprados", []):
+            next(c for c in comprados if c["id"] == cid)["paso"] = paso["numero"]
     for paso in pasos:
         for i in paso["movimientos"]:
             movs[i]["paso"] = paso["numero"]
@@ -244,7 +295,8 @@ def main():
     for m in movs:
         k = len(m["tray"]["tramos"]) + 1
         n_tramos[k] = n_tramos.get(k, 0) + 1
-    print(f"{len(pasos)} pasos, {len(movs)} movimientos ({len(subs)} subconjuntos montados aparte); "
+    print(f"{len(pasos)} pasos ({sum(p['tipo'] == 'comprado' for p in pasos)} de elementos "
+          f"comprados), {len(movs)} movimientos ({len(subs)} subconjuntos montados aparte); "
           "trayectorias: " + ", ".join(f"{n} de {k} tramo{'s' if k > 1 else ''}"
                                        for k, n in sorted(n_tramos.items())) + ".")
     for s in subs.values():

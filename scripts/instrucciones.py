@@ -64,6 +64,13 @@ def descripcion_movimiento(tray):
 
 def textos_paso(paso, por_id):
     """(título, piezas, movimiento ES, movimiento EN, notas) de un paso (PDF y web)."""
+    if paso["tipo"] == "comprado":
+        es, en = DIRECCION[paso["tray"]["salida"]]
+        numeros = sorted({por_id[a]["numero"] for a in paso["anfitriones"]})
+        detalle = (f"{len(paso['comprados'])} × {paso['articulo']} · en las piezas nº "
+                   + ", ".join(map(str, numeros)))
+        return (paso["titulo"], detalle, f"se colocan {es}", f"placed {en}",
+                list(paso.get("notas", [])))
     pz = [por_id[pid] for pid in paso["piezas"]]
     if paso["tipo"] == "subconjunto":
         titulo = f"Coloca el subconjunto {paso['subconjunto']}"
@@ -80,6 +87,14 @@ def textos_paso(paso, por_id):
     if paso["tipo"] == "pieza" and not any(p["desmontable"] for p in pz):
         notas.insert(0, "Encola las juntas después de probar el encaje en seco.")
     return titulo, detalle, es, en, notas
+
+
+def lista_comprados(man):
+    """[(artículo, cantidad)] de los elementos comprados, en orden alfabético."""
+    cuenta = {}
+    for c in man.get("comprados", []):
+        cuenta[c["articulo"]] = cuenta.get(c["articulo"], 0) + 1
+    return sorted(cuenta.items())
 
 
 def texto(x, y, contenido, tam=4, peso="normal", color=COLOR_TEXTO, anclaje="start", estilo="normal"):
@@ -241,9 +256,14 @@ def main():
     y += 4
     pag.add(texto(MARGEN, y, "Otros materiales · Other materials", 4.6, "bold", COLOR_TITULO))
     y += 7
-    for linea in ["• Cola blanca para madera (no en la fachada izquierda, que es desmontable).",
-                  "• Lija fina (grano 180–240) para repasar cantos.",
-                  "• Opcional: mazo de goma para encajar las lengüetas."]:
+    comprados = lista_comprados(man)
+    for linea in ([f"• {n} × {articulo}" for articulo, n in comprados]
+                  + ["• Cola blanca para madera (no en las piezas desmontables).",
+                     "• Epoxi o cianoacrilato para imanes y bisagras." if comprados else "",
+                     "• Lija fina (grano 180–240) para repasar cantos.",
+                     "• Opcional: mazo de goma para encajar las lengüetas."]):
+        if not linea:
+            continue
         pag.add(texto(MARGEN + 4, y, linea, 3.8))
         y += 6
     y += 4
@@ -306,6 +326,11 @@ def main():
     bloques = [
         ("Seguridad · Safety", [
             "El montaje lo hace un adulto. Hay piezas pequeñas: no apto para menores de 3 años.",
+        ] + ([
+            "Los imanes de neodimio son peligrosos si se tragan: guárdalos lejos de los niños "
+            "durante el montaje y comprueba que quedan bien pegados. Los de la pared quedan "
+            "tapados por ella.",
+        ] if any(c["tipo"] == "Iman" for c in man.get("comprados", [])) else []) + [
             "Lija los cantos quemados por el láser para evitar astillas.",
         ]),
         ("Consejos · Tips", [

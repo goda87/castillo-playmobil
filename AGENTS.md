@@ -58,8 +58,9 @@ scripts/
   fc_comun.py           utilidades FreeCAD: piezas físicas, marcos locales, guardado
   crear_accesorios.py   añade bancos, abrevaderos, mesas y sillas al modelo (idempotente)
   crear_playmobil.py    añade figuras Playmobil de referencia (no se fabrican)
+  crear_puertas.py      puertas practicables generadas desde los huecos (tarea 6)
   etiquetar.py          tarea 1 (también se puede lanzar desde la GUI como macro)
-  preparar.py           paso 0: etiquetar + VarSet `Laser`
+  preparar.py           paso 0: etiquetar + VarSet `Laser` + regenerar puertas
   juntas.py             paso 1: juntas de peine
   exportar_svg.py       paso 2: nesting, corte común y SVG
   secuencia_montaje.py  paso 3: orden de montaje y direcciones de inserción
@@ -71,8 +72,9 @@ scripts/
   publicar_web.py       sube out/web al servidor FTP (a mano, no es un paso del build)
   validar.py            paso 6: validación de todas las salidas
 out/
-  manifest.json         fuente única de datos: piezas, juntas, hojas, montaje
+  manifest.json         fuente única de datos: piezas, comprados, juntas, hojas, montaje
   piezas/<id>.brep|stl  cada pieza con juntas, en coordenadas locales (tumbada)
+  piezas/C<nnn>.stl     cada elemento comprado (imán, bisagra…), en coordenadas del castillo
   svg/<grosor>mm_hoja<N>.svg
   pdf/instrucciones-montaje.pdf
   video/castillo.mp4
@@ -136,6 +138,9 @@ Notas técnicas:
 | `Banco`, `Mesa` | `Copias`, `Largo`, `Fondo`, `Alto`, patas (`RecesoPata`, `AnchoPie`, `AltoHueco`), `PosX/PosY`, `Separacion` |
 | `Silla` | como `Banco` + `AltoRespaldo` |
 | `Abrevadero` | `Copias`, `Largo`, `Ancho`, `Alto` (exteriores), `PosX/PosY`, `Separacion` |
+| `Puertas` | `Solape`, holguras (`HolguraSuelo`, `HolguraCentro`, `HolguraMarco`, `HolguraVecinos`), `BandaMarco`, tranca (`AltoTranca`, `PosteTranca`, `LabioTranca`), `MargenBisagra` |
+| `ImanPuerta` | imán de disco de las puertas: `Diametro` 4, `Alto` 3, `Holgura` |
+| `Bisagra` | bisagra comprada: `Largo` 12, `Alto` 10, `Grosor`, `DiametroNudo` |
 | `Playmobil` | medidas aproximadas de la figura (`AltoTotal` 75, `AltoCadera`, piernas, torso, brazos, cabeza) |
 
 Piezas principales: `Base`, `StructWallDerecha/Izquierda`, `Fachada`,
@@ -351,12 +356,37 @@ Script `scripts/exportar_svg.py`:
 
 ### 6. Puertas practicables
 
-- Diseñar las puertas (góticas, arco apuntado) que se abran y cierren:
-  puerta principal, establo (`PuertaEstablo`) y las que se definan.
-- Opciones de bisagra: eje con varilla/espiga de madera o metálica,
-  bisagras impresas en 3D, o bisagra de pivote superior/inferior
-  integrada en las placas. Evitar bisagras "living hinge" frágiles.
-- Holguras suficientes para el grosor de la madera y el kerf.
+Estado: **implementado** en `scripts/crear_puertas.py` (lo ejecuta
+`preparar.py` en cada build; también se puede lanzar solo). Las puertas se
+generan a partir del **hueco real** de cada pared, así que siguen al diseño;
+los objetos del grupo `Puertas` no se editan a mano (se sobrescriben).
+
+- 9 puertas en 3 mm: principal y trasera de la planta baja y la del balcón
+  (nave ↔ balcón) con **2 hojas**; 6 de torre con **1 hoja** (4 en la
+  terraza, 2 del balcón a las torres derechas). La lista está en `PUERTAS`.
+- **Abren hacia fuera** (decisión de juego). Por fuera de la pared:
+  contramarco (3 mm, pegado, hace de tope) → hoja + marco enrasados (3 mm)
+  → bisagras / tranca. La hoja es `Solape` mayor que el hueco por los lados
+  y por arriba: desde fuera no se ve rendija.
+- Marcos y hojas se **recortan** contra las piezas vecinas (ménsulas,
+  `FachadaIzquierda`…) con `HolguraVecinos`; un marco puede quedar en
+  varios trozos. Si una hoja deja de tapar el hueco, el script avisa.
+- **Bisagras compradas** (2 por hoja, 24 en total): alas sobre la hoja y el
+  marco, nudo sobre la rendija; la hoja abre hasta 180° (en la práctica las
+  paredes vecinas la paran a 110–135°).
+- **Imanes** de disco 4 × 3 mm (24): en la hoja (se ve como un clavo) y en
+  el contramarco, tapado por la pared. Dobles: junto al centro, arriba;
+  sencillas: a media altura del lado libre.
+- **Tranca** exterior en las puertas dobles: descansa en dos soportes en U
+  (soporte + tope) pegados al marco; se quita levantándola.
+- Orden de montaje por puerta (`MontarDespues`): contramarco → imanes del
+  contramarco → marco → hojas → bisagras e imanes de la hoja; soportes →
+  topes → tranca.
+- Hojas y tranca son `Desmontable` (sin juntas); marcos y soportes se pegan
+  cara con cara; imanes y bisagras son `Comprado`, con las propiedades
+  `Tipo`, `Articulo` (texto de la lista de materiales), `Direccion` (por
+  dónde se colocan) y `NotaMontaje` (polaridad de los imanes, cómo fijar
+  las bisagras).
 
 ### 7. Iluminación LED
 
@@ -386,7 +416,17 @@ Estado: **implementado** (`render_pasos.py` + `instrucciones.py`):
 portada, lista de materiales, mapa de tableros dibujado desde los SVG,
 consejos y un paso por media página con render de Blender (piezas nuevas
 en naranja, separadas en su dirección de inserción y con flecha). Pendiente
-cuando existan en el diseño: imanes, puente levadizo, bisagras y LEDs.
+cuando existan en el diseño: puente levadizo y LEDs.
+
+**Elementos comprados** (imanes, bisagras…): `juntas.py` los exporta al
+manifiesto (`comprados`: malla, artículo, dirección y piezas anfitrionas,
+las que los alojan o sobre las que apoyan). `secuencia_montaje.py` añade un
+paso de tipo `comprado` justo después del paso que coloca la última de sus
+piezas anfitrionas (los del mismo objeto que caen en el mismo sitio van
+juntos). El render hace zoom a esas piezas y los muestra en naranja
+llegando desde fuera; después se ven en metal. La lista de materiales los
+cuenta por artículo y la validación comprueba que cada uno tiene su paso,
+después de sus piezas. La animación todavía no los muestra.
 
 **Orden de montaje** (`secuencia_montaje.py`): si todas las piezas tienen
 `PasoMontaje > 0` se respeta; si no, se calcula de abajo arriba
@@ -396,6 +436,13 @@ en una rejilla de 0,5 mm. Las piezas sin movimiento recto posible (peines
 en dos direcciones a la vez, p. ej. un suelo entre dos paredes) se marcan
 como **forzadas** (⚠ en el PDF, aviso en la validación): en la realidad se
 montan inclinándolas o abriendo un poco las piezas vecinas.
+**Precedencias**: la propiedad opcional `MontarDespues` (lista de nombres
+de objeto, grupo `Fabricacion`) obliga a montar una pieza después de esas;
+sirve cuando la dependencia no se deduce de la geometría (p. ej. la hoja de
+una puerta cuelga del marco por unas bisagras que el planificador no ve).
+Llega al manifiesto como `despues_de` y la respetan juntas.py y
+secuencia_montaje.py.
+
 Las piezas sueltas (conjuntos no unidos al castillo, como bancos y
 abrevaderos) se montan **al final**, agrupadas por familia: las piezas
 iguales de todas las copias entran en el mismo paso.

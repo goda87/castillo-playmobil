@@ -282,6 +282,20 @@ def validar_montaje(inf, man):
                 for i in paso["piezas"]]
     inf.check(sorted(en_pasos) == sorted(p["id"] for p in piezas),
               "cada pieza se coloca en un único paso", "piezas repetidas o ausentes en los pasos")
+    comprados = man.get("comprados", [])
+    en_pasos_c = [c for paso in man["montaje"]["pasos"] for c in paso.get("comprados", [])]
+    if comprados:
+        inf.check(sorted(en_pasos_c) == sorted(c["id"] for c in comprados),
+                  f"{len(comprados)} elementos comprados, cada uno en un único paso",
+                  "elementos comprados repetidos o sin paso de montaje")
+        ids_pieza = {p["id"] for p in piezas}
+        paso_pieza = {i: paso["numero"] for paso in man["montaje"]["pasos"]
+                      if paso.get("tipo", "pieza") == "pieza" for i in paso["piezas"]}
+        tarde = [c["nombre"] for c in comprados
+                 if not set(c["anfitriones"]) <= ids_pieza
+                 or c.get("paso", 0) <= max(paso_pieza.get(a, 10 ** 9) for a in c["anfitriones"])]
+        inf.check(not tarde, "cada elemento comprado va después de colocar sus piezas",
+                  f"elementos comprados antes que sus piezas: {tarde}")
     forzadas = [p["nombre"] for p in piezas if p.get("montaje", {}).get("forzada")]
     if forzadas:
         inf.avisos.append(f"montaje: {len(forzadas)} piezas no tienen trayectoria recta libre "

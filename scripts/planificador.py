@@ -23,6 +23,11 @@ menos lengüetas: aquellas cuyo bloqueo se debe solo a las juntas con sus
 vecinas. Esas parejas se marcan `a_tope` (juntas.py las regenera sin
 lengüetas, se pegan) y se sigue.
 
+Precedencias: `precedencias[p]` son piezas que deben estar montadas antes
+que p (p. ej. la hoja de una puerta después de su marco, del que cuelga
+con bisagras que el planificador no ve). Al desmontar, una pieza no sale
+mientras quede alguna que deba montarse después de ella.
+
 Piezas sueltas: los conjuntos que no están unidos al principal (el de más
 piezas) y quedan fuera de su caja, p. ej. bancos o abrevaderos, se montan al final. Los conjuntos
 iguales (mismos objetos) forman una familia que se monta seguida, de modo
@@ -253,7 +258,7 @@ class Planificador:
     """
 
     def __init__(self, ocupacion, contactos, lenguetas=None, ocupacion_plana=None,
-                 verificar=None, nombres=None, log=None):
+                 verificar=None, nombres=None, log=None, precedencias=None):
         self.real = Espacio(ocupacion)
         self.plano = Espacio(ocupacion_plana) if ocupacion_plana else None
         self.occ = ocupacion
@@ -266,6 +271,10 @@ class Planificador:
         self.rechazadas = set()   # (ids, tr) descartadas por la comprobación exacta
         self._ultimo = {}
         self.prioridad = {}       # id → orden de retirada (0 = antes); ver familias()
+        self.dependientes = {}    # id → piezas que se montan después de ella
+        for p, antes in (precedencias or {}).items():
+            for q in antes:
+                self.dependientes.setdefault(q, set()).add(p)
         self.trs, self.n_simples = trayectorias()
 
     # --- consultas ------------------------------------------------------------------
@@ -373,8 +382,12 @@ class Planificador:
             raise Atasco(rest)
         return plan
 
+    def libre(self, pid, rest):
+        """Sin piezas pendientes que deban montarse después de pid."""
+        return not (self.dependientes.get(pid, set()) & rest)
+
     def _mejor_pieza(self, rest, suelo, forzado):
-        candidatas = [forzado[0]] if forzado else sorted(rest)
+        candidatas = [forzado[0]] if forzado else [p for p in sorted(rest) if self.libre(p, rest)]
         mejor = None
         for pid in candidatas:
             tr = self.salida((pid,), rest, suelo)
@@ -453,7 +466,8 @@ class Planificador:
                 g = self._cierre(pid, tr, rest)
                 if g is None or len(g) < 2 or g in candidatos:
                     continue
-                if self.apoyo_ok(tuple(sorted(g)), tr, suelo) and self._conexo(g):
+                if (self.apoyo_ok(tuple(sorted(g)), tr, suelo) and self._conexo(g)
+                        and all(not (self.dependientes.get(q, set()) & (rest - g)) for q in g)):
                     candidatos[g] = (i, tr)
         orden = sorted(candidatos.items(), key=lambda c: (len(c[0]), c[1][0], -self.zmin(c[0])))
         self.log("  " * nivel + f"sin pieza libre entre {len(rest)}: "
@@ -497,7 +511,7 @@ class Planificador:
         if self.plano is None:
             return False
         opciones = {}   # mejor opción de cada pieza atascada
-        for pid in ([forzado[0]] if forzado else sorted(rest)):
+        for pid in ([forzado[0]] if forzado else [p for p in sorted(rest) if self.libre(p, rest)]):
             for i, tr in enumerate(self.trs[:self.n_simples]):
                 if not self.apoyo_ok((pid,), tr, suelo):
                     continue

@@ -3,6 +3,7 @@
 - Etiqueta las piezas nuevas (ver etiquetar.py).
 - Crea el VarSet `Laser` con los parámetros de corte si no existe, o añade
   los parámetros que falten.
+- Regenera las puertas a partir de los huecos actuales (crear_puertas.py).
 
 Solo guarda el .FCStd si ha cambiado algo. Uso: freecadcmd scripts/preparar.py
 """
@@ -13,6 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import comun  # noqa: E402
+import crear_puertas  # noqa: E402
 import etiquetar  # noqa: E402
 import fc_comun  # noqa: E402
 
@@ -40,6 +42,7 @@ def asegurar_varset_laser(doc):
 def main():
     doc = fc_comun.abrir_documento()
     cambios = etiquetar.etiquetar(doc) + asegurar_varset_laser(doc)
+    cambios += crear_puertas.actualizar(doc)
     if cambios:
         doc.recompute()
         fc_comun.guardar_conservando_gui(doc, comun.FCSTD)

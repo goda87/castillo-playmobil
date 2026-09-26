@@ -8,6 +8,9 @@ Renderiza en out/tmp/pasos/:
                     trayectoria de montaje, con flechas: primero el
                     acercamiento y después los recorridos cortos (encajar
                     lengüetas), exagerados para que se vean.
+                    Pasos de elementos comprados (imanes, bisagras): zoom a
+                    sus piezas anfitrionas y los elementos, en naranja,
+                    llegando desde fuera; los ya puestos se ven en metal.
 
 Uso: blender -b -P scripts/render_pasos.py [-- --preview]
 """
@@ -25,6 +28,7 @@ import comun  # noqa: E402
 
 SEPARACION = 45.0      # mm mínimos de acercamiento dibujado
 TRAMO_VISIBLE = 14.0   # mm mínimos con que se dibuja un recorrido corto
+SEPARACION_COMPRADO = 18.0  # mm con que se dibuja llegar un imán o una bisagra
 
 
 def args():
@@ -85,6 +89,41 @@ def recorrido_dibujado(vectores, tam):
     return cortos, salida
 
 
+def render_comprado(paso, ctx, objetos, comprados, por_id, por_cid, puestos,
+                    madera, resalte, metal, mat_flecha, raiz, cam, objetivo, esc, salida_dir):
+    """Paso de imanes o bisagras: zoom a sus piezas y los elementos llegando."""
+    visibles = set(ctx)
+    for pid, o in objetos.items():
+        o.hide_render = pid not in visibles
+        o.data.materials[0] = madera
+        be.pose(o, be.matriz(por_id[pid]["colocacion"]))
+    nuevos = paso["comprados"]
+    d = Vector(por_cid[nuevos[0]]["direccion"]).normalized()
+    for cid, o in comprados.items():
+        be.pose(o, be.matriz(por_cid[cid]["colocacion"]))
+        o.hide_render = not (cid in puestos or cid in nuevos)
+        o.data.materials[0] = resalte if cid in nuevos else metal
+    flechas = []
+    for cid in nuevos:
+        o = comprados[cid]
+        o.location = o.location + d * SEPARACION_COMPRADO
+        centro = Vector(por_cid[cid]["centro"]) + d * SEPARACION_COMPRADO
+        flechas += flecha(raiz, centro + d * 2, -d, SEPARACION_COMPRADO * 0.8, mat_flecha, 0.5)
+    bpy.context.view_layer.update()
+    anfitriones = [objetos[a] for a in paso["anfitriones"]]
+    lo, hi = caja(anfitriones + [comprados[c] for c in nuevos])
+    margen = Vector((12, 12, 12))
+    # desde fuera, en diagonal, algo elevada para ver por encima de los muros
+    azimut = math.degrees(math.atan2(d.y, d.x)) + 30
+    encuadrar(cam, objetivo, lo - margen, hi + margen, azimut, 35)
+    esc.render.filepath = os.path.join(salida_dir, f"paso_{paso['numero']:03d}.png")
+    bpy.ops.render.render(write_still=True)
+    for f in flechas:
+        bpy.data.objects.remove(f, do_unlink=True)
+    for cid in nuevos:
+        be.pose(comprados[cid], be.matriz(por_cid[cid]["colocacion"]))
+
+
 def main():
     preview = "--preview" in args()
     man = comun.leer_manifiesto()
@@ -98,7 +137,9 @@ def main():
     madera = be.mat_madera("Madera", be.COLOR_MADERA)
     resalte = be.mat_madera("Resalte", be.COLOR_RESALTE, rugosidad=0.5)
     mat_flecha = be.mat_emision("Flecha", (0.9, 0.2, 0.05, 1), fuerza=2.0)
+    metal = be.mat_metal("Metal")
     objetos = be.cargar_piezas(man, raiz, madera)
+    comprados = be.cargar_piezas(man, raiz, metal, "comprados")
     be.mundo_y_luces()
     be.suelo(raiz, man["castillo"]["bbox"][2] - 0.01)
     cam, objetivo = be.camara()
@@ -111,21 +152,34 @@ def main():
 
     lo, hi = caja(objetos.values())
     encuadrar(cam, objetivo, lo, hi, -62, 26)
+    for o in comprados.values():
+        o.hide_render = False
     esc.render.filepath = os.path.join(salida_dir, "portada.png")
     bpy.ops.render.render(write_still=True)
 
     por_id = {p["id"]: p for p in man["piezas"]}
     mont = man["montaje"]
     movs = mont["movimientos"]
+    por_cid = {c["id"]: c for c in man.get("comprados", [])}
     presentes = {}
+    puestos = set()   # comprados ya colocados
     for paso in mont["pasos"]:
         ctx = presentes.setdefault(paso["contexto"], [])
+        if paso["tipo"] == "comprado":
+            render_comprado(paso, ctx, objetos, comprados, por_id, por_cid, puestos,
+                            madera, resalte, metal, mat_flecha, raiz, cam, objetivo, esc, salida_dir)
+            puestos.update(paso["comprados"])
+            print(f"paso {paso['numero']}/{len(mont['pasos'])}", flush=True)
+            continue
         moviles = [pid for i in paso["movimientos"] for pid in movs[i]["ids"]]
         visibles = set(ctx) | set(moviles)
         for pid, o in objetos.items():
             o.hide_render = pid not in visibles
             o.data.materials[0] = resalte if pid in moviles else madera
             be.pose(o, be.matriz(por_id[pid]["colocacion"]))
+        for cid, o in comprados.items():
+            o.hide_render = cid not in puestos or not set(por_cid[cid]["anfitriones"]) <= visibles
+            o.data.materials[0] = metal
         bpy.context.view_layer.update()
         flechas = []
         for i in paso["movimientos"]:

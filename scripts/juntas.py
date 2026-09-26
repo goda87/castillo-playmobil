@@ -339,7 +339,7 @@ def montaje_posible(piezas, finales, juntas, pegadas, a_tope, perfiles_planos):
     pl = planificador.Planificador(
         {k: v.mascara() for k, v in fin.items()}, contactos, lenguetas,
         {k: v.mascara() for k, v in perfiles_planos.items()}, verificar, nombres,
-        log=lambda m: print(m, flush=True))
+        log=lambda m: print(m, flush=True), precedencias=fc_comun.precedencias(piezas))
     orden = None
     if all(x["paso"] > 0 for x in piezas):
         orden = [x["id"] for x in sorted(piezas, key=lambda x: (x["paso"], x["numero"]))]
@@ -349,6 +349,44 @@ def montaje_posible(piezas, finales, juntas, pegadas, a_tope, perfiles_planos):
         raise RuntimeError("No hay forma de montar estas piezas ni quitando lengüetas: "
                            + ", ".join(sorted(nombres[i] for i in e.ids)))
     return pl.a_tope
+
+
+def comprados(doc, piezas, finales):
+    """Elementos comprados (imanes, bisagras…): malla, colocación y piezas donde van.
+
+    Van en coordenadas del castillo (colocación identidad). Sus anfitriones
+    son las piezas cuya caja (crecida 1 mm) contiene su centro y que están a
+    menos de 0,3 mm: el imán, en la pieza cuyo agujero ocupa; la bisagra, en
+    la hoja y el marco sobre los que apoya.
+    """
+    lista = []
+    for obj in fc_comun.objetos_fabricables(doc):
+        if obj.Fabricacion != "Comprado":
+            continue
+        for i, s in enumerate(obj.Shape.Solids):
+            cid = f"C{len(lista) + 1:03d}"
+            centro = s.CenterOfMass
+            anfitriones = []
+            for x in piezas:
+                bb = finales[x["id"]].BoundBox
+                bb.enlarge(1.0)
+                if bb.isInside(centro) and finales[x["id"]].distToShape(s)[0] < 0.3:
+                    anfitriones.append(x["id"])
+            if not anfitriones:
+                raise RuntimeError(f"{obj.Label}#{i}: no está sobre ninguna pieza")
+            malla = MeshPart.meshFromShape(Shape=s, LinearDeflection=0.02,
+                                           AngularDeflection=0.2, Relative=False)
+            malla.write(os.path.join(comun.DIR_PIEZAS, cid + ".stl"))
+            direccion = getattr(obj, "Direccion", V(0, 0, 1))
+            lista.append({
+                "id": cid, "objeto": obj.Name, "label": obj.Label, "indice": i,
+                "nombre": obj.Label + (f"#{i}" if len(obj.Shape.Solids) > 1 else ""),
+                "tipo": getattr(obj, "Tipo", ""), "articulo": getattr(obj, "Articulo", obj.Label),
+                "nota": obj.NotaMontaje, "direccion": vec(direccion),
+                "anfitriones": anfitriones, "centro": vec(centro),
+                "colocacion": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+            })
+    return lista
 
 
 def vec(v):
@@ -459,7 +497,7 @@ def main():
             "objeto": x["objeto"], "label": x["label"], "indice": x["indice"],
             "fabricacion": "Laser", "grosor": x["grosor"],
             "desmontable": x["desmontable"], "grabado": x["grabado"],
-            "paso_modelo": x["paso"], "nota": x["nota"],
+            "paso_modelo": x["paso"], "nota": x["nota"], "despues_de": x["despues_de"],
             "colocacion": fc_comun.matriz_lista(pl),
             "normal_interior": vec(n_int),
             "volumen_original": x["solido"].Volume, "volumen": final.Volume,
@@ -473,6 +511,7 @@ def main():
         "castillo": {"bbox": [bb.XMin, bb.YMin, bb.ZMin, bb.XMax, bb.YMax, bb.ZMax],
                      "centro": vec(centro)},
         "piezas": salida,
+        "comprados": comprados(doc, piezas, finales),
         "juntas": datos_juntas,
         "juntas_a_tope": [{"A": j["A"], "B": j["B"], "m": vec(j["m"]), "motivo": j["motivo"]}
                           for j in descartadas],
