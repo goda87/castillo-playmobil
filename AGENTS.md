@@ -55,7 +55,8 @@ scripts/
   build.py              script global: ejecuta todos los pasos y valida
   comun.py              rutas, parámetros por defecto, JSON, lectura de SVG (sin FreeCAD)
   fc_comun.py           utilidades FreeCAD: piezas físicas, marcos locales, guardado
-  crear_accesorios.py   añade bancos y abrevaderos al modelo (una vez; idempotente)
+  crear_accesorios.py   añade bancos, abrevaderos, mesas y sillas al modelo (idempotente)
+  crear_playmobil.py    añade figuras Playmobil de referencia (no se fabrican)
   etiquetar.py          tarea 1 (también se puede lanzar desde la GUI como macro)
   preparar.py           paso 0: etiquetar + VarSet `Laser`
   juntas.py             paso 1: juntas de peine
@@ -123,8 +124,10 @@ Notas técnicas:
 | `Puerta` | `Alto` (100), `Ancho` (40) |
 | `Matacan` | `AltoMensula`, `BaseMensula`, `Vuelo` |
 | `Establo` | arco, valla, postes, puerta del establo |
-| `Banco` | `Largo`, `Fondo`, `Alto`, patas (`RecesoPata`, `AnchoPie`, `AltoHueco`), `PosX/PosY`, `Separacion` |
-| `Abrevadero` | `Largo`, `Ancho`, `Alto` (exteriores), `PosX/PosY`, `Separacion` |
+| `Banco`, `Mesa` | `Copias`, `Largo`, `Fondo`, `Alto`, patas (`RecesoPata`, `AnchoPie`, `AltoHueco`), `PosX/PosY`, `Separacion` |
+| `Silla` | como `Banco` + `AltoRespaldo` |
+| `Abrevadero` | `Copias`, `Largo`, `Ancho`, `Alto` (exteriores), `PosX/PosY`, `Separacion` |
+| `Playmobil` | medidas aproximadas de la figura (`AltoTotal` 75, `AltoCadera`, piernas, torso, brazos, cabeza) |
 
 Piezas principales: `Base`, `StructWallDerecha/Izquierda`, `Fachada`,
 `TorreFachada`, `ContraFachada`, `TorresContrafachada`, `TorreDerecha`,
@@ -134,11 +137,18 @@ Piezas principales: `Base`, `StructWallDerecha/Izquierda`, `Fachada`,
 soportes (`Soportes*`), establo (`VallaEstablo`, `PuertaEstablo`).
 
 Accesorios sueltos (grupo `Accesorios`, madera de 3 mm, creados por
-`scripts/crear_accesorios.py`): 4 bancos (`AsientosBancos`,
-`PatasBancosIzq/Der`) y 2 abrevaderos (`FondosAbrevaderos`,
-`LateralesAbrevaderos*`, `ExtremosAbrevaderos*`). Están sobre la mesa a la
-izquierda del castillo **sin tocar la base**, para que solo lleven juntas
-entre sus propias piezas; el nº de copias es el `NumberY` de cada array.
+`scripts/crear_accesorios.py`): 6 bancos (`AsientosBancos`,
+`PatasBancosIzq/Der`), 4 abrevaderos (`FondosAbrevaderos`,
+`LateralesAbrevaderos*`, `ExtremosAbrevaderos*`), 2 mesas (`TablerosMesas`,
+`PatasMesasIzq/Der`) y 8 sillas (`AsientosSillas`, `PatasSillasIzq/Der`,
+`RespaldosSillas`). Están sobre la mesa a la izquierda del castillo **sin
+tocar la base**, para que solo lleven juntas entre sus propias piezas; el
+nº de copias es `Copias` de su VarSet (el `NumberY` de cada array).
+
+Figuras de referencia (grupo `Referencias`, `Fabricacion = Referencia`, el
+build las ignora): `PlaymobilDePie` y `PlaymobilSentado` (en la primera
+silla; al sentarse las piernas giran 90° en la cadera, no doblan la
+rodilla). Medidas aproximadas: comprobarlas con una figura real.
 
 Para inspeccionar el modelo sin abrir la GUI:
 `unzip -p Castillo-playmobil-constraints.FCStd Document.xml` o un script con
