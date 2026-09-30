@@ -15,7 +15,7 @@ web/publicar.ini (no se versiona):
   usuario = castillo
   directorio = /public_html/castillo
   tls = si
-  pdf = no          (opcional: no subir el PDF, que pesa mucho)
+  pdf = no          (opcional: no subir los PDF, que pesan mucho)
 
 Usuario y contraseña nunca van en el repositorio: se leen de
 secrets/ftp.ini (carpeta ignorada por git; claves `usuario` y `clave` en
@@ -25,8 +25,9 @@ la sección [ftp]), de CASTILLO_FTP_USUARIO / CASTILLO_FTP_CLAVE, de
 Uso:
   python3 scripts/publicar_web.py             sube los cambios
   python3 scripts/publicar_web.py --simular   muestra qué haría, sin conectar
-  python3 scripts/publicar_web.py --sin-pdf   sin el PDF: no se sube (se borra si
-                                              se subió antes) y se quitan sus enlaces
+  python3 scripts/publicar_web.py --sin-pdf   sin los PDF (instrucciones y tutorial):
+                                              no se suben (se borran si se subieron
+                                              antes) y se quitan sus enlaces
 """
 
 import argparse
@@ -45,7 +46,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import comun  # noqa: E402
 
 ESTADO = os.path.join(comun.DIR_TMP, "web_publicado.json")
-PDF = "descargas/instrucciones-montaje.pdf"
+PDFS = {"descargas/instrucciones-montaje.pdf", "descargas/tutorial-freecad.pdf"}
 MARCAS_PDF = re.compile(rb"<!--pdf-->.*?<!--/pdf-->", re.S)
 SECRETOS = os.path.join(comun.RAIZ, "secrets", "ftp.ini")
 
@@ -73,7 +74,7 @@ def configuracion():
                     help="FTP sobre TLS explícito (FTPS)")
     pdf = (valor("pdf", "CASTILLO_FTP_PDF") or "si").lower() not in {"0", "no", "false"}
     ap.add_argument("--pdf", action=argparse.BooleanOptionalAction, default=pdf,
-                    help="sube el PDF de instrucciones (--sin-pdf / --no-pdf para no subirlo)")
+                    help="sube los PDF de instrucciones y tutorial (--sin-pdf / --no-pdf para no subirlos)")
     ap.add_argument("--sin-pdf", dest="pdf", action="store_false", help=argparse.SUPPRESS)
     ap.add_argument("--simular", action="store_true", help="no conecta; lista lo que subiría")
     ap.add_argument("--todo", action="store_true", help="sube todo aunque no haya cambiado")
@@ -113,7 +114,7 @@ def ficheros_locales(con_pdf):
     for raiz, _, nombres in os.walk(comun.DIR_WEB):
         for n in nombres:
             rel = os.path.relpath(os.path.join(raiz, n), comun.DIR_WEB).replace(os.sep, "/")
-            if rel == PDF and not con_pdf:
+            if rel in PDFS and not con_pdf:
                 continue
             locales[rel] = hashlib.sha256(contenido(rel, con_pdf)).hexdigest()
     return locales

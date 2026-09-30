@@ -13,9 +13,11 @@ Comprueba (errores → el build falla; avisos → se informan):
   Montaje    todas las piezas tienen paso y dirección; las forzadas se
              listan como aviso.
   PDF        existe y tiene el número de páginas esperado.
+  Tutorial   el PDF de FreeCAD existe, tiene las páginas del manifiesto, es
+             posterior al .FCStd y nombra cada objeto de diseño del modelo.
   Animación  mismas piezas y trayectorias que el manifiesto y los SVG, poses
              clave exactas (≤ 0,01 mm) y vídeo con la duración prevista.
-  Web        están las tres páginas, todos sus enlaces locales existen,
+  Web        están las cuatro páginas, todos sus enlaces locales existen,
              las descargas (PDF, SVG) son idénticas a las del build y el
              vídeo está (de YouTube si hay enlace en web/web.ini).
 
@@ -313,6 +315,29 @@ def validar_pdf(inf, man):
               f"PDF con {paginas} páginas", f"PDF con {paginas} páginas (se esperaban ≥ {minimo})")
 
 
+def validar_tutorial(inf, man):
+    ruta = os.path.join(comun.DIR_PDF, "tutorial-freecad.pdf")
+    datos = os.path.join(comun.DIR_TMP, "tutorial", "datos.json")
+    if not inf.check(os.path.exists(ruta) and os.path.exists(datos), "tutorial de FreeCAD generado",
+                     "falta el tutorial de FreeCAD (paso tutorial)"):
+        return
+    salida = subprocess.run(["pdfinfo", ruta], capture_output=True, text=True).stdout
+    paginas = int(next(l.split()[-1] for l in salida.splitlines() if l.startswith("Pages:")))
+    inf.check(paginas == man.get("salidas", {}).get("tutorial", {}).get("paginas"),
+              f"tutorial con {paginas} páginas", f"tutorial con {paginas} páginas ≠ manifiesto")
+    inf.check(os.path.getmtime(ruta) >= os.path.getmtime(comun.FCSTD), "tutorial al día con el modelo",
+              "el tutorial es anterior al .FCStd: vuelve a lanzar el paso tutorial")
+    texto = subprocess.run(["pdftotext", ruta, "-"], capture_output=True, text=True).stdout
+    objetos = [o["label"] for c in comun.leer_json(datos)["capitulos"] for o in c["objetos"]]
+    faltan = [o for o in objetos if o not in texto]
+    inf.check(not faltan, f"tutorial: {len(objetos)} objetos de diseño documentados",
+              f"tutorial: faltan {len(faltan)} objetos: {', '.join(faltan[:5])}")
+    sin_cap = man.get("salidas", {}).get("tutorial", {}).get("sin_capitulo", [])
+    if sin_cap:
+        inf.avisos.append(f"tutorial: {len(sin_cap)} objetos sin capítulo propio (salen en «Otras piezas»; "
+                          f"añádelos a CAPITULOS en tutorial_datos.py): {', '.join(sin_cap[:8])}")
+
+
 def validar_animacion(inf, man, total_svg, exigir_video):
     ruta = os.path.join(comun.DIR_TMP, "verificacion_animacion.json")
     if not inf.check(os.path.exists(ruta), "escena de animación generada", "falta la escena de animación"):
@@ -339,9 +364,9 @@ def validar_animacion(inf, man, total_svg, exigir_video):
 
 def validar_web(inf, man):
     web = comun.DIR_WEB
-    paginas = ["index.html", "instrucciones.html", "galeria.html"]
+    paginas = ["index.html", "instrucciones.html", "tutorial.html", "galeria.html"]
     faltan = [p for p in paginas if not os.path.exists(os.path.join(web, p))]
-    if not inf.check(not faltan, "web: 3 páginas generadas", f"web: faltan {', '.join(faltan)}"):
+    if not inf.check(not faltan, "web: 4 páginas generadas", f"web: faltan {', '.join(faltan)}"):
         return
     rotos = set()
     for p in paginas:
@@ -354,7 +379,9 @@ def validar_web(inf, man):
     inf.check(not rotos, "web: todos los enlaces locales existen",
               f"web: {len(rotos)} enlaces rotos: {', '.join(sorted(rotos)[:5])}")
     copias = [(os.path.join(comun.DIR_PDF, "instrucciones-montaje.pdf"),
-               os.path.join(web, "descargas", "instrucciones-montaje.pdf"))]
+               os.path.join(web, "descargas", "instrucciones-montaje.pdf")),
+              (os.path.join(comun.DIR_PDF, "tutorial-freecad.pdf"),
+               os.path.join(web, "descargas", "tutorial-freecad.pdf"))]
     copias += [(os.path.join(comun.DIR_SVG, h["archivo"]), os.path.join(web, "descargas", "svg", h["archivo"]))
                for h in man["hojas"]]
     distintas = [os.path.basename(a) for a, b in copias
@@ -383,6 +410,7 @@ def main():
     validar_grupos(inf, man)
     validar_montaje(inf, man)
     validar_pdf(inf, man)
+    validar_tutorial(inf, man)
     validar_animacion(inf, man, total_svg, exigir_video)
     validar_web(inf, man)
     comun.escribir_json(os.path.join(comun.OUT, "informe_validacion.json"),

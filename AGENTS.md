@@ -67,6 +67,8 @@ scripts/
   blender_escena.py     escena común de Blender (materiales, piezas, cámara)
   render_pasos.py       paso 4a: imágenes de los pasos (Blender)
   instrucciones.py      paso 4b: PDF de instrucciones
+  tutorial_datos.py     paso 4c (freecadcmd): datos y figuras del tutorial de FreeCAD
+  tutorial.py           paso 4c: PDF del tutorial para rehacer el modelo a mano
   animacion.py          paso 5: vídeo (Blender + ffmpeg)
   web.py                paso 5b: web estática del proyecto (python3 + ffmpeg)
   publicar_web.py       sube out/web al servidor FTP (a mano, no es un paso del build)
@@ -77,8 +79,9 @@ out/
   piezas/C<nnn>.stl     cada elemento comprado (imán, bisagra…), en coordenadas del castillo
   svg/<grosor>mm_hoja<N>.svg
   pdf/instrucciones-montaje.pdf
+  pdf/tutorial-freecad.pdf  tutorial paso a paso para reconstruir el modelo en FreeCAD
   video/castillo.mp4
-  web/                  la web lista para subir (index, instrucciones, galería)
+  web/                  la web lista para subir (index, instrucciones, tutorial, galería)
   informe_validacion.json
   logs/<paso>.log       salida completa de cada paso
   tmp/                  intermedios (imágenes de pasos, fotogramas, .blend)
@@ -95,7 +98,7 @@ python3 scripts/build.py --solo validar  # un único paso
 ```
 
 Pasos: `preparar` → `juntas` → `svg` → `montaje` → `pasos` → `pdf` →
-`animacion` → `web` → `validar`. Cada paso es un script independiente (freecadcmd,
+`tutorial` → `animacion` → `web` → `validar`. Cada paso es un script independiente (freecadcmd,
 blender o python3) que lee y amplía `out/manifest.json`. El build se para
 en el primer paso que falla; la validación falla si hay errores (los
 avisos solo se informan). `preparar` es el único que escribe en el `.FCStd`
@@ -115,6 +118,10 @@ Notas técnicas:
   Los renders se pasan antes a JPEG sobre fondo blanco con ffmpeg
   (caché en `out/tmp/pasos_jpg`). `rsvg-convert` guarda las imágenes sin
   pérdida aunque sean JPEG: sin `gs` el PDF vuelve a pesar decenas de MB.
+- El tutorial de FreeCAD se maqueta en HTML y se imprime con Chromium (o
+  Chrome) sin cabeza y con un perfil temporal, así que no choca con un
+  navegador abierto. Son dos pasadas: la primera sirve para poner en el
+  índice la página de cada capítulo.
 
 ## Estructura del modelo FreeCAD
 
@@ -606,6 +613,12 @@ subtítulos en inglés, como el PDF):
   tablero con los números de pieza (el mismo dibujo que el PDF);
   lista de piezas; y **todos los pasos de montaje** con las mismas
   imágenes y textos que el PDF (`instrucciones.textos_paso`, compartido).
+- **Tutorial FreeCAD** (`tutorial.html`): presentación del tutorial para
+  rehacer el modelo (tarea 12) con la descarga del PDF, lo que incluye, una
+  tarjeta por capítulo con su isométrica (lo nuevo en naranja) y la página
+  del PDF donde empieza (índice de `salidas.tutorial` en el manifiesto), y
+  los VarSets con sus valores actuales. Sale de `out/tmp/tutorial/`: hay que
+  haber ejecutado antes el paso `tutorial`.
 - **Galería** (`galeria.html`): fotos y vídeos del montaje real puestos
   en `web/galeria/` (ver su `LEEME.md`): orden por nombre de fichero,
   pie de foto opcional en `<nombre>.txt`, visor a pantalla completa.
@@ -618,8 +631,9 @@ Reglas:
 - Todo lo de `out/web/` se genera; los textos fijos se editan en `web/`.
   Lo que ya no se genera (fotos borradas, tableros que desaparecen) se
   borra de `out/web/` en cada build.
-- `validar.py` comprueba que están las tres páginas, que no hay enlaces
-  locales rotos y que las descargas son idénticas a las del build.
+- `validar.py` comprueba que están las cuatro páginas, que no hay enlaces
+  locales rotos y que las descargas (los dos PDF y los SVG) son idénticas a
+  las del build.
 - Publicar: `python3 scripts/publicar_web.py [--simular]`. Servidor y
   carpeta en `web/publicar.ini` (no se versiona) o en
   `CASTILLO_FTP_HOST/_USUARIO/_DIR/_TLS`. Usuario y contraseña en
@@ -628,10 +642,42 @@ Reglas:
   o por teclado: **nunca en el repositorio**.
   Sube solo lo cambiado (sha256, estado en `out/tmp/web_publicado.json`)
   y solo borra del servidor ficheros que subió él.
-- El PDF es opcional al publicar: `--sin-pdf` (o `pdf = no` en
-  `web/publicar.ini`) no lo sube y quita de las páginas subidas todo lo
+- Los PDF (instrucciones y tutorial) son opcionales al publicar: `--sin-pdf`
+  (o `pdf = no` en `web/publicar.ini`) no los sube y quita de las páginas
+  subidas todo lo
   que `web.py` marca entre `<!--pdf-->` y `<!--/pdf-->`, para que no
   queden enlaces rotos. Todo lo nuevo que enlace al PDF debe ir marcado.
+
+### 12. Tutorial para rehacer el modelo en FreeCAD
+
+Estado: **implementado**. Es el paso `tutorial`: `tutorial_datos.py`
+(freecadcmd) + `tutorial.py`, que genera `out/pdf/tutorial-freecad.pdf`.
+Explica cómo reconstruir el `.FCStd` a mano, con la misma documentación
+generada que el resto: todo sale del modelo, nunca se edita a mano.
+
+- Contenido: portada con el render del paso `pasos` (o una isométrica si no
+  lo hay); técnicas de FreeCAD 1.1; todos los VarSets; y un capítulo por
+  grupo de piezas, con una isométrica sin líneas ocultas (`TechDraw.projectEx`)
+  en la que lo nuevo sale en naranja. Cada objeto de diseño tiene su ficha:
+  cómo crear y colocar el sketch (plano, `Placement` y expresiones), una
+  figura en coordenadas del sketch, las tablas de vértices y cotas con su
+  expresión y su nº de restricción de FreeCAD, la extrusión, simetría,
+  array o primitiva, y la caja envolvente para comprobar. Al final vienen
+  los scripts (`preparar.py`, build) y un apéndice con la plantilla de
+  ventana. La web lo presenta en `tutorial.html` (tarea 11).
+- Los vértices fijados con un par de cotas X/Y desde el origen (la mayoría)
+  se numeran en magenta y van a una tabla. Las demás cotas se marcan con
+  círculos: naranja si tienen expresión, verde si son un número fijo.
+- Capítulos: el castillo sigue la lista `CAPITULOS` de
+  `tutorial_datos.py` (orden de modelado); accesorios, figuras y puertas
+  salen de sus grupos. Un objeto nuevo que no esté en ninguno va a «Otras
+  piezas» y `validar.py` lo avisa: hay que añadirlo a `CAPITULOS`.
+- `validar.py` comprueba que el PDF existe, que tiene las páginas que dice el
+  manifiesto (`salidas.tutorial`), que es posterior al `.FCStd` y que nombra
+  todos los objetos de diseño.
+- Los textos fijos (técnicas e introducciones de capítulo) están en
+  `tutorial.py`. Las cifras que aparecen en ellos se calculan a partir de
+  los VarSets.
 
 ## Convenciones de trabajo
 
@@ -643,7 +689,8 @@ Reglas:
 - Dependencias (Arch): FreeCAD 1.1.3 (`freecadcmd`) con los módulos de
   Python del sistema `numpy`, `matplotlib` y `shapely`
   (`python-shapely`); Blender 5.2.2 LTS; `ffmpeg`; `rsvg-convert`
-  (librsvg); `pdfunite` (poppler); `gs` (ghostscript); `ffmpeg`
+  (librsvg); `pdfunite`/`pdfinfo`/`pdftotext` (poppler); `gs` (ghostscript);
+  `chromium` (o `google-chrome`) para el tutorial; `ffmpeg`
   también lo usan el PDF y la web.
   `build.py` las comprueba al empezar y
   muestra el comando de instalación de lo que falte. Ojo: dentro de

@@ -8,6 +8,8 @@ Pasos (cada uno es un script independiente que se puede lanzar suelto):
   montaje      freecadcmd  orden de montaje y direcciones de inserción
   pasos        blender     imágenes de los pasos → out/tmp/pasos
   pdf          python3     instrucciones → out/pdf/instrucciones-montaje.pdf
+  tutorial     python3     tutorial para rehacer el modelo en FreeCAD → out/pdf/tutorial-freecad.pdf
+                           (llama a freecadcmd e imprime con Chromium)
   animacion    blender     vídeo → out/video/castillo.mp4
   web          python3     web estática → out/web (publicar: scripts/publicar_web.py)
   validar      freecadcmd  comprobaciones → out/informe_validacion.json
@@ -36,7 +38,7 @@ DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, DIR)
 import comun  # noqa: E402
 
-PASOS = ["preparar", "juntas", "svg", "montaje", "pasos", "pdf", "animacion", "web", "validar"]
+PASOS = ["preparar", "juntas", "svg", "montaje", "pasos", "pdf", "tutorial", "animacion", "web", "validar"]
 RUIDO = re.compile(r"^\s*$|^(Importing project files|Postprocessing|Recompute|saving)\.*$|"
                    r"^FreeCAD (1|is free)|^\(C\) 20|^Blender |^Read blend|^Fra:|^Saved|"
                    r"^Time:|^Timer |^Blender quit|^\d\d:\d\d\.\d+ ")
@@ -55,6 +57,7 @@ def comando(paso, op):
         "montaje": fc + [os.path.join(DIR, "secuencia_montaje.py")],
         "pasos": bl + [os.path.join(DIR, "render_pasos.py")] + extra_bl,
         "pdf": [sys.executable, os.path.join(DIR, "instrucciones.py")],
+        "tutorial": [sys.executable, os.path.join(DIR, "tutorial.py")],
         "animacion": bl + [os.path.join(DIR, "animacion.py"), "--"]
         + (["--preview"] if op.preview else []) + (["--sin-render"] if op.sin_video else []),
         "web": [sys.executable, os.path.join(DIR, "web.py")],
@@ -63,14 +66,16 @@ def comando(paso, op):
     }[paso]
 
 
-# (programa, módulos de Python que necesita, pasos que lo usan, cómo instalarlo en Arch)
+# (programa, módulos de Python que necesita, pasos que lo usan, cómo instalarlo en Arch).
+# "a|b" = vale cualquiera de los dos.
 DEPENDENCIAS = [
     ("freecadcmd", ["numpy", "matplotlib", "shapely"],
-     {"preparar", "juntas", "svg", "montaje", "validar"},
+     {"preparar", "juntas", "svg", "montaje", "tutorial", "validar"},
      "sudo pacman -S freecad python-numpy python-matplotlib python-shapely"),
     ("blender", [], {"pasos", "animacion"}, "sudo pacman -S blender"),
     ("rsvg-convert", [], {"pdf"}, "sudo pacman -S librsvg"),
-    ("pdfunite", [], {"pdf"}, "sudo pacman -S poppler"),
+    ("pdfunite", [], {"pdf", "tutorial"}, "sudo pacman -S poppler"),
+    ("chromium|google-chrome-stable|google-chrome", [], {"tutorial"}, "sudo pacman -S chromium"),
     ("gs", [], {"pdf"}, "sudo pacman -S ghostscript"),
     ("ffmpeg", [], {"pdf", "animacion", "web"}, "sudo pacman -S ffmpeg"),
 ]
@@ -82,9 +87,11 @@ def comprobar_dependencias(pasos):
     for programa, modulos, usan, instalar in DEPENDENCIAS:
         if not usan & set(pasos):
             continue
-        if shutil.which(programa) is None:
-            faltan.append((programa, instalar))
+        encontrado = next((p for p in programa.split("|") if shutil.which(p)), None)
+        if encontrado is None:
+            faltan.append((programa.split("|")[0], instalar))
             continue
+        programa = encontrado
         if modulos:
             # (importlib.util.find_spec cuelga freecadcmd: se prueba con import)
             prueba = "".join(f"try:\n    import {m}\nexcept ImportError:\n    print('FALTA {m}')\n"
