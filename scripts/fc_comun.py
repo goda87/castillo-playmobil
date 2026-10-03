@@ -109,13 +109,34 @@ def objetos_fabricables(doc):
             if hasattr(o, "Fabricacion") and o.Name not in excluir and not o.Shape.isNull()]
 
 
+def taladros(doc):
+    """{nombre de objeto: [formas a restarle]} de los objetos con la propiedad `Taladra`
+    (p. ej. los agujeros de las cadenas del puente levadizo en el suelo de la terraza)."""
+    resultado = {}
+    for o in objetos_fabricables(doc):
+        for nombre in getattr(o, "Taladra", None) or []:
+            resultado.setdefault(nombre, []).append(o.Shape)
+    return resultado
+
+
+def taladrar(solido, formas):
+    for f in formas:
+        if solido.BoundBox.intersect(f.BoundBox):
+            resto = solido.cut(f).Solids
+            if len(resto) != 1:
+                raise RuntimeError("un taladro parte una pieza en dos")
+            solido = resto[0]
+    return solido
+
+
 def piezas_fisicas(doc, tipo="Laser"):
-    """Lista de dicts: una entrada por sólido físico a fabricar."""
+    """Lista de dicts: una entrada por sólido físico a fabricar (ya taladrado)."""
     piezas = []
+    agujeros = taladros(doc)
     for obj in objetos_fabricables(doc):
         if obj.Fabricacion != tipo:
             continue
-        solidos = obj.Shape.Solids
+        solidos = [taladrar(s, agujeros.get(obj.Name, [])) for s in obj.Shape.Solids]
         for i, s in enumerate(solidos):
             piezas.append({
                 "objeto": obj.Name,

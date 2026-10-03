@@ -71,6 +71,7 @@ CAPITULOS_GRUPO = [
     ("playmobil", "Figuras Playmobil de referencia", "Referencias"),
 ]
 GRUPO_PUERTAS = "Puertas"
+GRUPO_PUENTE = "PuenteLevadizo"
 TIPOS_DISENO = ("Part::Extrusion", "Part::Mirroring", "Part::FeaturePython", "Part::Box",
                 "Part::Cylinder", "Part::Compound", "Part::Feature")
 SKETCH_VENTANA = "SketchVentanaGotica"
@@ -618,11 +619,14 @@ def repartir(doc):
         caps.append((c, t, de_diseno(g.Group) if g else []))
     g = grupo(doc, GRUPO_PUERTAS)
     puertas = de_diseno(g.Group) if g else []
-    vistos = {o.Name for _, _, os_ in caps for o in os_} | {o.Name for o in puertas}
+    g = grupo(doc, GRUPO_PUENTE)
+    puente = de_diseno(g.Group) if g else []
+    vistos = {o.Name for _, _, os_ in caps for o in os_} | {o.Name for o in puertas + puente}
     otras = [o for o in de_diseno(doc.Objects) if o.Name not in vistos]
     if otras:
         caps.append(("otras", "Otras piezas", otras))
     caps.append(("puertas", "Puertas practicables (generadas por script)", puertas))
+    caps.append(("puente", "Puente levadizo y torno (generados por script)", puente))
     return [c for c in caps if c[2]], [o.Label for o in otras]
 
 

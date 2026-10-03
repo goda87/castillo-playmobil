@@ -357,7 +357,9 @@ def comprados(doc, piezas, finales):
     Van en coordenadas del castillo (colocación identidad). Sus anfitriones
     son las piezas cuya caja (crecida 1 mm) contiene su centro y que están a
     menos de 0,3 mm: el imán, en la pieza cuyo agujero ocupa; la bisagra, en
-    la hoja y el marco sobre los que apoya.
+    la hoja y el marco sobre los que apoya. Con `AnfitrionesPorContacto`
+    (cadenas, varillas de eje: su centro queda en el aire) son todas las
+    piezas que toca.
     """
     lista = []
     for obj in fc_comun.objetos_fabricables(doc):
@@ -372,6 +374,10 @@ def comprados(doc, piezas, finales):
                 bb.enlarge(1.0)
                 if bb.isInside(centro) and finales[x["id"]].distToShape(s)[0] < 0.3:
                     anfitriones.append(x["id"])
+            if getattr(obj, "AnfitrionesPorContacto", False):
+                anfitriones = [x["id"] for x in piezas
+                               if finales[x["id"]].BoundBox.intersect(s.BoundBox)
+                               and finales[x["id"]].distToShape(s)[0] < 0.3]
             if not anfitriones:
                 raise RuntimeError(f"{obj.Label}#{i}: no está sobre ninguna pieza")
             malla = MeshPart.meshFromShape(Shape=s, LinearDeflection=0.02,

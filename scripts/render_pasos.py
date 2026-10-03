@@ -68,15 +68,44 @@ def caja(objs):
     return lo, hi
 
 
-def encuadrar(cam, objetivo, lo, hi, azimut, elevacion=32, lente=50):
+def posicion_camara(lo, hi, azimut, elevacion=32, lente=50):
     c = (lo + hi) / 2
     radio = 0.5 * (hi - lo).length * 1.1
     fov = 2 * math.atan(18 / lente)
     dist = max(radio / math.sin(fov / 2), 250)
     az, el = math.radians(azimut), math.radians(elevacion)
-    pos = c + Vector((math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el))) * dist
-    cam.location = be.mm(pos)
-    objetivo.location = be.mm(c)
+    return c + Vector((math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el))) * dist
+
+
+def encuadrar(cam, objetivo, lo, hi, azimut, elevacion=32, lente=50):
+    cam.location = be.mm(posicion_camara(lo, hi, azimut, elevacion, lente))
+    objetivo.location = be.mm((lo + hi) / 2)
+
+
+def tapado(desde, hasta, permitidos):
+    """True si alguna pieza visible que no está en `permitidos` corta el segmento (mm)."""
+    grafo = bpy.context.evaluated_depsgraph_get()
+    origen, destino = be.mm(desde), be.mm(hasta)
+    while True:
+        d = destino - origen
+        if d.length < 1e-6:
+            return False
+        hit, loc, _, _, obj, _ = bpy.context.scene.ray_cast(grafo, origen, d.normalized(), distance=d.length)
+        if not hit:
+            return False
+        if not obj.hide_render and obj.name not in permitidos:
+            return True
+        origen = loc + d.normalized() * 1e-5
+
+
+def vista_libre(lo, hi, azimut, centros, permitidos):
+    """(azimut, elevación) desde la que se ven los elementos nuevos; la habitual si no hay ninguna."""
+    for el in (35, 55, 75):
+        for daz in (0, -60, 60, 120, -120, 180):
+            pos = posicion_camara(lo, hi, azimut + daz, el)
+            if not any(tapado(pos, c, permitidos) for c in centros):
+                return azimut + daz, el
+    return azimut, 35
 
 
 def recorrido_dibujado(vectores, tam):
@@ -113,9 +142,14 @@ def render_comprado(paso, ctx, objetos, comprados, por_id, por_cid, puestos,
     anfitriones = [objetos[a] for a in paso["anfitriones"]]
     lo, hi = caja(anfitriones + [comprados[c] for c in nuevos])
     margen = Vector((12, 12, 12))
-    # desde fuera, en diagonal, algo elevada para ver por encima de los muros
+    # desde fuera, en diagonal, algo elevada para ver por encima de los muros;
+    # si una pared tapa los elementos (p. ej. el torno, dentro de la nave), otra vista
     azimut = math.degrees(math.atan2(d.y, d.x)) + 30
-    encuadrar(cam, objetivo, lo - margen, hi + margen, azimut, 35)
+    centros = [Vector(por_cid[c]["centro"]) + d * SEPARACION_COMPRADO for c in nuevos]
+    permitidos = {o.name for o in anfitriones} | {comprados[c].name for c in nuevos} | \
+        {f.name for f in flechas}
+    azimut, elevacion = vista_libre(lo - margen, hi + margen, azimut, centros, permitidos)
+    encuadrar(cam, objetivo, lo - margen, hi + margen, azimut, elevacion)
     esc.render.filepath = os.path.join(salida_dir, f"paso_{paso['numero']:03d}.png")
     bpy.ops.render.render(write_still=True)
     for f in flechas:

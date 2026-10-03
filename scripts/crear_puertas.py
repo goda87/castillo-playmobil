@@ -390,9 +390,12 @@ def articulo(parte, p):
 
 
 def firma(forma):
+    """Huella para saber si una forma ha cambiado. Lleva los vértices: un agujero que
+    se mueve no cambia ni el volumen ni la caja envolvente."""
     b = forma.BoundBox
     return (len(forma.Solids), round(forma.Volume, 2),
-            tuple(round(x, 3) for x in (b.XMin, b.YMin, b.ZMin, b.XMax, b.YMax, b.ZMax)))
+            tuple(round(x, 3) for x in (b.XMin, b.YMin, b.ZMin, b.XMax, b.YMax, b.ZMax)),
+            tuple(sorted((round(v.X, 3), round(v.Y, 3), round(v.Z, 3)) for v in forma.Vertexes)))
 
 
 PROPIEDADES = [

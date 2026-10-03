@@ -59,8 +59,9 @@ scripts/
   crear_accesorios.py   añade bancos, abrevaderos, mesas y sillas al modelo (idempotente)
   crear_playmobil.py    añade figuras Playmobil de referencia (no se fabrican)
   crear_puertas.py      puertas practicables generadas desde los huecos (tarea 6)
+  crear_puente.py       puente levadizo y su torno (tarea 5)
   etiquetar.py          tarea 1 (también se puede lanzar desde la GUI como macro)
-  preparar.py           paso 0: etiquetar + VarSet `Laser` + regenerar puertas
+  preparar.py           paso 0: etiquetar + VarSet `Laser` + regenerar puertas y puente
   juntas.py             paso 1: juntas de peine
   exportar_svg.py       paso 2: nesting, corte común y SVG
   secuencia_montaje.py  paso 3: orden de montaje y direcciones de inserción
@@ -148,6 +149,8 @@ Notas técnicas:
 | `Puertas` | `Solape`, holguras (`HolguraSuelo`, `HolguraCentro`, `HolguraMarco`, `HolguraVecinos`), `BandaMarco`, tranca (`AltoTranca`, `PosteTranca`, `LabioTranca`), `MargenBisagra` |
 | `ImanPuerta` | imán de disco de las puertas: `Diametro` 4, `Alto` 3, `Holgura` |
 | `Bisagra` | bisagra comprada: `Largo` 12, `Alto` 10, `Grosor`, `DiametroNudo` |
+| `PuenteLevadizo` | `Largo` (160), `Solape`, `Holgura` (rendija con la base), `HolguraLateral` (suelo del porche), `NumVigas`, `RecesoViga`, `MargenBisagra`, `SeparacionPared`, `SeparacionFrente` (posición de las cadenas), `AnclajeCadena`, `GrosorCadena`, `HolguraAnclaje`, `HolguraAgujeroSuelo`, `LargoGuia`, `AnchoGuia` |
+| `Torno` | `DiametroEje` (5), `HolguraEje`, `SeparacionSoportes`, `RadioNucleo`, `RadioPestana`, `NucleosPorCarrete`, `RadioVolante`, agujeros del volante, trinquete (`Dientes`, `RadioTrinquete`, `AltoDiente`, `DiametroPasador`, `RadioArandela`), `Juego`, `Margen`, `HolguraTecho` |
 | `Playmobil` | medidas aproximadas de la figura (`AltoTotal` 75, `AltoCadera`, piernas, torso, brazos, cabeza) |
 
 Piezas principales: `Base`, `StructWallDerecha/Izquierda`, `Fachada`,
@@ -355,11 +358,60 @@ Script `scripts/exportar_svg.py`:
 
 ### 5. Puente levadizo en la puerta delantera
 
-- Tablero abatible con eje en la parte inferior de la puerta de `Fachada`,
-  dimensionado desde `Puerta.Ancho/Alto`.
-- Cadenas o cordel hasta un torno/manivela (candidato a impresión 3D) en el
-  interior; cerrado tapa el hueco de la puerta.
-- Tope para que al bajar quede horizontal apoyado en el suelo.
+Estado: **implementado** en `scripts/crear_puente.py` (lo ejecuta
+`preparar.py` en cada build). Se genera desde el diseño (boca del porche
+= ancho de `Fachada`, `TorreFachada`, `Base`, `SueloTerraza`, ménsulas y
+puertas); los objetos del grupo `PuenteLevadizo` no se editan a mano (se
+sobrescriben). Decisiones:
+
+- **Eje en el borde delantero de la base**, en la boca del porche: así no
+  choca con las hojas de la puerta principal, que abren hacia fuera por
+  encima del puente bajado. Subido, cierra el porche apoyado en las caras
+  de las torres (`Solape` por cada lado).
+- **Láser**: tablero de 3 mm + `NumVigas` vigas de 3 mm por debajo hasta
+  `GrosorBase`. Bajado apoya en la mesa (ese es el tope horizontal) y queda
+  enrasado con el suelo del porche.
+- La base tiene una **muesca** entre las torres (el porche no tiene base:
+  su suelo es la mesa). Si existe, el script la rellena con un **suelo de
+  porche** (tablero + vigas, enrasado con la base, `HolguraLateral` a las
+  paredes, pegado al canto de la base): ahí apoyan las bisagras.
+- Eje: 2 **bisagras compradas** (VarSet `Bisagra`) sobre la rendija
+  `Holgura` entre el suelo del porche y el tablero, con el nudo encima.
+- 2 **cadenas compradas** ancladas cerca de los laterales del tablero, a
+  `SeparacionPared` de las paredes del porche (fuera del barrido de las
+  hojas de la puerta principal y entre las ménsulas del matacán). Suben
+  hasta una **guía** (repisa de 3 mm con agujero, pegada a la pared del
+  porche) a la altura del puente subido y de ahí en vertical, por **dos
+  agujeros del suelo de la terraza**, hasta el torno.
+- Los agujeros son el objeto `PuenteAgujerosSuelo` (`Referencia`, propiedad
+  `Taladra` = piezas a taladrar): `fc_comun.piezas_fisicas` los resta de
+  esas piezas, así que el sketch de `SueloTerraza` no se toca.
+- **Torno en la terraza**, sobre el porche, del ancho del puente: un
+  carrete (pestaña + `NucleosPorCarrete` núcleos + pestaña) en cada extremo
+  del eje, encima de su cadena; 2 soportes en el centro (fuera del barrido
+  de las puertas de las torres), volante central y **trinquete** por
+  gravedad sobre una rueda dentada (deja subir el puente y frena la bajada;
+  comprobado girando las piezas: subir pasa con el trinquete levantándose
+  ≤ 8°, bajar se bloquea en 1°). Pasador de palillo + arandela.
+- Dónde cabe el torno: las puertas de la terraza a las torres delanteras
+  barren las esquinas del porche hasta Z 435 y por encima están las
+  ménsulas de las torres (Z 446): no cabe un carrete. Por eso el eje queda
+  sobre el parapeto delantero (los carretes, delante del barrido de esas
+  puertas), tan alto como dejan las ménsulas (`HolguraTecho`), y la cadena
+  sale del carrete por detrás. No se puede hacer del ancho de la puerta
+  principal (120 mm): las cadenas bajarían por donde barren sus hojas.
+- El script falla con un error claro si algo choca con el castillo, bajado
+  o al subir (30°, 60°, 90°), si alguna **hoja de puerta** choca al abrirse
+  (±30°, 60°, 90° en el nudo de sus bisagras) o si el torno no cabe;
+  informa del largo de cadena, de lo que se enrolla y de la altura del eje.
+- Orden de montaje (`MontarDespues`): soportes → núcleos → pestañas →
+  volante y rueda (→ eje) → trinquete → arandela (→ pasador) → vigas y
+  tablero del puente, después de las guías y del suelo del porche
+  (→ bisagras y cadenas).
+- Los comprados con `AnfitrionesPorContacto = True` (cadenas, varillas,
+  bisagras del puente: su centro queda en el aire) tienen como anfitrionas
+  todas las piezas que tocan (`juntas.py`).
+- Pendiente: la animación no mueve el puente (ni muestra los comprados).
 
 ### 6. Puertas practicables
 
@@ -423,7 +475,7 @@ Estado: **implementado** (`render_pasos.py` + `instrucciones.py`):
 portada, lista de materiales, mapa de tableros dibujado desde los SVG,
 consejos y un paso por media página con render de Blender (piezas nuevas
 en naranja, separadas en su dirección de inserción y con flecha). Pendiente
-cuando existan en el diseño: puente levadizo y LEDs.
+cuando existan en el diseño: LEDs.
 
 **Elementos comprados** (imanes, bisagras…): `juntas.py` los exporta al
 manifiesto (`comprados`: malla, artículo, dirección y piezas anfitrionas,

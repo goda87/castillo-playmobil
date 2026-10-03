@@ -17,14 +17,15 @@ import random
 import sys
 
 import bpy
-from mathutils import Quaternion, Vector
+from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blender_escena as be  # noqa: E402
 import comun  # noqa: E402
 
 DIR_RENDER = os.path.join(comun.OUT, "render")
-ACCESORIOS = ("Banco", "Mesa", "Silla", "Abrevadero")
+# Piezas de madera lisa, sin sillería: accesorios, puente levadizo y torno.
+ACCESORIOS = ("Banco", "Mesa", "Silla", "Abrevadero", "Puente", "Torno")
 
 # vistas: (azimut, elevación, lente, objetivo en mm, distancia en mm)
 VISTAS = [
@@ -282,24 +283,6 @@ def antorcha(raiz, x, y, z, hacia=-1):
     luz_punto("Luz_antorcha", (x, y + hacia * 14, z + 16), 0.9, (1.0, 0.55, 0.2), 4)
 
 
-def cadena(raiz, a, b, material, eslabon=6.0):
-    a, b = Vector(a), Vector(b)
-    d = b - a
-    n = max(2, int(d.length / (eslabon * 0.8)))
-    rot = d.normalized().to_track_quat("Z", "Y")
-    for i in range(n):
-        bpy.ops.mesh.primitive_torus_add(major_radius=eslabon / 2, minor_radius=0.7,
-                                         major_segments=12, minor_segments=6,
-                                         location=a + d * ((i + 0.5) / n))
-        o = bpy.context.object
-        o.rotation_mode = "QUATERNION"
-        # eslabón a lo largo de la cadena, alternando 90° entre eslabones
-        o.rotation_quaternion = rot @ Quaternion((0, 0, 1), (i % 2) * math.pi / 2) \
-            @ Quaternion((1, 0, 0), math.pi / 2)
-        o.scale = (1, 1.6, 1)
-        enlazar(o, raiz, material)
-
-
 def barril(raiz, x, y, z, madera, hierro):
     bpy.ops.mesh.primitive_cylinder_add(radius=11, depth=28, vertices=32, location=(x, y, z + 14))
     bpy.ops.object.shade_smooth()
@@ -421,7 +404,7 @@ def main():
     verde = mat_simple("Verde", (0.05, 0.28, 0.08, 1), 0.5)
     blanco = mat_simple("Blanco", (0.85, 0.85, 0.82, 1), 0.5)
     plata = mat_simple("Plata", (0.75, 0.76, 0.78, 1), 0.25, 1.0)
-    gris = mat_simple("Gris_puente", (0.24, 0.25, 0.27, 1), 0.6)   # impresión 3D
+    gris = mat_simple("Gris", (0.24, 0.25, 0.27, 1), 0.6)
     marron = mat_simple("Marron", (0.20, 0.10, 0.04, 1), 0.55)
     pelo_rubio = mat_simple("Rubio", (0.75, 0.52, 0.18, 1), 0.4)
     pelo_negro = mat_simple("PeloNegro", (0.05, 0.03, 0.02, 1), 0.4)
@@ -435,17 +418,9 @@ def main():
         x0, x1 = min(xs) - 1, max(xs) + 1
     else:
         x0, x1 = 160, 200
-    xc, ancho = (x0 + x1) / 2, x1 - x0
-    largo = 100.0
-    # puente levadizo bajado (gris, impresión 3D), con tablas marcadas
-    cubo(raiz, (xc, 50 - largo / 2, 2), (ancho + 6, largo, 4), gris, "PuenteLevadizo")
-    for k in range(1, 8):
-        cubo(raiz, (xc, 50 - largo * k / 8, 4.05), (ancho + 6, 0.8, 0.2),
-             bpy.data.materials["Negro"], "Tabla")
-    for s in (-1, 1):
-        cubo(raiz, (xc + s * (ancho / 2 + 1), 50 - largo / 2, 5), (2.5, largo, 2), bpy.data.materials["Hierro"])
-        cadena(raiz, (xc + s * (ancho / 2), 50 - largo + 4, 5), (xc + s * (ancho / 2 + 6), 49, 108),
-               bpy.data.materials["Hierro"])
+    xc = (x0 + x1) / 2
+    # elementos comprados reales (cadenas del puente levadizo, bisagras, imanes)
+    be.cargar_piezas(man, raiz, bpy.data.materials["Hierro"], "comprados")
 
     # --- banderas en las torres altas y estandartes en el frente
     fases = [0.0, 1.3, 2.4, 0.7]
@@ -479,7 +454,7 @@ def main():
         ((230, 90, 358), 15, verde, marron, None, pelo_rubio, False, None, rojo, True),
         ((393, 70, 208), 20, azul, marron, None, pelo_negro, False, None, None, True),
         ((xc + 36, -50, 0), -25, rojo, gris, plata, None, True, amarillo, None, False),
-        ((xc - 60, -120, -8), 30, amarillo, azul, None, pelo_rubio, False, None, None, True),
+        ((xc - 60, -120, 0), 30, amarillo, azul, None, pelo_rubio, False, None, None, True),
         ((-120, 110, -8), -60, verde, marron, None, pelo_negro, False, None, None, False),
         ((315, 530, 358), 160, blanco, gris, plata, None, True, None, None, False),
     ]

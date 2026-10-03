@@ -243,7 +243,7 @@ def cuerpo_tutorial(man):
     dir_tut = os.path.join(comun.DIR_TMP, "tutorial")
     datos = comun.leer_json(os.path.join(dir_tut, "datos.json"))
     objetos = {c["clave"]: c["objetos"] for c in datos["capitulos"]}
-    n_diseno = sum(1 for c in datos["capitulos"] if c["clave"] != "puertas" for o in c["objetos"]
+    n_diseno = sum(1 for c in datos["capitulos"] if c["clave"] not in ("puertas", "puente") for o in c["objetos"]
                    if o["type"] in ("Part::Extrusion", "Part::Mirroring", "Part::FeaturePython"))
     n_sketch = sum(1 for os_ in objetos.values() for o in os_ if "sketch" in o)
     pdf = os.path.join(comun.DIR_PDF, "tutorial-freecad.pdf")
