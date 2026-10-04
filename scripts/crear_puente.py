@@ -3,7 +3,7 @@
 Se genera a partir del diseño (boca del porche entre las torres, base,
 suelo de la terraza, ménsulas y puertas), así que sigue al modelo: si
 cambia algo, o un parámetro de los VarSets `PuenteLevadizo`, `Torno`,
-`Bisagra` o `Madera`, basta con volver a ejecutar este script;
+`Hembrilla`, `Bisagra` o `Madera`, basta con volver a ejecutar este script;
 `preparar.py` lo hace en cada build. No editar a mano los objetos del grupo
 `PuenteLevadizo`: se sobrescriben.
 
@@ -12,26 +12,28 @@ Diseño (sección por una cadena, el exterior a la izquierda):
                ○ torno (terraza, sobre el porche)
     ═══════════║════════ suelo de la terraza (agujero)
                ║  porche (entre las ménsulas del matacán)
-            ▬▬▬╬ guía en la pared, a la altura del puente subido
+               ◯═ hembrilla en la pared, a la altura del puente subido
             ___/
-    ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾ suelo del porche / base
+    ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾ base (entera bajo el porche)
     ═══════════════○ bisagras
     tablero + vigas (bajado: apoya en la mesa, enrasado con la base)
 
 - Tablero de 3 mm con vigas de 3 mm por debajo hasta el grosor de la base:
-  bajado apoya en la mesa (ese es su tope) y queda enrasado con el suelo
-  del porche. Es `Solape` más ancho que la boca del porche por cada lado:
-  subido cierra el porche apoyado en las caras de las torres.
-- Si la base tiene una muesca entre las torres, un suelo de porche (tablero
-  + vigas) la rellena para que las bisagras tengan dónde apoyar.
-- Eje: dos bisagras compradas sobre la rendija entre el suelo del porche y
-  el tablero, como las de las puertas. Las hojas de la puerta principal
-  abren por encima del puente bajado.
-- Dos cadenas, cerca de los laterales del tablero: suben hasta una guía (una
-  repisa con un agujero pegada a cada pared del porche) a la altura del
-  puente subido, de ahí en vertical por un agujero del suelo de la terraza
-  hasta los carretes del torno. Quedan junto a las paredes, fuera del barrido
-  de las hojas de la puerta principal.
+  bajado apoya en la mesa (ese es su tope) y queda enrasado con la base.
+  Es `Solape` más ancho que la boca del porche por cada lado: subido cierra
+  el porche apoyado en las caras de las torres.
+- La base tiene que llegar entera hasta la boca del porche (sin muesca entre
+  las torres): las bisagras apoyan en ella.
+- Eje: dos bisagras compradas sobre la rendija entre la base y el tablero,
+  como las de las puertas. Las hojas de la puerta principal abren por
+  encima del puente bajado.
+- Dos cadenas, cerca de los laterales del tablero: suben hasta una hembrilla
+  cerrada comprada (VarSet `Hembrilla`) enroscada en cada pared del porche
+  a la altura del puente subido, con la anilla horizontal; de ahí en
+  vertical por un agujero del suelo de la terraza hasta los carretes del
+  torno. El agujero guía de la hembrilla lo corta el láser en la pared.
+  Quedan junto a las paredes, fuera del barrido de las hojas de la puerta
+  principal.
 - Torno en la terraza, sobre el porche: dos soportes en el centro (fuera del
   barrido de las puertas de las torres), eje de varilla comprada, un carrete
   en cada extremo (pestaña, núcleos, pestaña) encima de su cadena, volante
@@ -40,9 +42,10 @@ Diseño (sección por una cadena, el exterior a la izquierda):
   trinquete. El eje queda sobre el parapeto delantero (los carretes,
   delante del barrido de las puertas de las torres) y tan alto como dejan
   las ménsulas de las torres; la cadena sale del carrete por detrás.
-- Los agujeros del suelo de la terraza son el objeto `PuenteAgujerosSuelo`
+- Los agujeros del suelo de la terraza y los de las hembrillas en las paredes
+  son los objetos `PuenteAgujerosSuelo` y `PuenteAgujerosPared`
   (`Fabricacion = Referencia`, propiedad `Taladra`): fc_comun.piezas_fisicas
-  los resta de las piezas que nombra, sin tocar su sketch.
+  los resta de las piezas que nombran, sin tocar su sketch.
 
 Uso: freecadcmd scripts/crear_puente.py   (o desde preparar.py)
 """
@@ -73,19 +76,24 @@ PARAMETROS = {
         "Holgura": (1, "Rendija entre la base y el tablero (sobre ella va el nudo de la bisagra)"),
         "NumVigas": (3, "Vigas bajo el tablero"),
         "RecesoViga": (8, "Distancia del borde del tablero a las vigas de los lados"),
-        "MargenBisagra": (3, "Distancia de la bisagra al borde del suelo del porche"),
-        "HolguraLateral": (0.5, "Separación del suelo del porche a las paredes"),
+        "MargenBisagra": (3, "Distancia de la bisagra a la pared del porche (más HolguraLateral)"),
+        "HolguraLateral": (0.5, "Separación de las piezas del puente y del torno a las paredes"),
         "SeparacionPared": (14, "Distancia de cada cadena a la pared del porche"),
         "SeparacionFrente": (7.5, "Distancia de la cadena vertical a la cara interior de la "
                                   "torre delantera (el eje del torno queda delante, sobre el "
                                   "parapeto, fuera del barrido de las puertas de las torres)"),
         "AnclajeCadena": (10, "Distancia del agujero de la cadena al extremo del tablero"),
         "GrosorCadena": (2, "Ancho de la cadena (eslabón)"),
-        "HolguraAnclaje": (0.5, "Holgura de los agujeros de la cadena en tablero y guía (diámetro)"),
+        "HolguraAnclaje": (0.5, "Holgura de los agujeros de la cadena en el tablero (diámetro)"),
         "HolguraAgujeroSuelo": (2, "Holgura del agujero de la cadena en el suelo de la terraza "
                                    "(diámetro)"),
-        "LargoGuia": (6, "Cuánto sobresale la guía más allá de la cadena"),
-        "AnchoGuia": (12, "Ancho de la guía (a lo largo de la pared)"),
+    },
+    "Hembrilla": {
+        "DiametroInterior": (5, "Diámetro interior de la anilla (por ella pasa la cadena)"),
+        "GrosorAlambre": (1.2, "Grosor del alambre de la anilla y del cuello"),
+        "LargoRosca": (6, "Largo de la parte roscada, que entra en la pared"),
+        "DiametroRosca": (2, "Diámetro de la rosca"),
+        "DiametroTaladro": (1.5, "Agujero guía en la pared para enroscarla (lo corta el láser)"),
     },
     "Torno": {
         "DiametroEje": (5, "Diámetro de la varilla del eje"),
@@ -279,6 +287,7 @@ def techo_sobre(doc, x0, x1, y0, y1, z0, alto, ignorar=()):
 def disenar(doc, p, propios, log=print):
     """Formas del puente y del torno: ({parte: [sólidos]}, extra)."""
     P, T, B, G, GB = p["PuenteLevadizo"], p["Torno"], p["Bisagra"], p["G"], p["GBase"]
+    H = p["Hembrilla"]
     e = entorno(doc)
     x0, x1 = e["porche"]
     xc = (x0 + x1) / 2
@@ -294,7 +303,14 @@ def disenar(doc, p, propios, log=print):
     ya = yf + P["AnclajeCadena"]
     anclaje = rc + P["HolguraAnclaje"] / 2
 
-    # --- Tablero, vigas y suelo del porche ----------------------------------
+    # Las bisagras apoyan en la base: tiene que llegar entera hasta la boca del porche.
+    fy0 = e["fachada_y"][0]
+    if not e["base"].isInside(V(xc, (e["frente"] + fy0) / 2, zt - G / 2), 1e-6, True):
+        raise RuntimeError("la base tiene una muesca delante de la puerta principal: el "
+                           "puente levadizo necesita la base entera bajo el porche (edita "
+                           "el sketch de Base)")
+
+    # --- Tablero y vigas -----------------------------------------------------
     tablero = poligono([V(tx0, yf, zt - G), V(tx1, yf, zt - G), V(tx1, yb, zt - G),
                         V(tx0, yb, zt - G)])
     for x in xs_cad:
@@ -312,19 +328,7 @@ def disenar(doc, p, propios, log=print):
             raise RuntimeError("un agujero de cadena cae sobre una viga: cambia "
                                "PuenteLevadizo.SeparacionPared o RecesoViga")
 
-    # Si la base tiene una muesca entre las torres (el suelo del porche es la
-    # mesa), se rellena con tablero + vigas enrasado con la base.
-    fy0 = e["fachada_y"][0]
-    suelo_porche, vigas_porche = [], []
-    if not e["base"].isInside(V(xc, (e["frente"] + fy0) / 2, zt - G / 2), 1e-6, True):
-        hv = P["HolguraLateral"]
-        sx0, sx1 = x0 + hv, x1 - hv
-        suelo_porche = [caja(sx0, sx1, e["frente"], fy0, zt - G, zt)]
-        w0, w1 = sx0 + P["RecesoViga"], sx1 - P["RecesoViga"] - G
-        vigas_porche = [caja(w0 + i * (w1 - w0) / (n - 1), w0 + i * (w1 - w0) / (n - 1) + G,
-                             e["frente"], fy0, zm, zm + alto_viga) for i in range(n)]
-
-    # Bisagras: alas sobre el suelo del porche y el tablero, nudo sobre la rendija.
+    # Bisagras: alas sobre la base y el tablero, nudo sobre la rendija.
     ye = (yb + e["frente"]) / 2
     ze = zt + B["DiametroNudo"] / 2
     bisagras = []
@@ -342,15 +346,28 @@ def disenar(doc, p, propios, log=print):
         rot = App.Rotation(X, -ang)
         return V(0, ye, ze) + rot.multVec(v - V(0, ye, ze))
 
-    # --- Guías: repisas en las paredes del porche a la altura del puente subido
+    # --- Hembrillas: en las paredes del porche, a la altura del puente subido.
+    # Anilla horizontal centrada en la cadena vertical; el cuello y la rosca
+    # van en horizontal hasta la pared y entran en ella.
     z_subido = subir(V(xc, yf, zt)).z                      # cara de arriba del puente subido
     y_cad = e["trasera_torre"] + P["SeparacionFrente"]      # cadena vertical
-    guias = []
+    ri, rw = H["DiametroInterior"] / 2, H["GrosorAlambre"] / 2
+    if ri - rw < rc + 0.5 or P["SeparacionPared"] < ri + 3 * rw:
+        raise RuntimeError("la cadena no cabe por la anilla de la hembrilla o la anilla toca "
+                           "la pared: revisa Hembrilla.DiametroInterior/GrosorAlambre y "
+                           "PuenteLevadizo.SeparacionPared")
+    hembrillas, agujeros_pared = [], []
     for x, pared, s in ((xs_cad[0], x0, 1), (xs_cad[1], x1, -1)):
-        a, b = sorted((pared, x + s * P["LargoGuia"]))
-        ga = max(y_cad - P["AnchoGuia"] / 2, e["trasera_torre"] + P["HolguraLateral"])
-        guia = caja(a, b, ga, ga + P["AnchoGuia"], z_subido - G, z_subido)
-        guias.append(guia.cut(Part.makeCylinder(anclaje, G + 2, V(x, y_cad, z_subido - G - 1), Z)))
+        anilla = Part.makeTorus(ri + rw, rw, V(x, y_cad, z_subido), Z)
+        cuello = cilindro(V(x - s * (ri + rw), y_cad, z_subido), V(pared, y_cad, z_subido), rw)
+        rosca = cilindro(V(pared, y_cad, z_subido),
+                         V(pared - s * H["LargoRosca"], y_cad, z_subido), H["DiametroTaladro"] / 2)
+        hembrillas.append(anilla.fuse([cuello, rosca]).removeSplitter())
+        # El agujero atraviesa la pared aunque la rosca sea más corta (el láser no hace
+        # agujeros ciegos); solo se resta de las paredes donde entra la rosca.
+        agujeros_pared.append((rosca, cilindro(V(pared + s, y_cad, z_subido),
+                                               V(pared - s * 50, y_cad, z_subido),
+                                               H["DiametroTaladro"] / 2)))
 
     # --- Torno ---------------------------------------------------------------
     re_ = T["DiametroEje"] / 2
@@ -416,11 +433,11 @@ def disenar(doc, p, propios, log=print):
     eje = Part.makeCylinder(re_, carretes[1][1] - carretes[0][0], V(carretes[0][0], ya_t, za_t), X)
     pasador = Part.makeCylinder(rp, xr + 2 * G + j - xs0, V(xs0, *pivote), X)
 
-    # --- Cadenas: anclaje → guía → (agujero del suelo) → carrete -------------
+    # --- Cadenas: anclaje → hembrilla → (agujero del suelo) → carrete --------
     cadenas, largos, subidas, agujeros_suelo = [], [], [], []
     for x in xs_cad:
         a0, a1 = V(x, ya, zt - G), V(x, ya, zt + rc)
-        codo = V(x, y_cad, z_subido - G - rc)               # bajo la guía
+        codo = V(x, y_cad, z_subido)                        # en la anilla de la hembrilla
         tangente = V(x, y_cad, za_t)
         cadenas.append(cadena([a0, a1, codo, tangente], rc))
         largos.append((a1 - a0).Length + (codo - a1).Length + (tangente - codo).Length)
@@ -433,19 +450,32 @@ def disenar(doc, p, propios, log=print):
     taladrados = sorted({o.Name for o in fc_comun.objetos_fabricables(doc)
                          if o.Name not in propios and o.Fabricacion == "Laser"
                          and abs(fc_comun.normal_placa(o.Shape.Solids[0]).z) > 0.99
-                         and any(o.Shape.BoundBox.intersect(h.BoundBox) and o.Shape.common(h).Volume > 1e-3
-                                 for h in agujeros_suelo)})
+                         and any(choca(o.Shape, h) for h in agujeros_suelo)})
+    # Paredes en las que entra la rosca de las hembrillas.
+    paredes = sorted({o.Name for o in fc_comun.objetos_fabricables(doc)
+                      if o.Name not in propios and o.Fabricacion == "Laser"
+                      and any(choca(o.Shape, rosca) for rosca, _ in agujeros_pared)})
+    if not paredes:
+        raise RuntimeError("las hembrillas no entran en ninguna pared del porche")
+    asoma = 0.0
+    for rosca, _ in agujeros_pared:
+        dentro = sum(o.Shape.common(rosca).Volume for o in fc_comun.objetos_fabricables(doc)
+                     if o.Name in paredes)
+        asoma = max(asoma, H["LargoRosca"] * (1 - dentro / rosca.Volume))
 
     formas = {
-        "SueloPorche": suelo_porche, "VigasPorche": vigas_porche,
         "Tablero": [tablero], "Vigas": vigas, "Bisagras": bisagras, "Cadenas": cadenas,
-        "Guias": guias, "AgujerosSuelo": agujeros_suelo if taladrados else [],
+        "HembrillaIzq": hembrillas[:1], "HembrillaDer": hembrillas[1:],
+        "AgujerosSuelo": agujeros_suelo if taladrados else [],
+        "AgujerosPared": [h for _, h in agujeros_pared],
         "SoporteIzq": [soporte_izq], "SoporteDer": [soporte_der],
         "Pestanas": pestanas, "Nucleos": nucleos, "RuedaTrinquete": [rueda],
         "Trinquete": [una], "Arandela": [arandela], "Volante": [volante],
         "Eje": [eje], "Pasador": [pasador],
     }
     extra = {"eje_bisagra": (ye, ze), "largo_cadena": max(largos), "taladrados": taladrados,
+             "paredes": paredes, "asoma": asoma,
+             "largo_hembrilla": H["LargoRosca"] + P["SeparacionPared"] + ri + 2 * rw,
              "largo_eje": eje.BoundBox.XLength, "largo_pasador": pasador.BoundBox.XLength,
              "enrollar": max(a - b for a, b in zip(largos, subidas)), "z_eje": za_t}
     return formas, extra
@@ -453,11 +483,8 @@ def disenar(doc, p, propios, log=print):
 
 # Tipo de fabricación y si la pieza no se pega, por parte.
 PARTES = {
-    "SueloPorche": ("Laser", False),
-    "VigasPorche": ("Laser", False),
     "Tablero": ("Laser", False),
     "Vigas": ("Laser", False),
-    "Guias": ("Laser", False),
     "SoporteIzq": ("Laser", False),
     "SoporteDer": ("Laser", False),
     "Pestanas": ("Laser", False),
@@ -468,18 +495,16 @@ PARTES = {
     "Volante": ("Laser", False),
     "Bisagras": ("Comprado", False),
     "Cadenas": ("Comprado", False),
+    "HembrillaIzq": ("Comprado", False),
+    "HembrillaDer": ("Comprado", False),
     "Eje": ("Comprado", False),
     "Pasador": ("Comprado", False),
     "AgujerosSuelo": ("Referencia", False),
+    "AgujerosPared": ("Referencia", False),
 }
 NOTAS = {
-    "SueloPorche": "Rellena la muesca de la base entre las torres, enrasado con ella; pégalo "
-                   "al canto de la base, bajo la puerta principal.",
-    "VigasPorche": "Van debajo del suelo del porche y apoyan en la mesa.",
     "Tablero": "Tablero del puente levadizo, con los agujeros de las cadenas hacia fuera.",
     "Vigas": "Van debajo del tablero; al bajar el puente apoyan en la mesa.",
-    "Guias": "Repisas en las paredes del porche, a la altura del puente subido: la cadena "
-             "pasa por su agujero.",
     "Pestanas": "Cada carrete es pestaña + núcleos + pestaña, pegados entre sí y a la "
                 "varilla del eje, en sus extremos.",
     "Nucleos": "Entre las dos pestañas de su carrete; aquí se enrolla la cadena.",
@@ -491,13 +516,13 @@ NOTAS = {
     "Volante": "Pégalo a la varilla en el centro, entre los soportes. Se gira con un dedo "
                "desde la terraza.",
     "Bisagras": "Con el puente bajado sobre la mesa y la rendija igual en todo el ancho: un "
-                "ala sobre el suelo del porche y otra sobre el tablero, con el nudo sobre la "
+                "ala sobre la base y otra sobre el tablero, con el nudo sobre la "
                 "rendija. Clavitos y una gota de epoxi; comprueba que el puente sube hasta "
                 "quedar vertical.",
     "Cadenas": "Pasa un extremo por el agujero del tablero y ciérralo por debajo con una "
-               "anilla o un alambre. Súbela por el agujero de la guía y por el del suelo de "
-               "la terraza (entre las ménsulas) y pega el otro extremo al núcleo de su "
-               "carrete, por delante. Con el puente bajado debe quedar justa, sin enrollar.",
+               "anilla o un alambre. Súbela por la anilla de la hembrilla y por el agujero del "
+               "suelo de la terraza (entre las ménsulas) y pega el otro extremo al núcleo de "
+               "su carrete, por delante. Con el puente bajado debe quedar justa, sin enrollar.",
     "Eje": "Ensarta en la varilla, en este orden, un carrete, el soporte izquierdo, la rueda "
            "de trinquete, el volante, el soporte derecho y el otro carrete. Pega cada pieza "
            "a la varilla en su sitio; en los soportes no lleva cola: tiene que girar.",
@@ -505,7 +530,12 @@ NOTAS = {
                "del soporte izquierdo; pega la arandela en su punta.",
     "AgujerosSuelo": "No es una pieza: los agujeros por los que bajan las cadenas, que el "
                      "build resta del suelo de la terraza.",
+    "AgujerosPared": "No es una pieza: los agujeros guía de las hembrillas, que el build resta "
+                     "de las paredes del porche.",
 }
+NOTA_HEMBRILLA = ("Enróscala en el agujero pequeño de la pared del porche, a la altura del "
+                  "puente subido, hasta el fondo y con la anilla horizontal; una gota de "
+                  "epoxi en la rosca. La cadena pasa por la anilla.")
 # Orden de montaje que el planificador no puede deducir (lo que va en el eje
 # y el pasador, que no ve). El puente se cuelga al final, con el torno ya
 # puesto para poder atar las cadenas.
@@ -516,13 +546,12 @@ DESPUES = {
     "RuedaTrinquete": ["Pestanas"],
     "Trinquete": ["RuedaTrinquete", "Volante"],
     "Arandela": ["Trinquete"],
-    "SueloPorche": ["VigasPorche"],
-    "Vigas": ["Arandela", "SueloPorche", "Guias"],
+    "Vigas": ["Arandela"],
     "Tablero": ["Vigas"],
 }
 # Dirección por la que se saca cada elemento comprado (se coloca al revés).
 DIRECCIONES = {"Bisagras": V(0, 0, 1), "Cadenas": V(0, -1, 0), "Eje": V(1, 0, 0),
-               "Pasador": V(-1, 0, 0)}
+               "Pasador": V(-1, 0, 0), "HembrillaIzq": V(1, 0, 0), "HembrillaDer": V(-1, 0, 0)}
 
 
 def articulo(parte, p, extra):
@@ -532,6 +561,12 @@ def articulo(parte, p, extra):
         largo = math.ceil((extra["largo_cadena"] + 30) / 10) * 10
         return "Cadena", (f"Cadena fina de latón (eslabón ≤ {p['PuenteLevadizo']['GrosorCadena']:g} mm), "
                           f"{largo:.0f} mm")
+    if parte.startswith("Hembrilla"):
+        h = p["Hembrilla"]
+        return "Hembrilla", (f"Hembrilla cerrada de rosca, anilla Ø{h['DiametroInterior']:g} mm "
+                             f"interior, alambre {h['GrosorAlambre']:g} mm, rosca "
+                             f"Ø{h['DiametroRosca']:g} × {h['LargoRosca']:g} mm, "
+                             f"~{extra['largo_hembrilla']:.0f} mm de largo")
     if parte == "Eje":
         largo = math.ceil(extra["largo_eje"])
         return "Varilla", f"Varilla de madera Ø{p['Torno']['DiametroEje']:g} mm, {largo} mm"
@@ -551,7 +586,10 @@ def anadir_propiedades(obj, parte, p, extra):
     """Pone las propiedades de fabricación; devuelve True si ha cambiado alguna."""
     fabricacion, desmontable = PARTES[parte]
     valores = {"Fabricacion": fabricacion, "Desmontable": desmontable,
-               "NotaMontaje": NOTAS.get(parte, ""),
+               "NotaMontaje": NOTA_HEMBRILLA + (
+                   f" La punta asoma {extra['asoma']:.1f} mm dentro de la torre: córtala o límala."
+                   if extra["asoma"] > 0.05 else "")
+               if parte.startswith("Hembrilla") else NOTAS.get(parte, ""),
                "MontarDespues": [nombre_objeto(d) for d in DESPUES.get(parte, [])]}
     props = list(crear_puertas.PROPIEDADES)
     if fabricacion == "Comprado":
@@ -561,8 +599,8 @@ def anadir_propiedades(obj, parte, p, extra):
         props += crear_puertas.PROPIEDADES_COMPRADO + [
             ("App::PropertyBool", "AnfitrionesPorContacto",
              "Sus piezas anfitrionas son todas las que toca (juntas.py)")]
-    if parte == "AgujerosSuelo":
-        valores["Taladra"] = extra["taladrados"]
+    if parte.startswith("Agujeros"):
+        valores["Taladra"] = extra["taladrados" if parte == "AgujerosSuelo" else "paredes"]
         props.append(("App::PropertyStringList", "Taladra",
                       "Piezas de las que el build resta esta forma"))
     for tipo_prop, nombre, ayuda in props:
@@ -618,17 +656,18 @@ def hojas_girando(doc, propios):
 def comprobar(doc, formas, extra, propios, log):
     """Sin choques con el castillo (con el puente bajado o subiendo) ni con las puertas
     al abrirse."""
-    agujeros = formas.get("AgujerosSuelo", [])
     otros = []
     for o in fc_comun.objetos_fabricables(doc):
         if o.Name in propios or o.Fabricacion not in ("Laser", "Comprado"):
             continue
         forma = o.Shape
-        if o.Name in extra["taladrados"]:
-            for h in agujeros:
-                forma = forma.cut(h)
+        for parte, lista in (("AgujerosSuelo", "taladrados"), ("AgujerosPared", "paredes")):
+            if o.Name in extra[lista]:
+                for h in formas.get(parte, []):
+                    forma = forma.cut(h)
         otros.append((o.Label, forma))
-    nuevos = [(parte, s) for parte, ss in formas.items() if parte != "AgujerosSuelo" for s in ss]
+    nuevos = [(parte, s) for parte, ss in formas.items() if not parte.startswith("Agujeros")
+              for s in ss]
     for parte, s in nuevos:
         for label, forma in otros:
             if choca(s, forma):
@@ -651,7 +690,8 @@ def comprobar(doc, formas, extra, propios, log):
                                            f"choca con {label}")
     log(f"  puente: sube sin chocar y las puertas abren; cadena {extra['largo_cadena']:.0f} mm, "
         f"se enrollan {extra['enrollar']:.0f} mm al subirlo; eje del torno a "
-        f"{extra['z_eje']:.1f} mm; suelos taladrados: {', '.join(extra['taladrados']) or '-'}")
+        f"{extra['z_eje']:.1f} mm; suelos taladrados: {', '.join(extra['taladrados']) or '-'}; "
+        f"hembrillas en {', '.join(extra['paredes'])} (asoman {extra['asoma']:.1f} mm por dentro)")
 
 
 def actualizar(doc, log=print):

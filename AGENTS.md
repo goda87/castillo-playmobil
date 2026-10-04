@@ -149,7 +149,8 @@ Notas técnicas:
 | `Puertas` | `Solape`, holguras (`HolguraSuelo`, `HolguraCentro`, `HolguraMarco`, `HolguraVecinos`), `BandaMarco`, tranca (`AltoTranca`, `PosteTranca`, `LabioTranca`), `MargenBisagra` |
 | `ImanPuerta` | imán de disco de las puertas: `Diametro` 4, `Alto` 3, `Holgura` |
 | `Bisagra` | bisagra comprada: `Largo` 12, `Alto` 10, `Grosor`, `DiametroNudo` |
-| `PuenteLevadizo` | `Largo` (160), `Solape`, `Holgura` (rendija con la base), `HolguraLateral` (suelo del porche), `NumVigas`, `RecesoViga`, `MargenBisagra`, `SeparacionPared`, `SeparacionFrente` (posición de las cadenas), `AnclajeCadena`, `GrosorCadena`, `HolguraAnclaje`, `HolguraAgujeroSuelo`, `LargoGuia`, `AnchoGuia` |
+| `PuenteLevadizo` | `Largo` (160), `Solape`, `Holgura` (rendija con la base), `HolguraLateral` (a las paredes), `NumVigas`, `RecesoViga`, `MargenBisagra`, `SeparacionPared`, `SeparacionFrente` (posición de las cadenas), `AnclajeCadena`, `GrosorCadena`, `HolguraAnclaje`, `HolguraAgujeroSuelo` |
+| `Hembrilla` | hembrilla cerrada comprada que guía la cadena: `DiametroInterior` 5, `GrosorAlambre`, `LargoRosca` 6, `DiametroRosca`, `DiametroTaladro` (agujero guía en la pared) |
 | `Torno` | `DiametroEje` (5), `HolguraEje`, `SeparacionSoportes`, `RadioNucleo`, `RadioPestana`, `NucleosPorCarrete`, `RadioVolante`, agujeros del volante, trinquete (`Dientes`, `RadioTrinquete`, `AltoDiente`, `DiametroPasador`, `RadioArandela`), `Juego`, `Margen`, `HolguraTecho` |
 | `Playmobil` | medidas aproximadas de la figura (`AltoTotal` 75, `AltoCadera`, piernas, torso, brazos, cabeza) |
 
@@ -370,22 +371,25 @@ sobrescriben). Decisiones:
   de las torres (`Solape` por cada lado).
 - **Láser**: tablero de 3 mm + `NumVigas` vigas de 3 mm por debajo hasta
   `GrosorBase`. Bajado apoya en la mesa (ese es el tope horizontal) y queda
-  enrasado con el suelo del porche.
-- La base tiene una **muesca** entre las torres (el porche no tiene base:
-  su suelo es la mesa). Si existe, el script la rellena con un **suelo de
-  porche** (tablero + vigas, enrasado con la base, `HolguraLateral` a las
-  paredes, pegado al canto de la base): ahí apoyan las bisagras.
+  enrasado con la base.
+- La **base llega entera** hasta la boca del porche (sin muesca entre las
+  torres): ahí apoyan las bisagras. Si el sketch de `Base` vuelve a tener
+  muesca, el script falla con un error claro.
 - Eje: 2 **bisagras compradas** (VarSet `Bisagra`) sobre la rendija
-  `Holgura` entre el suelo del porche y el tablero, con el nudo encima.
+  `Holgura` entre la base y el tablero, con el nudo encima.
 - 2 **cadenas compradas** ancladas cerca de los laterales del tablero, a
   `SeparacionPared` de las paredes del porche (fuera del barrido de las
   hojas de la puerta principal y entre las ménsulas del matacán). Suben
-  hasta una **guía** (repisa de 3 mm con agujero, pegada a la pared del
-  porche) a la altura del puente subido y de ahí en vertical, por **dos
-  agujeros del suelo de la terraza**, hasta el torno.
-- Los agujeros son el objeto `PuenteAgujerosSuelo` (`Referencia`, propiedad
-  `Taladra` = piezas a taladrar): `fc_comun.piezas_fisicas` los resta de
-  esas piezas, así que el sketch de `SueloTerraza` no se toca.
+  hasta una **hembrilla cerrada comprada** (VarSet `Hembrilla`, objetos
+  `PuenteHembrillaIzq/Der`) enroscada en la pared del porche a la altura
+  del puente subido, con la anilla horizontal, y de ahí en vertical, por
+  **dos agujeros del suelo de la terraza**, hasta el torno. El láser corta
+  en la pared el agujero guía de la rosca (pasante); si la rosca es más
+  larga que la pared, la nota de montaje dice cuánto asoma por dentro.
+- Los agujeros son los objetos `PuenteAgujerosSuelo` y `PuenteAgujerosPared`
+  (`Referencia`, propiedad `Taladra` = piezas a taladrar):
+  `fc_comun.piezas_fisicas` los resta de esas piezas, así que los sketches
+  de `SueloTerraza` y de las paredes no se tocan.
 - **Torno en la terraza**, sobre el porche, del ancho del puente: un
   carrete (pestaña + `NucleosPorCarrete` núcleos + pestaña) en cada extremo
   del eje, encima de su cadena; 2 soportes en el centro (fuera del barrido
@@ -406,10 +410,10 @@ sobrescriben). Decisiones:
   informa del largo de cadena, de lo que se enrolla y de la altura del eje.
 - Orden de montaje (`MontarDespues`): soportes → núcleos → pestañas →
   volante y rueda (→ eje) → trinquete → arandela (→ pasador) → vigas y
-  tablero del puente, después de las guías y del suelo del porche
-  (→ bisagras y cadenas).
+  tablero del puente (→ bisagras y cadenas). Las hembrillas van justo
+  después de su pared.
 - Los comprados con `AnfitrionesPorContacto = True` (cadenas, varillas,
-  bisagras del puente: su centro queda en el aire) tienen como anfitrionas
+  bisagras y hembrillas del puente: su centro queda en el aire) tienen como anfitrionas
   todas las piezas que tocan (`juntas.py`).
 - Pendiente: la animación no mueve el puente (ni muestra los comprados).
 
