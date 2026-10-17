@@ -488,10 +488,14 @@ def main():
             "profundidades": sorted({round(s["profundidad"], 3) for s in segs}),
         })
 
+    # Las piezas con sillería van en el tablero con la cara grabada arriba.
+    rayos = fc_comun.malla_rayos(finales.values()) if any(x["grabado"] for x in piezas) else None
     salida = []
     for x in piezas:
         final = finales[x["id"]]
-        pl, n_int = fc_comun.marco_local(final, centro)
+        n_grabado = fc_comun.cara_grabada(final, centro, rayos) if x["grabado"] else None
+        pl, n_arriba = fc_comun.marco_local(final, centro, n_grabado)
+        n_int = fc_comun.normal_interior(final, centro)
         local = fc_comun.a_local(final, pl)
         local.exportBrep(os.path.join(comun.DIR_PIEZAS, x["id"] + ".brep"))
         malla = MeshPart.meshFromShape(Shape=local, LinearDeflection=0.02,
@@ -506,6 +510,7 @@ def main():
             "paso_modelo": x["paso"], "nota": x["nota"], "despues_de": x["despues_de"],
             "colocacion": fc_comun.matriz_lista(pl),
             "normal_interior": vec(n_int),
+            "normal_grabado": vec(n_arriba) if x["grabado"] else None,
             "volumen_original": x["solido"].Volume, "volumen": final.Volume,
             "bbox_local": [lb.XMin, lb.YMin, lb.ZMin, lb.XMax, lb.YMax, lb.ZMax],
         })
@@ -514,6 +519,7 @@ def main():
         "version": 1,
         "fcstd": os.path.basename(comun.FCSTD),
         "parametros": p,
+        "silleria": fc_comun.parametros_silleria(doc),
         "castillo": {"bbox": [bb.XMin, bb.YMin, bb.ZMin, bb.XMax, bb.YMax, bb.ZMax],
                      "centro": vec(centro)},
         "piezas": salida,

@@ -15,6 +15,8 @@ un SVG por tablero en out/svg/<grosor>mm_hoja<N>.svg:
   AnchoHoja x AltoHoja con MargenHoja libre en el perímetro.
 - Orden de corte: marcado → huecos interiores → bordes compartidos →
   contornos exteriores.
+- Zona de sillería de las piezas con `Grabado` (`zona_grabado` en el
+  manifiesto): la trama la dibuja después el paso `grabado`.
 
 Actualiza el manifiesto con la colocación de cada pieza en su hoja.
 Uso: freecadcmd scripts/exportar_svg.py
@@ -239,6 +241,49 @@ def etiquetar_unidad(u, numeros, p):
         else:
             raise RuntimeError(f"{pid}: no hay sitio para el número de pieza")
     return etiquetas
+
+
+# --- Zona grabada (sillería) -----------------------------------------------------
+
+def zona_grabado(pid, piezas, caras, globales, sil):
+    """Parte de la cara de arriba de la pieza que lleva sillería.
+
+    Es el perfil menos lo que tapan las piezas que se apoyan en esa cara
+    (con `MargenContacto`), encogido `MargenBorde` desde los cortes. Lista
+    de {"exterior", "huecos"} en coordenadas locales 2D.
+    """
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
+    x = piezas[pid]
+    g = x["grosor"]
+    pl = fc_comun.placement_de_lista(x["colocacion"])
+    ext, huecos = poligonos(caras[pid])
+    zona = Polygon(ext, huecos).buffer(0)
+    caja = globales[pid].BoundBox
+    caja.enlarge(1.0)
+    huellas = []
+    for otra, forma in globales.items():
+        if otra == pid or not caja.intersect(forma.BoundBox):
+            continue
+        local = fc_comun.a_local(forma, pl)
+        if not local.BoundBox.ZMin < g + 0.05 < local.BoundBox.ZMax:
+            continue
+        hilos = local.slice(V(0, 0, 1), g + 0.05)
+        if not hilos:
+            continue
+        seccion = Part.makeFace(hilos, "Part::FaceMakerBullseye")
+        for f in seccion.Faces:
+            e, hs = poligonos(f)
+            huellas.append(Polygon(e, hs).buffer(0))
+    if huellas:
+        zona = zona.difference(unary_union(huellas).buffer(sil["MargenContacto"], join_style=2))
+    zona = zona.buffer(-sil["MargenBorde"], join_style=2).simplify(0.02)
+    partes = [zona] if zona.geom_type == "Polygon" else list(getattr(zona, "geoms", []))
+    redondear = lambda pts: [[round(a, 3), round(b, 3)] for a, b in pts]  # noqa: E731
+    return [{"exterior": redondear(z.exterior.coords[:-1]),
+             "huecos": [redondear(h.coords[:-1]) for h in z.interiors]}
+            for z in partes if z.geom_type == "Polygon" and z.area > 1.0]
 
 
 # --- Piezas iguales ---------------------------------------------------------------
@@ -607,6 +652,17 @@ def main():
     for pid, cara in caras.items():
         if abs(cara.Area * piezas[pid]["grosor"] - piezas[pid]["volumen"]) > 0.5:
             raise RuntimeError(f"{pid}: el perfil 2D no coincide con el volumen (no es una placa)")
+
+    grabadas = [pid for pid in piezas if piezas[pid]["grabado"]]
+    if grabadas:
+        globales = {pid: fc_comun.a_global(formas[pid], fc_comun.placement_de_lista(
+            piezas[pid]["colocacion"])) for pid in piezas}
+        sil = man.get("silleria") or {k: v for k, (v, _, _) in comun.PARAMETROS_SILLERIA.items()}
+        for pid in grabadas:
+            piezas[pid]["zona_grabado"] = zona_grabado(pid, piezas, caras, globales, sil)
+            if not piezas[pid]["zona_grabado"]:
+                avisos.append(f"{pid} ({piezas[pid]['nombre']}): Grabado, pero no queda cara "
+                              f"libre para la sillería")
 
     parejas = buscar_parejas(man, caras, p) if p.get("CorteComun") else []
     en_pareja = {x["A"] for x in parejas} | {x["B"] for x in parejas}

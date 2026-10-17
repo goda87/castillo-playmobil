@@ -337,6 +337,11 @@ def main():
             "El número de cada pieza está grabado en el tablero junto a ella, o dentro de un "
             "hueco que se desecha: la pieza queda limpia. Al sacarla, apunta el número a lápiz "
             "en su cara interior si te ayuda. Las piezas iguales comparten número.",
+        ] + ([
+            "Las piedras de los muros están grabadas en la cara exterior (la que queda hacia "
+            "arriba en el tablero): al montar, esa cara mira hacia fuera del castillo. Busca las "
+            "piedras sorpresa escondidas en los muros.",
+        ] if man.get("grabado", {}).get("piedras") else []) + [
             "Prueba cada encaje en seco antes de encolar. Las lengüetas deben entrar "
             "con una presión suave; si alguna aprieta demasiado, lija un poco.",
             "Las piezas cortadas con corte común (bordes compartidos) encajan con algo más "

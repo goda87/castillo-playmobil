@@ -91,6 +91,17 @@ def parametros_laser(doc):
     return p
 
 
+def parametros_silleria(doc):
+    vs = varset(doc, "Silleria")
+    p = {k: v for k, (v, _, _) in comun.PARAMETROS_SILLERIA.items()}
+    if vs is not None:
+        for k in list(p):
+            if hasattr(vs, k):
+                val = getattr(vs, k)
+                p[k] = float(val.Value) if hasattr(val, "Value") else val
+    return p
+
+
 # --- Piezas físicas -----------------------------------------------------------
 
 def es_array(obj):
@@ -182,18 +193,68 @@ def espesor_segun(solido, n):
     return min(ds), max(ds)
 
 
-def marco_local(solido, centro_castillo):
+def normal_interior(solido, centro_castillo):
+    """Normal de la placa apuntando al interior del castillo."""
+    n = normal_placa(solido)
+    if (centro_castillo - solido.BoundBox.Center).dot(n) < 0:
+        n = -n
+    return n
+
+
+def malla_rayos(solidos):
+    """Malla (gruesa) de todas las piezas, para lanzar rayos contra ella."""
+    import Mesh
+    import MeshPart
+    malla = Mesh.Mesh()
+    for s in solidos:
+        malla.addMesh(MeshPart.meshFromShape(Shape=s, LinearDeflection=0.5,
+                                             AngularDeflection=0.5, Relative=False))
+    return malla
+
+
+def espacio_libre(solido, n, malla, maximo=400.0, paso=12.0):
+    """Distancia libre media delante de la cara de la placa que mira hacia `n`.
+
+    Lanza rayos perpendiculares desde una rejilla de puntos de esa cara
+    contra `malla` (todas las piezas); los que no chocan cuentan `maximo`.
+    """
+    caras = [f for f in solido.Faces if f.Surface.TypeId == "Part::GeomPlane"
+             and f.normalAt(0, 0).dot(n) > 0.999]
+    if not caras:
+        return 0.0
+    cara = max(caras, key=lambda f: f.Area)
+    u0, u1, v0, v1 = cara.ParameterRange  # en un plano, (u, v) van en mm
+    nu, nv = max(1, int((u1 - u0) / paso)), max(1, int((v1 - v0) / paso))
+    distancias = []
+    for i in range(nu):
+        for k in range(nv):
+            p = cara.valueAt(u0 + (i + 0.5) * (u1 - u0) / nu, v0 + (k + 0.5) * (v1 - v0) / nv)
+            if not cara.isInside(p, 1e-4, True):
+                continue
+            o = p + n * 0.05
+            choques = malla.nearestFacetOnRay((o.x, o.y, o.z), (n.x, n.y, n.z))
+            d = min((V(*q) - o).Length for q in choques.values()) if choques else maximo
+            distancias.append(min(d, maximo))
+    return sum(distancias) / len(distancias) if distancias else 0.0
+
+
+def cara_grabada(solido, centro_castillo, malla):
+    """Normal de la cara que se graba: la de más espacio libre delante (la
+    que se ve); a igualdad, la exterior."""
+    n = normal_interior(solido, centro_castillo)
+    return n if espacio_libre(solido, n, malla) > espacio_libre(solido, -n, malla) + 1 else -n
+
+
+def marco_local(solido, centro_castillo, arriba=None):
     """Placement local→global de una placa.
 
-    z local = normal de la placa apuntando al interior del castillo (esa
-    cara queda hacia arriba en el tablero y lleva el número de pieza).
+    z local = normal de la cara que queda hacia arriba en el tablero: la
+    interior (lleva el número de pieza a lápiz) o `arriba` si se da (la
+    cara grabada: el láser solo graba por arriba).
     y local = vertical global proyectada (paredes "de pie" en el tablero).
     El origen deja la pieza en x, y >= 0 y z en [0, grosor].
     """
-    n = normal_placa(solido)
-    c = solido.BoundBox.Center
-    if (centro_castillo - c).dot(n) < 0:
-        n = -n
+    n = arriba if arriba is not None else normal_interior(solido, centro_castillo)
     ref = V(0, 0, 1)
     y = ref - n * ref.dot(n)
     if y.Length < 1e-6:

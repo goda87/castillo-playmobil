@@ -1,8 +1,8 @@
 """Paso 0: prepara el modelo para el build.
 
 - Etiqueta las piezas nuevas (ver etiquetar.py).
-- Crea el VarSet `Laser` con los parámetros de corte si no existe, o añade
-  los parámetros que falten.
+- Crea los VarSets `Laser` (parámetros de corte) y `Silleria` (trama de
+  piedra) si no existen, o añade los parámetros que falten.
 - Regenera las puertas a partir de los huecos actuales (crear_puertas.py).
 - Regenera el puente levadizo y su torno (crear_puente.py).
 
@@ -41,9 +41,24 @@ def asegurar_varset_laser(doc):
     return cambios
 
 
+def asegurar_varset_silleria(doc):
+    cambios = 0
+    vs = fc_comun.varset(doc, "Silleria")
+    if vs is None:
+        vs = doc.addObject("App::VarSet", "VarSetSilleria")
+        vs.Label = "Silleria"
+        cambios += 1
+    for nombre, (valor, tipo, ayuda) in comun.PARAMETROS_SILLERIA.items():
+        if not hasattr(vs, nombre):
+            vs.addProperty(tipo, nombre, "Silleria", ayuda)
+            setattr(vs, nombre, valor)
+            cambios += 1
+    return cambios
+
+
 def main():
     doc = fc_comun.abrir_documento()
-    cambios = etiquetar.etiquetar(doc) + asegurar_varset_laser(doc)
+    cambios = etiquetar.etiquetar(doc) + asegurar_varset_laser(doc) + asegurar_varset_silleria(doc)
     cambios += crear_puertas.actualizar(doc)
     cambios += crear_puente.actualizar(doc)
     if cambios:

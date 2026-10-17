@@ -64,6 +64,7 @@ scripts/
   preparar.py           paso 0: etiquetar + VarSet `Laser` + regenerar puertas y puente
   juntas.py             paso 1: juntas de peine
   exportar_svg.py       paso 2: nesting, corte común y SVG
+  grabado.py            paso 2b: sillería con las piedras dibujadas → capa de grabado (python3 + PIL)
   secuencia_montaje.py  paso 3: orden de montaje y direcciones de inserción
   blender_escena.py     escena común de Blender (materiales, piezas, cámara)
   render_pasos.py       paso 4a: imágenes de los pasos (Blender)
@@ -73,16 +74,20 @@ scripts/
   animacion.py          paso 5: vídeo (Blender + ffmpeg)
   web.py                paso 5b: web estática del proyecto (python3 + ffmpeg)
   publicar_web.py       sube out/web al servidor FTP (a mano, no es un paso del build)
+  plantilla_piedras.py  plantilla A4 para dibujar a mano las piedras (tarea 8, a mano)
+  leer_piedras.py       lee las fotos de la plantilla → out/piedras/ (tarea 8, a mano)
   validar.py            paso 6: validación de todas las salidas
 out/
   manifest.json         fuente única de datos: piezas, comprados, juntas, hojas, montaje
   piezas/<id>.brep|stl  cada pieza con juntas, en coordenadas locales (tumbada)
   piezas/C<nnn>.stl     cada elemento comprado (imán, bisagra…), en coordenadas del castillo
   svg/<grosor>mm_hoja<N>.svg
+  grabado/<id>.png      sillería de cada pieza con Grabado (1 bit, negro = grabar)
   pdf/instrucciones-montaje.pdf
   pdf/tutorial-freecad.pdf  tutorial paso a paso para reconstruir el modelo en FreeCAD
   video/castillo.mp4
   web/                  la web lista para subir (index, instrucciones, tutorial, galería)
+  piedras/              piedras leídas de las fotos (PNG RGBA, indice.json, control/)
   informe_validacion.json
   logs/<paso>.log       salida completa de cada paso
   tmp/                  intermedios (imágenes de pasos, fotogramas, .blend)
@@ -98,7 +103,7 @@ python3 scripts/build.py --desde svg     # continuar desde un paso
 python3 scripts/build.py --solo validar  # un único paso
 ```
 
-Pasos: `preparar` → `juntas` → `svg` → `montaje` → `pasos` → `pdf` →
+Pasos: `preparar` → `juntas` → `svg` → `grabado` → `montaje` → `pasos` → `pdf` →
 `tutorial` → `animacion` → `web` → `validar`. Cada paso es un script independiente (freecadcmd,
 blender o python3) que lee y amplía `out/manifest.json`. El build se para
 en el primer paso que falla; la validación falla si hay errores (los
@@ -111,6 +116,8 @@ Notas técnicas:
   `fc_comun.ejecutar(main)` fuerza el código de salida. `__name__` no es
   `"__main__"` en freecadcmd: usar `fc_comun.es_script_principal(__file__)`.
 - Argumentos: `freecadcmd script.py -- args` / `blender -b -P script.py -- args`.
+- `freecadcmd` es un AppImage: si no puede montarlo con FUSE (p. ej. en un
+  sandbox), lanzar con `APPIMAGE_EXTRACT_AND_RUN=1`.
 - Blender usa su propio Python (3.14) sin FreeCAD: los scripts de Blender
   solo leen el manifiesto, los STL y los SVG.
 - PDF sin dependencias de Python: páginas SVG → `rsvg-convert` →
@@ -152,6 +159,7 @@ Notas técnicas:
 | `PuenteLevadizo` | `Largo` (160), `Solape`, `Holgura` (rendija con la base), `HolguraLateral` (a las paredes), `NumVigas`, `RecesoViga`, `MargenBisagra`, `SeparacionPared`, `SeparacionFrente` (posición de las cadenas), `AnclajeCadena`, `GrosorCadena`, `HolguraAnclaje`, `HolguraAgujeroSuelo` |
 | `Hembrilla` | hembrilla cerrada comprada que guía la cadena: `DiametroInterior` 5, `GrosorAlambre`, `LargoRosca` 6, `DiametroRosca`, `DiametroTaladro` (agujero guía en la pared) |
 | `Torno` | `DiametroEje` (5), `HolguraEje`, `SeparacionSoportes`, `RadioNucleo`, `RadioPestana`, `NucleosPorCarrete`, `RadioVolante`, agujeros del volante, trinquete (`Dientes`, `RadioTrinquete`, `AltoDiente`, `DiametroPasador`, `RadioArandela`), `Juego`, `Margen`, `HolguraTecho` |
+| `Silleria` | trama de piedra grabada: `AltoHilada` (10,5), `LargoSillar` (21), `VariacionLargo`, `Junta` (0 = los contornos dibujados hacen de junta), `MargenBorde`, `MargenContacto`, `SorpresasPorM2`, `Semilla`, `Resolucion` (px/mm) |
 | `Playmobil` | medidas aproximadas de la figura (`AltoTotal` 75, `AltoCadera`, piernas, torso, brazos, cabeza) |
 
 Piezas principales: `Base`, `StructWallDerecha/Izquierda`, `Fachada`,
@@ -283,7 +291,8 @@ Estado: **implementado** en `scripts/exportar_svg.py`:
   sigue siendo único por pieza física. Hay que numerar tras las juntas:
   piezas iguales en el diseño con juntas distintas llevan números
   distintos.
-- Capa de grabado de piedra: pendiente (tarea 8).
+- Capa `grabado` (sillería raster, tarea 8): la añade el paso `grabado`
+  debajo de las demás capas, una imagen por pieza.
 
 Script `scripts/exportar_svg.py`:
 
@@ -472,6 +481,74 @@ los objetos del grupo `Puertas` no se editan a mano (se sobrescriben).
   juntas y un margen en los bordes.
 - Tener en cuenta la cara: si la pieza se corta con la cara exterior hacia
   arriba o hay que espejar el grabado.
+
+Decisiones (en curso):
+
+- **Piedras dibujadas a mano** por un niño, para que el castillo sea
+  personal: no se usa una textura generada. Se imprime
+  `out/pdf/plantilla-piedras.pdf` (`scripts/plantilla_piedras.py`), con una
+  piedra por casilla: hojas `piedras` (1 sillar × 1 hilada, proporción
+  2:1) y `sorpresas` (1,5 sillares × 2 hiladas: dragones, caras,
+  nombres…), dibujadas con rotulador negro. Las casillas salen en azul
+  claro (desaparecen al pasar a blanco y negro); las 4 marcas negras de las
+  esquinas enderezan el escaneo y los cuadraditos de arriba dicen el tipo
+  de hoja. El lector importa `HOJAS`/`casillas()` de la plantilla.
+- El script de la trama monta hiladas con llagas alternas eligiendo
+  piedras al azar (con semilla) y, de vez en cuando, una sorpresa. Cada
+  piedra se ajusta a su hueco (alto de hilada del VarSet, largo variable).
+- **Grabado raster**: lo negro del dibujo (contorno, grietas) y la junta
+  entre piedras se graban; el resto queda como la madera.
+- **Lector** (`scripts/leer_piedras.py`, solo PIL): lee las fotos de
+  `referencias/piedras*/` (**no se versionan**: guardarlas también en otro
+  sitio). Endereza con las 4 marcas, reconoce el tipo por los cuadraditos
+  (prueba la hoja girada), divide por el fondo del papel y umbraliza
+  (`UMBRAL`), así que las casillas azules y lo que transparenta de la otra
+  cara desaparecen. En cada casilla el contorno es el trazo con mayor caja;
+  si no cierra, se cierra solo (cierre morfológico hasta `HUECO_MAX` y, si
+  no basta, el tramo que falta de la envolvente convexa). La tinta fuera
+  del contorno se descarta. Salida en `out/piedras/`: un PNG RGBA por
+  piedra (transparente fuera, negro lo que se graba), `indice.json` (con
+  el grosor medio del trazo) y `control/<foto>.jpg` para revisar (rojo =
+  cierre añadido, gris = descartado). El paso `grabado` lo relanza solo si
+  las fotos o el script son más nuevos que el índice. Las fotos del móvil
+  (~120 ppp) bastan; para detalles finos, mejor escáner a 300 ppp.
+
+Estado: **implementado** el grabado en los SVG (`scripts/grabado.py`, paso
+`grabado`, parámetros en el VarSet `Silleria`):
+
+- Llevan sillería las piezas con `Grabado = True`: todas las placas
+  verticales de 4 mm salvo las ménsulas (muros, fachadas, torres, almenas
+  y balcón). Se marca a mano en el modelo.
+- **Cara grabada**: `juntas.py` lanza rayos desde las dos caras de cada
+  pieza contra el castillo y graba la que tiene más espacio libre delante
+  (la que se ve). El láser solo graba por arriba, así que esas piezas
+  tienen el marco local al revés que las demás: z local = normal de la
+  cara grabada (`normal_grabado` en el manifiesto) y van en el tablero con
+  el perfil volteado. Las demás siguen con la cara interior arriba.
+- **Zona**: `exportar_svg.py` guarda en `zona_grabado` el perfil menos la
+  huella de las piezas que tocan la cara grabada (ménsulas, contramarcos,
+  suelos…; con `MargenContacto`), encogido `MargenBorde` desde los cortes.
+  Las ventanas, puertas y mortajas ya son huecos del perfil.
+- **Trama**: hiladas de `AltoHilada` alineadas con la Z del castillo
+  (siguen de una pieza a otra) y llagas alternas con variación
+  `VariacionLargo`; las piezas coplanarias comparten trama. Cada hueco
+  lleva una piedra al azar (distinta de su vecina, a veces volteada en
+  horizontal) estirada a su tamaño. Las piedras crecen medio trazo por
+  cada lado: los contornos de piedras vecinas se solapan y forman una sola
+  línea (~20 % de la cara queda grabada). Las sorpresas (1,5 × 2 hiladas)
+  van donde caben enteras, separadas, `SorpresasPorM2` y al menos una de
+  cada dibujo; su lista está en `grabado.sorpresas` del manifiesto.
+  Determinista con `Semilla`.
+- **Salida**: `out/grabado/<id>.png` (1 bit, 10 px/mm, coordenadas locales)
+  incrustado en la capa `grabado` de cada SVG (`<image>` con su
+  transformación de la hoja). Negro = grabar.
+- `validar.py` comprueba que cada pieza con `Grabado` tiene su imagen una
+  vez en su hoja, dentro del área útil y sin nada grabado fuera de la
+  pieza ni en su margen. Sin fotos de piedras el build sigue, sin
+  sillería, con un aviso.
+- Pendiente: mostrar la sillería en los renders del PDF y en la animación
+  (el barrido raster del corte), y probar en la máquina los ajustes del
+  láser para el raster.
 
 ### 9. Instrucciones de montaje en PDF
 

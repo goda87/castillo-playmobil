@@ -37,6 +37,25 @@ PARAMETROS_LASER = {
     "AlturaTexto": (4.0, "Altura de los números de pieza grabados (mm)"),
 }
 CORTE_COMUN_POR_DEFECTO = True
+
+# Valores por defecto del VarSet `Silleria` (trama de piedra grabada, tarea 8):
+# nombre: (valor, tipo de propiedad, ayuda).
+PARAMETROS_SILLERIA = {
+    "AltoHilada": (10.5, "App::PropertyLength", "Alto de cada hilada de sillares (mm)"),
+    "LargoSillar": (21.0, "App::PropertyLength", "Largo medio de un sillar (mm)"),
+    "VariacionLargo": (0.3, "App::PropertyFloat",
+                       "Variación de las llagas, en fracción del largo (0 = todas iguales)"),
+    "Junta": (0.0, "App::PropertyLength",
+              "Junta grabada entre piedras además del contorno dibujado (mm; 0 = los contornos "
+              "de piedras vecinas se solapan y forman una sola línea)"),
+    "MargenBorde": (1.5, "App::PropertyLength", "Margen sin grabar junto a los cortes (mm)"),
+    "MargenContacto": (0.5, "App::PropertyLength",
+                       "Margen sin grabar alrededor de las piezas que tocan la cara grabada (mm)"),
+    "SorpresasPorM2": (25.0, "App::PropertyFloat",
+                       "Piedras sorpresa por m² de cara grabada (como mínimo, una de cada dibujo)"),
+    "Semilla": (1, "App::PropertyInteger", "Semilla del reparto de piedras (mismo valor = misma trama)"),
+    "Resolucion": (10.0, "App::PropertyFloat", "Resolución del grabado raster (px/mm)"),
+}
 # Mínimo obligatorio entre piezas que no comparten línea de corte: si el
 # VarSet tiene un valor menor, se usa este.
 SEPARACION_MINIMA = 5.0

@@ -5,6 +5,7 @@ Pasos (cada uno es un script independiente que se puede lanzar suelto):
   preparar     freecadcmd  etiqueta piezas nuevas y crea el VarSet `Laser`
   juntas       freecadcmd  juntas de peine → out/piezas, out/manifest.json
   svg          freecadcmd  nesting y plot de corte → out/svg/*.svg
+  grabado      python3     sillería con las piedras dibujadas → capa de grabado de los SVG
   montaje      freecadcmd  orden de montaje y direcciones de inserción
   pasos        blender     imágenes de los pasos → out/tmp/pasos
   pdf          python3     instrucciones → out/pdf/instrucciones-montaje.pdf
@@ -38,7 +39,7 @@ DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, DIR)
 import comun  # noqa: E402
 
-PASOS = ["preparar", "juntas", "svg", "montaje", "pasos", "pdf", "tutorial", "animacion", "web", "validar"]
+PASOS = ["preparar", "juntas", "svg", "grabado", "montaje", "pasos", "pdf", "tutorial", "animacion", "web", "validar"]
 RUIDO = re.compile(r"^\s*$|^(Importing project files|Postprocessing|Recompute|saving)\.*$|"
                    r"^FreeCAD (1|is free)|^\(C\) 20|^Blender |^Read blend|^Fra:|^Saved|"
                    r"^Time:|^Timer |^Blender quit|^\d\d:\d\d\.\d+ ")
@@ -54,6 +55,7 @@ def comando(paso, op):
         "preparar": fc + [os.path.join(DIR, "preparar.py")],
         "juntas": fc + [os.path.join(DIR, "juntas.py")],
         "svg": fc + [os.path.join(DIR, "exportar_svg.py")],
+        "grabado": [sys.executable, os.path.join(DIR, "grabado.py")],
         "montaje": fc + [os.path.join(DIR, "secuencia_montaje.py")],
         "pasos": bl + [os.path.join(DIR, "render_pasos.py")] + extra_bl,
         "pdf": [sys.executable, os.path.join(DIR, "instrucciones.py")],
@@ -72,6 +74,7 @@ DEPENDENCIAS = [
     ("freecadcmd", ["numpy", "matplotlib", "shapely"],
      {"preparar", "juntas", "svg", "montaje", "tutorial", "validar"},
      "sudo pacman -S freecad python-numpy python-matplotlib python-shapely"),
+    ("python3", ["PIL"], {"grabado"}, "sudo pacman -S python-pillow"),
     ("blender", [], {"pasos", "animacion"}, "sudo pacman -S blender"),
     ("rsvg-convert", [], {"pdf"}, "sudo pacman -S librsvg"),
     ("pdfunite", [], {"pdf", "tutorial"}, "sudo pacman -S poppler"),

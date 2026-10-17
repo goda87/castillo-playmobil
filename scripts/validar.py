@@ -10,6 +10,10 @@ Comprueba (errores → el build falla; avisos → se informan):
              duplicadas; orden de corte marcado → huecos → compartido →
              exterior; el contorno del SVG coincide con la pieza colocada
              según el manifiesto (área y centro).
+  Grabado    cada pieza con `Grabado` tiene su imagen de sillería en la capa
+             `grabado` de su hoja, dentro del área útil, y nada grabado fuera
+             de la pieza ni a menos de `MargenBorde` de sus cortes; salen
+             todas las piedras sorpresa.
   Montaje    todas las piezas tienen paso y dirección; las forzadas se
              listan como aviso.
   PDF        existe y tiene el número de páginas esperado.
@@ -219,6 +223,76 @@ def validar_svg(inf, man, formas):
     return total
 
 
+def validar_grabado(inf, man, formas):
+    from PIL import Image, ImageChops, ImageDraw
+    from shapely.geometry import Polygon
+
+    p, sil, gr = man["parametros"], man.get("silleria", {}), man.get("grabado", {})
+    grabadas = [x for x in man["piezas"] if x["grabado"]]
+    if not grabadas:
+        return
+    con_imagen = [x for x in grabadas if x.get("grabado_imagen")]
+    if not con_imagen:
+        inf.avisos.append(f"grabado: {len(grabadas)} piezas con Grabado pero sin sillería "
+                          f"(no hay piedras dibujadas en out/piedras)")
+        return
+    sin = [x["nombre"] for x in grabadas if not x.get("grabado_imagen")]
+    inf.check(not sin, f"grabado: sillería en las {len(grabadas)} piezas con Grabado",
+              f"grabado: piezas con Grabado sin sillería: {sin}")
+    svgs = {}
+    for h in man["hojas"]:
+        with open(os.path.join(comun.DIR_SVG, h["archivo"]), encoding="utf-8") as f:
+            svgs[h["archivo"]] = f.read()
+    fuera_hoja, fuera_pieza, mal_svg = [], [], []
+    for x in con_imagen:
+        gi = x["grabado_imagen"]
+        texto = svgs[x["hoja"]["archivo"]]
+        capa = re.search(r'<g id="grabado".*?</g>', texto, re.S)
+        if not capa or capa.group(0).count(f'data-pieza="{x["id"]}"') != 1:
+            mal_svg.append(x["nombre"])
+        # esquinas de la imagen en la hoja
+        m = x["hoja"]["matriz"]
+        x0, y1 = gi["origen"]
+        for u, v in ((0, 0), (gi["ancho_mm"], 0), (0, gi["alto_mm"]), (gi["ancho_mm"], gi["alto_mm"])):
+            lx, ly = x0 + u, y1 - v
+            hx = m[0][0] * lx + m[0][1] * ly + m[0][3]
+            hy = m[1][0] * lx + m[1][1] * ly + m[1][3]
+            if not (p["MargenHoja"] - 1e-6 <= hx <= p["AnchoHoja"] - p["MargenHoja"] + 1e-6 and
+                    p["MargenHoja"] - 1e-6 <= hy <= p["AltoHoja"] - p["MargenHoja"] + 1e-6):
+                fuera_hoja.append(x["nombre"])
+                break
+        # píxeles grabados fuera de la pieza (con su margen, menos 2 px de tolerancia)
+        im = Image.open(os.path.join(comun.OUT, gi["archivo"])).convert("L")
+        res = gi["px_mm"]
+        ext, huecos = exportar_svg.poligonos(exportar_svg.cara_perfil(formas[x["id"]], x["grosor"]))
+        zona = Polygon(ext, huecos).buffer(0).buffer(-(sil.get("MargenBorde", 0) - 2 / res))
+        permitido = Image.new("L", im.size, 0)
+        d = ImageDraw.Draw(permitido)
+        partes = [zona] if zona.geom_type == "Polygon" else list(getattr(zona, "geoms", []))
+        for z in partes:
+            d.polygon([((a - x0) * res, (y1 - b) * res) for a, b in z.exterior.coords], fill=255)
+            for h in z.interiors:
+                d.polygon([((a - x0) * res, (y1 - b) * res) for a, b in h.coords], fill=0)
+        grabado = Image.eval(im, lambda v: 255 if v < 128 else 0)
+        malos = ImageChops.subtract(grabado, permitido).histogram()[255]
+        if malos:
+            fuera_pieza.append(f"{x['nombre']} ({malos} px)")
+    inf.check(not mal_svg, "grabado: cada imagen de sillería está una vez en la capa de su hoja",
+              f"grabado: imagen ausente o repetida en la hoja: {mal_svg}")
+    inf.check(not fuera_hoja, f"grabado: todo dentro del margen de {p['MargenHoja']:g} mm",
+              f"grabado: imágenes fuera del área útil: {fuera_hoja}")
+    inf.check(not fuera_pieza, "grabado: nada grabado fuera de las piezas ni junto a sus cortes",
+              f"grabado: píxeles grabados fuera de la pieza o en su margen: {fuera_pieza}")
+    vistas = {s["dibujo"] for s in gr.get("sorpresas", [])}
+    n_sorpresas = gr.get("dibujos", {}).get("sorpresas", 0)
+    if len(vistas) < n_sorpresas:
+        inf.avisos.append(f"grabado: solo salen {len(vistas)} de las {n_sorpresas} piedras sorpresa")
+    inf.ok.append(f"grabado: {gr.get('piedras', 0)} piedras y {len(gr.get('sorpresas', []))} "
+                  f"sorpresas en {len(con_imagen)} piezas")
+    for a in gr.get("avisos", []):
+        inf.avisos.append("grabado: " + a)
+
+
 def separacion_minima(trayectorias, man):
     """Menor distancia entre líneas de corte de piezas que no las comparten.
 
@@ -407,6 +481,7 @@ def main():
     inf = Informe()
     validar_piezas(inf, man, formas)
     total_svg = validar_svg(inf, man, formas)
+    validar_grabado(inf, man, formas)
     validar_grupos(inf, man)
     validar_montaje(inf, man)
     validar_pdf(inf, man)
