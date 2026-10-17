@@ -10,3 +10,5 @@ web/galeria/*
 web/publicar.ini
 # Credenciales (FTP…): nunca se versionan
 secrets/
+# Fotos de la plantilla de piedras dibujadas a mano (de momento no se versionan)
+referencias/piedras*/
