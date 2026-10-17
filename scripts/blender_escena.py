@@ -23,6 +23,9 @@ COLOR_TABLERO = (0.72, 0.56, 0.38, 1)      # contrachapado sin teñir
 COLOR_RESALTE = (0.85, 0.32, 0.04, 1)      # piezas nuevas en cada paso
 COLOR_FONDO = (0.93, 0.93, 0.92, 1)
 COLOR_METAL = (0.55, 0.55, 0.57, 1)        # imanes, bisagras y otros comprados
+OSCURECER_GRABADO = 0.35                   # color de lo grabado (junta y dibujo) / madera
+PROFUNDIDAD_GRABADO = 0.3                  # mm, solo visual (relieve del render)
+UV_GRABADO = "Grabado"                     # capa UV de la cara grabada (atlas de grabado.py)
 
 
 def limpiar_escena():
@@ -36,8 +39,24 @@ def raiz_mm():
     return raiz
 
 
-def mat_madera(nombre, color, rugosidad=0.65, alfa=False):
-    """Material con un nodo Value `Alfa` (animable) para fundidos."""
+def atlas_grabado(man):
+    """Textura con la sillería de todas las piezas (out/grabado/atlas.png), o None."""
+    at = man.get("grabado", {}).get("atlas")
+    ruta = at and os.path.join(comun.OUT, at["archivo"])
+    if not ruta or not os.path.exists(ruta):
+        return None
+    im = bpy.data.images.load(ruta)
+    im.colorspace_settings.name = "Non-Color"
+    return im
+
+
+def mat_madera(nombre, color, rugosidad=0.65, alfa=False, grabado=None):
+    """Material con un nodo Value `Alfa` (animable) para fundidos.
+
+    Con `grabado` (atlas_grabado), las caras con capa UV `Grabado` muestran
+    la sillería: lo grabado más oscuro y hundido. Las demás caras (sin esa
+    capa UV) leen el margen blanco del atlas.
+    """
     m = bpy.data.materials.new(nombre)
     nt = m.node_tree
     bsdf = nt.nodes.get("Principled BSDF")
@@ -59,6 +78,31 @@ def mat_madera(nombre, color, rugosidad=0.65, alfa=False):
     mezcla.inputs["B"].default_value = tuple(c * 0.55 for c in color[:3]) + (1,)
     nt.links.new(atenua.outputs[0], mezcla.inputs["Factor"])
     nt.links.new(mezcla.outputs["Result"], bsdf.inputs["Base Color"])
+    if grabado is not None:
+        uv = nt.nodes.new("ShaderNodeUVMap")
+        uv.uv_map = UV_GRABADO
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = grabado
+        tex.extension = "EXTEND"
+        tex.interpolation = "Linear"
+        nt.links.new(uv.outputs["UV"], tex.inputs["Vector"])
+        hundido = nt.nodes.new("ShaderNodeMix")
+        hundido.data_type = "RGBA"
+        nt.links.new(tex.outputs["Color"], hundido.inputs["Factor"])
+        nt.links.new(mezcla.outputs["Result"], hundido.inputs["B"])
+        oscuro = nt.nodes.new("ShaderNodeMix")
+        oscuro.data_type = "RGBA"
+        oscuro.blend_type = "MULTIPLY"
+        oscuro.inputs["Factor"].default_value = 1.0
+        oscuro.inputs["B"].default_value = (OSCURECER_GRABADO,) * 3 + (1,)
+        nt.links.new(mezcla.outputs["Result"], oscuro.inputs["A"])
+        nt.links.new(oscuro.outputs["Result"], hundido.inputs["A"])
+        nt.links.new(hundido.outputs["Result"], bsdf.inputs["Base Color"])
+        relieve = nt.nodes.new("ShaderNodeBump")
+        relieve.inputs["Strength"].default_value = 1.0
+        relieve.inputs["Distance"].default_value = PROFUNDIDAD_GRABADO * 0.001  # mundo en m
+        nt.links.new(tex.outputs["Color"], relieve.inputs["Height"])
+        nt.links.new(relieve.outputs["Normal"], bsdf.inputs["Normal"])
     if alfa:
         valor = nt.nodes.new("ShaderNodeValue")
         valor.name = valor.label = "Alfa"
@@ -148,9 +192,40 @@ def cargar_piezas(man, raiz, material, clave="piezas"):
         o.data.materials.append(material)
         for poly in o.data.polygons:
             poly.use_smooth = False
+        if p.get("grabado_imagen", {}).get("atlas") and "atlas" in man.get("grabado", {}):
+            uv_grabado(o.data, p["grabado_imagen"], man["grabado"]["atlas"])
         pose(o, matriz(p["colocacion"]))
         objetos[p["id"]] = o
     return objetos
+
+
+def caras_grabadas(malla):
+    """Índices de las caras de arriba (z local máxima): la cara grabada."""
+    z_max = max(v.co.z for v in malla.vertices)
+    return [poly.index for poly in malla.polygons
+            if poly.normal.z > 0.99 and all(malla.vertices[i].co.z > z_max - 0.01
+                                            for i in poly.vertices)]
+
+
+def uv_grabado(malla, gi, at):
+    """Capa UV `Grabado`: la cara grabada sobre su sitio del atlas.
+
+    La imagen de la pieza va en coordenadas locales: x crece hacia la
+    derecha desde origen[0] e y hacia abajo desde origen[1]. El resto de
+    caras apunta al margen blanco del atlas.
+    """
+    x0, y1 = gi["origen"]
+    ax, ay, kx, ky = gi["atlas"]
+    ancho, alto = at["ancho"], at["alto"]
+    capa = malla.uv_layers.new(name=UV_GRABADO)
+    blanco = (1.5 / ancho, 1 - 1.5 / alto)
+    for li in range(len(malla.loops)):
+        capa.data[li].uv = blanco
+    for i in caras_grabadas(malla):
+        for li in malla.polygons[i].loop_indices:
+            co = malla.vertices[malla.loops[li].vertex_index].co
+            capa.data[li].uv = ((ax + (co.x - x0) * kx) / ancho,
+                                1 - (ay + (y1 - co.y) * ky) / alto)
 
 
 def mundo_y_luces():

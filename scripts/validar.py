@@ -19,8 +19,9 @@ Comprueba (errores → el build falla; avisos → se informan):
   PDF        existe y tiene el número de páginas esperado.
   Tutorial   el PDF de FreeCAD existe, tiene las páginas del manifiesto, es
              posterior al .FCStd y nombra cada objeto de diseño del modelo.
-  Animación  mismas piezas y trayectorias que el manifiesto y los SVG, poses
-             clave exactas (≤ 0,01 mm) y vídeo con la duración prevista.
+  Animación  mismas piezas y trayectorias que el manifiesto y los SVG, la
+             sillería de cada pieza con grabado en su tablero, poses clave
+             exactas (≤ 0,01 mm) y vídeo con la duración prevista.
   Web        están las cuatro páginas, todos sus enlaces locales existen,
              las descargas (PDF, SVG) son idénticas a las del build y el
              vídeo está (de YouTube si hay enlace en web/web.ini).
@@ -423,6 +424,10 @@ def validar_animacion(inf, man, total_svg, exigir_video):
     inf.check(v["lineas_svg"] == total_svg == v["objetos_linea"],
               f"animación: {v['lineas_svg']} trayectorias (= SVG)",
               f"animación: trayectorias {v['lineas_svg']}/{v['objetos_linea']} ≠ SVG {total_svg}")
+    grabadas = sum(1 for pz in man["piezas"] if pz.get("grabado_imagen", {}).get("atlas"))
+    inf.check(v.get("piezas_grabadas", 0) == grabadas,
+              f"animación: sillería de {grabadas} piezas en los tableros",
+              f"animación: sillería de {v.get('piezas_grabadas', 0)} piezas en los tableros ≠ {grabadas}")
     inf.check(not v["errores_pose"], "animación: poses clave exactas (≤ 0,01 mm)",
               f"animación: {len(v['errores_pose'])} poses fuera de tolerancia")
     video = os.path.join(comun.DIR_VIDEO, "castillo.mp4")

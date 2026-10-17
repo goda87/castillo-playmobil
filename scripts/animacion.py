@@ -6,12 +6,15 @@ Guion (AGENTS.md, tarea 10):
      trayectoria real y vuela a su posición exacta en su tablero (los
      subconjuntos, a su zona de montaje aparte, donde se desmontan)
   3. las piezas se funden en el dibujo del SVG (geometría leída de out/svg)
-  4. corte: un cabezal por tablero recorre las trayectorias en el orden real;
+  4. grabado: el cabezal barre en raster la sillería (out/grabado/atlas.png,
+     la misma imagen que la capa `grabado` de los SVG) y, detrás de él,
+     queda grabada; el tiempo es proporcional al alto que barre
+  5. corte: un cabezal por tablero recorre las trayectorias en el orden real;
      la duración de cada trayectoria es proporcional a su longitud (mismo
      factor de tiempo para todos los tableros)
-  5. extracción de las piezas
-  6. montaje en el orden de out/manifest.json → montaje.movimientos
-  7. castillo terminado, cámara girando
+  6. extracción de las piezas
+  7. montaje en el orden de out/manifest.json → montaje.movimientos
+  8. castillo terminado, cámara girando
 
 Cada movimiento de montaje tiene cuatro fases: subida vertical desde el
 tablero (o desde la zona de montaje aparte), vuelo por encima de todo a la
@@ -47,7 +50,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blender_escena as be  # noqa: E402
 import comun  # noqa: E402
 
-DURACION = {"inicio": 4.0, "a2d": 3.0, "corte": 14.0, "extraccion": 3.0, "final": 5.0}
+DURACION = {"inicio": 4.0, "a2d": 3.0, "grabado": 5.0, "corte": 14.0, "extraccion": 3.0, "final": 5.0}
 # fases de cada movimiento de montaje (s); el despiece va más deprisa
 T_SUBIDA, T_VUELO, T_BAJADA = 0.22, 0.38, 0.22
 T_TRAMO_MIN, VEL_TRAMO = 0.14, 1400.0     # s, mm/s
@@ -63,6 +66,8 @@ HUECO_TABLEROS = 250.0
 # z-buffer las haría parpadear (z-fighting). Solo visual: las piezas siguen
 # en su posición exacta del nesting.
 REBAJE_TABLERO = 0.5
+PASADAS_POR_S = 6.0                        # vaivenes del cabezal en el barrido raster
+ALFA_DISENO_GRABADO = 0.3                  # la sillería antes de grabarla (dibujo del SVG)
 
 
 def args():
@@ -153,6 +158,90 @@ def cabezal(raiz, material, z):
     o_luz.location = (0, 0, 12)
     grupo.location = (0, 0, z)
     return grupo, (punto, boquilla, o_luz)
+
+
+def mat_grabado_tablero(nombre, atlas):
+    """Sillería sobre un tablero: tenue antes de grabarla (`Alfa`, el dibujo
+    del SVG) y negra donde ya ha pasado el cabezal (y local por encima del
+    valor `Barrido`, que baja durante el grabado)."""
+    m = bpy.data.materials.new(nombre)
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+
+    def mate(op, a, b):
+        n = nt.nodes.new("ShaderNodeMath")
+        n.operation = op
+        for i, v in enumerate((a, b)):
+            if isinstance(v, (int, float)):
+                n.inputs[i].default_value = v
+            else:
+                nt.links.new(v, n.inputs[i])
+        return n.outputs[0]
+
+    def valor(nombre_v, v):
+        n = nt.nodes.new("ShaderNodeValue")
+        n.name = n.label = nombre_v
+        n.outputs[0].default_value = v
+        return n.outputs[0]
+
+    uv = nt.nodes.new("ShaderNodeUVMap")
+    uv.uv_map = be.UV_GRABADO
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = atlas
+    tex.extension = "EXTEND"
+    nt.links.new(uv.outputs["UV"], tex.inputs["Vector"])
+    coords = nt.nodes.new("ShaderNodeTexCoord")
+    xyz = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(coords.outputs["Object"], xyz.inputs[0])
+    grabado = mate("GREATER_THAN", xyz.outputs["Y"], valor("Barrido", 1e6))
+    diseno = mate("MULTIPLY", valor("Alfa", 1.0), ALFA_DISENO_GRABADO)
+    alfa = mate("MULTIPLY", mate("MAXIMUM", diseno, grabado), mate("SUBTRACT", 1.0, tex.outputs["Color"]))
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Color"].default_value = (0.02, 0.012, 0.008, 1)
+    tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(alfa, mix.inputs["Fac"])
+    nt.links.new(tr.outputs[0], mix.inputs[1])
+    nt.links.new(em.outputs[0], mix.inputs[2])
+    salida = nt.nodes.new("ShaderNodeOutputMaterial")
+    nt.links.new(mix.outputs[0], salida.inputs["Surface"])
+    m.surface_render_method = "DITHERED"
+    return m
+
+
+def capa_grabado_tablero(raiz, origen, piezas, objetos, z, material):
+    """Una malla con la cara grabada de cada pieza del tablero (coordenadas
+    del tablero, con las UV del atlas). Devuelve (objeto, caja xy) o None."""
+    verts, caras, uvs = [], [], []
+    for pz in piezas:
+        malla = objetos[pz["id"]].data
+        m = be.matriz(pz["hoja"]["matriz"])
+        capa = malla.uv_layers[be.UV_GRABADO].data
+        for i in be.caras_grabadas(malla):
+            poly = malla.polygons[i]
+            cara = []
+            for li in poly.loop_indices:
+                p = m @ malla.vertices[malla.loops[li].vertex_index].co
+                cara.append(len(verts))
+                verts.append((p.x, p.y, z))
+                uvs.append(tuple(capa[li].uv))
+            caras.append(cara)
+    if not caras:
+        return None
+    me = bpy.data.meshes.new("GrabadoTablero")
+    me.from_pydata(verts, [], caras)
+    capa = me.uv_layers.new(name=be.UV_GRABADO)
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            capa.data[li].uv = uvs[me.loops[li].vertex_index]
+    me.materials.append(material)
+    o = bpy.data.objects.new("GrabadoTablero", me)
+    o.parent = raiz
+    o.location = origen
+    bpy.context.scene.collection.objects.link(o)
+    xs, ys = [v[0] for v in verts], [v[1] for v in verts]
+    return o, (min(xs), min(ys), max(xs), max(ys))
 
 
 def visibilidad(objs, fotograma, visible):
@@ -344,7 +433,8 @@ def main():
     esc = bpy.context.scene
     esc.render.fps = fps
     raiz = be.raiz_mm()
-    mat_piezas = be.mat_madera("MaderaPiezas", be.COLOR_MADERA, alfa=True)
+    atlas = be.atlas_grabado(man)
+    mat_piezas = be.mat_madera("MaderaPiezas", be.COLOR_MADERA, alfa=True, grabado=atlas)
     mat_tablero = be.mat_madera("Tablero", be.COLOR_TABLERO, rugosidad=0.8, alfa=True)
     mat_corte = be.mat_emision("LineaCorte", (1, 0, 0, 1), 1.5, alfa=True)
     mat_marcado = be.mat_emision("LineaMarcado", (0, 0.1, 1, 1), 1.5, alfa=True)
@@ -437,6 +527,7 @@ def main():
     fin_despiece = max(b for _, b, _ in prog_d.intervalos)
     t_desp = tiempo.fase("despiece", fin_despiece - t_ini[1] + 0.3)
     t_2d = tiempo.fase("a2d", DURACION["a2d"])
+    t_grab = tiempo.fase("grabado", DURACION["grabado"])
     t_corte = tiempo.fase("corte", DURACION["corte"])
     t_ext = tiempo.fase("extraccion", DURACION["extraccion"])
 
@@ -502,6 +593,29 @@ def main():
         visibilidad([tab], int(f(t_desp[0] + 0.5)), True)
         visibilidad([tab], int(f(t_mont[1])) + 1, False)
 
+    # --- Sillería sobre los tableros (barrido raster) -----------------------------
+    capas_grabado = {}
+    if atlas is not None:
+        for h in hojas:
+            suyas = [pz for pz in piezas if pz["hoja"]["indice"] == h["indice"]
+                     and pz.get("grabado_imagen", {}).get("atlas")]
+            if not suyas:
+                continue
+            mat = mat_grabado_tablero(f"GrabadoTablero{h['indice']}", atlas)
+            # sobre la cara de arriba de las piezas, por debajo de las líneas del SVG
+            r = capa_grabado_tablero(raiz, origen_hoja[h["indice"]], suyas, objetos,
+                                     h["grosor"] + 0.03, mat)
+            if r:
+                capas_grabado[h["indice"]] = (r[0], r[1], mat, len(suyas))
+    alto_max = max((c[1][3] - c[1][1] for c in capas_grabado.values()), default=1.0)
+    for o, _, mat, _ in capas_grabado.values():
+        visibilidad([o], 1, False)
+        visibilidad([o], int(f(t_2d[0])), True)
+        # las piezas ya han vuelto (con su sillería) y empiezan a subir
+        visibilidad([o], int(f(t_ext[0] + 1.0)) + 1, False)
+        for fotograma, v in ((1, 0), (f(t_2d[0] + 1.2), 0), (f(t_2d[1]), 1)):
+            be.animar_alfa(mat, fotograma, v)
+
     # --- Líneas de los SVG y corte láser -----------------------------------------
     trayectorias_hoja = {}
     total_lineas = 0
@@ -518,9 +632,25 @@ def main():
         z_top = oz + h["grosor"] + 0.05
         cab, partes = cabezal(raiz, mat_laser, z_top)
         visibilidad(partes, 1, False)
-        visibilidad(partes, int(f(t_corte[0])), True)
-        fot = f(t_corte[0])
         interpolacion("LINEAR")
+        if h["indice"] in capas_grabado:
+            # barrido raster de arriba abajo; el grabado queda detrás del cabezal
+            _, (gx0, gy0, gx1, gy1), mat, _ = capas_grabado[h["indice"]]
+            dur = DURACION["grabado"] * (gy1 - gy0) / alto_max
+            ini, fin = f(t_grab[0]), f(t_grab[0] + dur)
+            barrido = mat.node_tree.nodes["Barrido"].outputs[0]
+            for fotograma, v in ((1, gy1 + 1), (ini, gy1), (fin, gy0 - 1)):
+                barrido.default_value = v
+                barrido.keyframe_insert("default_value", frame=fotograma)
+            pasadas = max(2, round(PASADAS_POR_S * dur))
+            for i in range(pasadas + 1):
+                s = i / pasadas
+                cab.location = (ox + (gx1 if i % 2 else gx0), oy + gy1 - s * (gy1 - gy0), z_top)
+                cab.keyframe_insert("location", frame=ini + s * (fin - ini))
+            visibilidad(partes, int(ini), True)
+        else:
+            visibilidad(partes, int(f(t_corte[0])), True)
+        fot = f(t_corte[0])
         for t in trayectorias_hoja[h["indice"]]:
             pts = [(ox + x, oy + y) for x, y in t["puntos"]]
             mat = mat_corte if t["capa"] == "corte" else mat_marcado
@@ -625,6 +755,7 @@ def main():
             sum(len(c) for c in poses_control.values()),
         "choques_en_vuelo": solapes, "esperas": prog_d.esperas + prog_m.esperas,
         "mm_por_segundo_corte": 1 / ritmo * fps,
+        "piezas_grabadas": sum(c[3] for c in capas_grabado.values()),
     }
     comun.escribir_json(os.path.join(comun.DIR_TMP, "verificacion_animacion.json"), verif)
     print(f"Escena: {len(objetos)} piezas, {len(montaje)} movimientos de montaje, "

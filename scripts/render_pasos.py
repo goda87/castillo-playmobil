@@ -168,8 +168,9 @@ def main():
 
     be.limpiar_escena()
     raiz = be.raiz_mm()
-    madera = be.mat_madera("Madera", be.COLOR_MADERA)
-    resalte = be.mat_madera("Resalte", be.COLOR_RESALTE, rugosidad=0.5)
+    grabado = be.atlas_grabado(man)
+    madera = be.mat_madera("Madera", be.COLOR_MADERA, grabado=grabado)
+    resalte = be.mat_madera("Resalte", be.COLOR_RESALTE, rugosidad=0.5, grabado=grabado)
     mat_flecha = be.mat_emision("Flecha", (0.9, 0.2, 0.05, 1), fuerza=2.0)
     metal = be.mat_metal("Metal")
     objetos = be.cargar_piezas(man, raiz, madera)

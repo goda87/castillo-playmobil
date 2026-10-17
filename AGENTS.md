@@ -83,6 +83,7 @@ out/
   piezas/C<nnn>.stl     cada elemento comprado (imán, bisagra…), en coordenadas del castillo
   svg/<grosor>mm_hoja<N>.svg
   grabado/<id>.png      sillería de cada pieza con Grabado (1 bit, negro = grabar)
+  grabado/atlas.png     todas las sillerías juntas, a 4 px/mm, para los renders de Blender
   pdf/instrucciones-montaje.pdf
   pdf/tutorial-freecad.pdf  tutorial paso a paso para reconstruir el modelo en FreeCAD
   video/castillo.mp4
@@ -541,14 +542,21 @@ Estado: **implementado** el grabado en los SVG (`scripts/grabado.py`, paso
   Determinista con `Semilla`.
 - **Salida**: `out/grabado/<id>.png` (1 bit, 10 px/mm, coordenadas locales)
   incrustado en la capa `grabado` de cada SVG (`<image>` con su
-  transformación de la hoja). Negro = grabar.
+  transformación de la hoja). Negro = grabar. Además `out/grabado/atlas.png`
+  (todas juntas en gris a `ATLAS_PX_MM` = 4 px/mm; su sitio en
+  `grabado_imagen.atlas`) para Blender.
+- **Renders y animación**: `blender_escena.py` da a la cara de arriba
+  (z local máxima) de cada pieza grabada una capa UV `Grabado` sobre el
+  atlas, y la madera muestra lo grabado más oscuro y hundido (relieve solo
+  visual). En la animación hay una fase de grabado antes del corte: la
+  sillería sale tenue en el paso a 2D y el cabezal la barre en raster, de
+  arriba abajo, dejándola negra detrás (tiempo proporcional al alto
+  barrido; los vaivenes del cabezal son ilustrativos).
 - `validar.py` comprueba que cada pieza con `Grabado` tiene su imagen una
   vez en su hoja, dentro del área útil y sin nada grabado fuera de la
   pieza ni en su margen. Sin fotos de piedras el build sigue, sin
   sillería, con un aviso.
-- Pendiente: mostrar la sillería en los renders del PDF y en la animación
-  (el barrido raster del corte), y probar en la máquina los ajustes del
-  láser para el raster.
+- Pendiente: probar en la máquina los ajustes del láser para el raster.
 
 ### 9. Instrucciones de montaje en PDF
 
@@ -630,7 +638,7 @@ Estado: **implementado** en `scripts/animacion.py` (1080p/24 fps, ~2–3 h
 de render; con `--preview` 960×540, ~40 min). Cumple los requisitos de precisión de abajo,
 con estas salvedades:
 - Pendiente hasta que existan en el diseño: imanes, puertas y puente
-  levadizo moviéndose, LEDs, figura Playmobil y grabado de piedra.
+  levadizo moviéndose, LEDs y figura Playmobil.
 - El grosor de las líneas en los tableros es solo visual (1,4–2 mm para
   que se vean a varios metros); su geometría es la del SVG.
 - Las piezas forzadas (ver tarea 9) entran en línea recta aunque en la

@@ -42,6 +42,8 @@ import plantilla_piedras  # noqa: E402
 DIR_GRABADO = os.path.join(comun.OUT, "grabado")
 RES_SORPRESAS = 2.0      # px/mm de la máscara con la que se busca sitio a las sorpresas
 SEPARACION_SORPRESAS = 5  # en sillares, entre sorpresas del mismo plano
+ATLAS_PX_MM = 4          # resolución de la sillería en los renders de Blender
+ATLAS_MARGEN = 4         # px en blanco alrededor de cada imagen del atlas
 
 
 # --- piedras dibujadas ----------------------------------------------------
@@ -307,6 +309,43 @@ def imagen_pieza(pz, plano, cs, cz, sil, dibujos):
     return final.point(lambda v: 255 if v > 127 else 0, "1"), caja, piedras, sorpresas
 
 
+# --- atlas para Blender ------------------------------------------------------
+
+def atlas(imagenes, res):
+    """Junta las imágenes {id: im} (a `res` px/mm) en una sola textura gris para los renders.
+
+    Más baja de resolución (`ATLAS_PX_MM`), en filas ordenadas por altura y
+    con margen blanco: el píxel (0, 0) de cada esquina es madera, así que las
+    caras sin coordenadas UV salen sin grabar. Devuelve la imagen y, por
+    pieza, [x, y, kx, ky]: posición en el atlas (px, desde arriba a la
+    izquierda) y px/mm en cada eje.
+    """
+    reducidas = {}
+    for pid, im in imagenes.items():
+        k = ATLAS_PX_MM / res
+        reducidas[pid] = im.convert("L").resize(
+            (max(1, round(im.width * k)), max(1, round(im.height * k))), Image.BOX)
+    m = ATLAS_MARGEN
+    area = sum((r.width + m) * (r.height + m) for r in reducidas.values())
+    ancho = max(max(r.width for r in reducidas.values()) + 2 * m, math.ceil(math.sqrt(area) * 1.1))
+    sitios, x, y, alto_fila = {}, m, m, 0
+    for pid in sorted(reducidas, key=lambda i: (-reducidas[i].height, i)):
+        r = reducidas[pid]
+        if x + r.width + m > ancho:
+            x, y, alto_fila = m, y + alto_fila + m, 0
+        sitios[pid] = (x, y)
+        x += r.width + m
+        alto_fila = max(alto_fila, r.height)
+    im = Image.new("L", (ancho, y + alto_fila + m), 255)
+    entradas = {}
+    for pid, (x, y) in sitios.items():
+        r, orig = reducidas[pid], imagenes[pid]
+        im.paste(r, (x, y))
+        entradas[pid] = [x, y, r.width / orig.width * res, r.height / orig.height * res]
+    return im, entradas
+
+
+
 # --- SVG ------------------------------------------------------------------
 
 def capa_svg(hoja, piezas, alto):
@@ -394,6 +433,7 @@ def main():
     colocadas = elegir_sorpresas(grabadas, planos, sil, ids_sorpresas, areas) if ids_sorpresas else []
 
     total_piedras = 0
+    imagenes = {}
     for pid, pz, clave, cs, cz in grabadas:
         im, caja, n_p, n_s = imagen_pieza(pz, planos[clave], cs, cz, sil, dibujos)
         archivo = os.path.join("grabado", pid + ".png")
@@ -403,6 +443,11 @@ def main():
                                 "ancho_mm": im.width / res, "alto_mm": im.height / res,
                                 "piedras": n_p, "sorpresas": n_s}
         total_piedras += n_p
+        imagenes[pid] = im
+    im_atlas, entradas = atlas(imagenes, sil["Resolucion"])
+    im_atlas.save(os.path.join(DIR_GRABADO, "atlas.png"), optimize=True)
+    for pid, pz, _, _, _ in grabadas:
+        pz["grabado_imagen"]["atlas"] = [round(v, 6) for v in entradas[pid]]
 
     por_id = {pz["id"]: pz for pz in man["piezas"]}
     for h in man["hojas"]:
@@ -417,6 +462,8 @@ def main():
         "sorpresas": [{"pieza": pid, "nombre": por_id[pid]["nombre"], "dibujo": ident,
                        "z": round(k * sil["AltoHilada"], 1), "s": round(s0, 1)}
                       for pid, k, s0, _, ident in colocadas],
+        "atlas": {"archivo": os.path.join("grabado", "atlas.png"), "px_mm": ATLAS_PX_MM,
+                  "ancho": im_atlas.width, "alto": im_atlas.height},
         "avisos": avisos,
     }
     comun.escribir_manifiesto(man)
