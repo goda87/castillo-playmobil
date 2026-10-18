@@ -57,6 +57,27 @@ PARAMETROS_SILLERIA = {
     "Semilla": (1, "App::PropertyInteger", "Semilla del reparto de piedras (mismo valor = misma trama)"),
     "Resolucion": (10.0, "App::PropertyFloat", "Resolución del grabado raster (px/mm)"),
 }
+
+# Trama de cada pieza con `Grabado` (propiedad `Trama` del modelo):
+#   Silleria  piedras dibujadas en hiladas (muros, torres, marcos)
+#   Puerta    tablones dibujados de pie, dos bandas de hierro y un adorno
+#   Tablero   tablones atravesados (perpendiculares al lado largo) y dos bandas
+#   Viga      un solo tablón a lo largo de la pieza (trancas)
+TRAMAS = ["Silleria", "Puerta", "Tablero", "Viga"]
+
+# VarSet `Tablazon`: trama de madera de puertas, puente y trancas (tarea 8)
+PARAMETROS_TABLAZON = {
+    "AnchoTablon": (8.0, "App::PropertyLength", "Ancho medio de cada tablón (mm)"),
+    "VariacionAncho": (0.3, "App::PropertyFloat",
+                       "Variación del ancho de los tablones, en fracción (0 = todos iguales)"),
+    "AltoBanda": (6.0, "App::PropertyLength", "Alto de las bandas de hierro (mm)"),
+    "PosicionBandas": (0.2, "App::PropertyFloat",
+                       "Distancia de cada banda a su extremo, en fracción del largo de los tablones"),
+    "LadoAdorno": (16.0, "App::PropertyLength", "Lado máximo del adorno de las puertas (mm)"),
+    "AlturaAdorno": (0.5, "App::PropertyFloat",
+                     "Altura del adorno, en fracción del largo de los tablones (desde abajo)"),
+    "Semilla": (1, "App::PropertyInteger", "Semilla del reparto de dibujos (mismo valor = misma trama)"),
+}
 # Mínimo obligatorio entre piezas que no comparten línea de corte: si el
 # VarSet tiene un valor menor, se usa este.
 SEPARACION_MINIMA = 5.0
@@ -158,6 +179,11 @@ def parsear_svg(ruta):
         })
     trayectorias.sort(key=lambda t: t["orden"])
     return ancho, alto, trayectorias
+
+
+def archivos_svg(man):
+    """SVG de corte de todas las hojas, con su primera pasada (cara B) detrás si la tiene."""
+    return [a for h in man["hojas"] for a in (h["archivo"], h.get("cara_b")) if a]
 
 
 def longitud(puntos, cerrada=False):

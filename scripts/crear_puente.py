@@ -591,6 +591,10 @@ def anadir_propiedades(obj, parte, p, extra):
                    if extra["asoma"] > 0.05 else "")
                if parte.startswith("Hembrilla") else NOTAS.get(parte, ""),
                "MontarDespues": [nombre_objeto(d) for d in DESPUES.get(parte, [])]}
+    if fabricacion == "Laser":
+        # el tablero se ve por arriba (bajado) y por abajo (subido)
+        valores.update(Grabado=parte == "Tablero", Trama="Tablero" if parte == "Tablero" else "Silleria",
+                       DosCaras=parte == "Tablero")
     props = list(crear_puertas.PROPIEDADES)
     if fabricacion == "Comprado":
         tipo, texto = articulo(parte, p, extra)
@@ -608,6 +612,8 @@ def anadir_propiedades(obj, parte, p, extra):
             obj.addProperty(tipo_prop, nombre, "Fabricacion", ayuda)
             if nombre == "Fabricacion":
                 obj.Fabricacion = ["Laser", "Impresion3D", "Comprado", "Referencia"]
+            if nombre == "Trama":
+                obj.Trama = comun.TRAMAS
     cambio = False
     for nombre, valor in valores.items():
         if getattr(obj, nombre) != valor:

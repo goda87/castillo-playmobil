@@ -92,8 +92,17 @@ def parametros_laser(doc):
 
 
 def parametros_silleria(doc):
-    vs = varset(doc, "Silleria")
-    p = {k: v for k, (v, _, _) in comun.PARAMETROS_SILLERIA.items()}
+    return parametros_varset(doc, "Silleria", comun.PARAMETROS_SILLERIA)
+
+
+def parametros_tablazon(doc):
+    return parametros_varset(doc, "Tablazon", comun.PARAMETROS_TABLAZON)
+
+
+def parametros_varset(doc, nombre, defectos):
+    """Valores del VarSet `nombre` (o los de `defectos` si falta alguno)."""
+    vs = varset(doc, nombre)
+    p = {k: v for k, (v, _, _) in defectos.items()}
     if vs is not None:
         for k in list(p):
             if hasattr(vs, k):
@@ -157,6 +166,8 @@ def piezas_fisicas(doc, tipo="Laser"):
                 "grosor": float(obj.Grosor.Value),
                 "desmontable": bool(obj.Desmontable),
                 "grabado": bool(obj.Grabado),
+                "trama": getattr(obj, "Trama", "Silleria"),
+                "dos_caras": bool(getattr(obj, "DosCaras", False)),
                 "paso": int(obj.PasoMontaje),
                 "nota": obj.NotaMontaje,
                 "despues": list(getattr(obj, "MontarDespues", [])),

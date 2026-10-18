@@ -15,8 +15,9 @@ un SVG por tablero en out/svg/<grosor>mm_hoja<N>.svg:
   AnchoHoja x AltoHoja con MargenHoja libre en el perímetro.
 - Orden de corte: marcado → huecos interiores → bordes compartidos →
   contornos exteriores.
-- Zona de sillería de las piezas con `Grabado` (`zona_grabado` en el
-  manifiesto): la trama la dibuja después el paso `grabado`.
+- Zona de trama de las piezas con `Grabado` (`zona_grabado` en el
+  manifiesto, y `zona_grabado_b` para la cara de abajo si `DosCaras`): la
+  trama la dibuja después el paso `grabado`.
 
 Actualiza el manifiesto con la colocación de cada pieza en su hoja.
 Uso: freecadcmd scripts/exportar_svg.py
@@ -245,18 +246,19 @@ def etiquetar_unidad(u, numeros, p):
 
 # --- Zona grabada (sillería) -----------------------------------------------------
 
-def zona_grabado(pid, piezas, caras, globales, sil):
-    """Parte de la cara de arriba de la pieza que lleva sillería.
+def zona_grabado(pid, piezas, caras, globales, sil, cara_b=False):
+    """Parte de la cara de arriba (o de abajo, `cara_b`) que lleva trama.
 
     Es el perfil menos lo que tapan las piezas que se apoyan en esa cara
     (con `MargenContacto`), encogido `MargenBorde` desde los cortes. Lista
-    de {"exterior", "huecos"} en coordenadas locales 2D.
+    de {"exterior", "huecos"} en coordenadas locales 2D (vistas desde
+    arriba también la cara de abajo).
     """
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
 
     x = piezas[pid]
-    g = x["grosor"]
+    corte = -0.05 if cara_b else x["grosor"] + 0.05
     pl = fc_comun.placement_de_lista(x["colocacion"])
     ext, huecos = poligonos(caras[pid])
     zona = Polygon(ext, huecos).buffer(0)
@@ -267,9 +269,9 @@ def zona_grabado(pid, piezas, caras, globales, sil):
         if otra == pid or not caja.intersect(forma.BoundBox):
             continue
         local = fc_comun.a_local(forma, pl)
-        if not local.BoundBox.ZMin < g + 0.05 < local.BoundBox.ZMax:
+        if not local.BoundBox.ZMin < corte < local.BoundBox.ZMax:
             continue
-        hilos = local.slice(V(0, 0, 1), g + 0.05)
+        hilos = local.slice(V(0, 0, 1), corte)
         if not hilos:
             continue
         seccion = Part.makeFace(hilos, "Part::FaceMakerBullseye")
@@ -660,9 +662,11 @@ def main():
         sil = man.get("silleria") or {k: v for k, (v, _, _) in comun.PARAMETROS_SILLERIA.items()}
         for pid in grabadas:
             piezas[pid]["zona_grabado"] = zona_grabado(pid, piezas, caras, globales, sil)
+            if piezas[pid].get("dos_caras"):
+                piezas[pid]["zona_grabado_b"] = zona_grabado(pid, piezas, caras, globales, sil, True)
             if not piezas[pid]["zona_grabado"]:
                 avisos.append(f"{pid} ({piezas[pid]['nombre']}): Grabado, pero no queda cara "
-                              f"libre para la sillería")
+                              f"libre para la trama")
 
     parejas = buscar_parejas(man, caras, p) if p.get("CorteComun") else []
     en_pareja = {x["A"] for x in parejas} | {x["B"] for x in parejas}

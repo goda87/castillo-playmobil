@@ -402,11 +402,23 @@ PROPIEDADES = [
     ("App::PropertyEnumeration", "Fabricacion", "Cómo se fabrica la pieza"),
     ("App::PropertyLength", "Grosor", "Grosor del material (mm)"),
     ("App::PropertyBool", "Grabado", "La cara exterior lleva trama de piedra"),
+    ("App::PropertyEnumeration", "Trama", "Trama grabada (si Grabado): Silleria, Puerta, Tablero o Viga"),
+    ("App::PropertyBool", "DosCaras", "Se graban las dos caras (segunda pasada del láser)"),
     ("App::PropertyBool", "Desmontable", "La pieza no se pega"),
     ("App::PropertyInteger", "PasoMontaje", "Paso de montaje (0 = sin asignar)"),
     ("App::PropertyString", "NotaMontaje", "Nota para las instrucciones de montaje"),
     ("App::PropertyStringList", "MontarDespues", "Objetos que deben estar montados antes"),
 ]
+# Trama grabada de cada parte: (Trama, DosCaras). Las que no salen no se graban
+# (el contramarco queda tapado por el marco y la hoja). El marco va pegado a la
+# pared: piedra por fuera, si su banda es lo bastante ancha. Hoja y tranca se
+# ven por los dos lados (la cara de atrás de la tranca apoya en las hojas y
+# se queda sin zona).
+TRAMAS = {
+    "Marco": ("Silleria", False),
+    "Hojas": ("Puerta", True),
+    "Tranca": ("Viga", True),
+}
 # Orden de montaje que el planificador no puede deducir (la hoja cuelga del
 # marco por las bisagras; la tranca descansa en sus soportes).
 DESPUES = {
@@ -430,6 +442,9 @@ def anadir_propiedades(obj, parte, direccion, p, puerta):
     valores = {"Fabricacion": fabricacion, "Desmontable": desmontable,
                "NotaMontaje": NOTAS.get(parte, ""),
                "MontarDespues": [f"Puerta{puerta}{d}" for d in DESPUES.get(parte, [])]}
+    if fabricacion == "Laser":
+        trama, dos = TRAMAS.get(parte, ("Silleria", False))
+        valores.update(Grabado=parte in TRAMAS, Trama=trama, DosCaras=dos)
     props = PROPIEDADES
     if fabricacion == "Comprado":
         tipo, texto = articulo(parte, p)
@@ -440,6 +455,8 @@ def anadir_propiedades(obj, parte, direccion, p, puerta):
             obj.addProperty(tipo_prop, nombre, "Fabricacion", ayuda)
             if nombre == "Fabricacion":
                 obj.Fabricacion = ["Laser", "Impresion3D", "Comprado", "Referencia"]
+            if nombre == "Trama":
+                obj.Trama = comun.TRAMAS
     cambio = False
     for nombre, valor in valores.items():
         if getattr(obj, nombre) != valor:

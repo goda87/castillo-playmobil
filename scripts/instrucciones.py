@@ -352,6 +352,18 @@ def main():
         ] + ([f"{n_tope} uniones van a tope, sin lengüetas, para que todo se pueda montar: "
               "cada paso las indica; encólalas con cuidado."] if n_tope else [])),
     ]
+    caras_b = [h for h in man["hojas"] if h.get("cara_b")]
+    if caras_b:
+        bloques.append(("Corte por las dos caras · Two-sided engraving", [
+            "Las puertas, las trancas y el puente llevan madera grabada por las dos caras. Sus "
+            f"tableros ({', '.join(h['archivo'] for h in caras_b)}) se pasan dos veces por el láser:",
+            "1.ª pasada: pon el tablero BOCA ABAJO contra la esquina de referencia y lanza su "
+            "fichero *_caraB.svg: graba la cara de atrás y corta 3 agujeros pequeños.",
+            "2.ª pasada: dale la vuelta de izquierda a derecha, como una página, contra la misma "
+            "esquina. Comprueba con el puntero que los agujeros caen en los círculos verdes de la "
+            "capa «registro» del SVG normal (esa capa no se corta ni se graba) y lanza el SVG "
+            "normal: graba la cara de arriba y corta.",
+        ]))
     subs = man["montaje"]["subconjuntos"]
     if subs:
         lineas = [f"Algunas partes se montan aparte, sobre la mesa, y después se colocan enteras "

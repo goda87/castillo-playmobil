@@ -193,39 +193,48 @@ def cargar_piezas(man, raiz, material, clave="piezas"):
         for poly in o.data.polygons:
             poly.use_smooth = False
         if p.get("grabado_imagen", {}).get("atlas") and "atlas" in man.get("grabado", {}):
-            uv_grabado(o.data, p["grabado_imagen"], man["grabado"]["atlas"])
+            uv_grabado(o.data, p["grabado_imagen"], man["grabado"]["atlas"], p.get("grabado_imagen_b"))
         pose(o, matriz(p["colocacion"]))
         objetos[p["id"]] = o
     return objetos
 
 
-def caras_grabadas(malla):
-    """Índices de las caras de arriba (z local máxima): la cara grabada."""
+def caras_grabadas(malla, abajo=False):
+    """Índices de las caras de arriba (z local máxima; la cara grabada) o de abajo (cara B)."""
+    if abajo:
+        z_min = min(v.co.z for v in malla.vertices)
+        return [poly.index for poly in malla.polygons
+                if poly.normal.z < -0.99 and all(malla.vertices[i].co.z < z_min + 0.01
+                                                 for i in poly.vertices)]
     z_max = max(v.co.z for v in malla.vertices)
     return [poly.index for poly in malla.polygons
             if poly.normal.z > 0.99 and all(malla.vertices[i].co.z > z_max - 0.01
                                             for i in poly.vertices)]
 
 
-def uv_grabado(malla, gi, at):
-    """Capa UV `Grabado`: la cara grabada sobre su sitio del atlas.
+def uv_grabado(malla, gi, at, gi_b=None):
+    """Capa UV `Grabado`: la cara grabada (y la de abajo, con `gi_b`) sobre su sitio del atlas.
 
     La imagen de la pieza va en coordenadas locales: x crece hacia la
-    derecha desde origen[0] e y hacia abajo desde origen[1]. El resto de
-    caras apunta al margen blanco del atlas.
+    derecha desde origen[0] e y hacia abajo desde origen[1] (también la de
+    la cara B, vista desde arriba). El resto de caras apunta al margen
+    blanco del atlas.
     """
-    x0, y1 = gi["origen"]
-    ax, ay, kx, ky = gi["atlas"]
     ancho, alto = at["ancho"], at["alto"]
     capa = malla.uv_layers.new(name=UV_GRABADO)
     blanco = (1.5 / ancho, 1 - 1.5 / alto)
     for li in range(len(malla.loops)):
         capa.data[li].uv = blanco
-    for i in caras_grabadas(malla):
-        for li in malla.polygons[i].loop_indices:
-            co = malla.vertices[malla.loops[li].vertex_index].co
-            capa.data[li].uv = ((ax + (co.x - x0) * kx) / ancho,
-                                1 - (ay + (y1 - co.y) * ky) / alto)
+    for g, abajo in ((gi, False), (gi_b, True)):
+        if not g or not g.get("atlas"):
+            continue
+        x0, y1 = g["origen"]
+        ax, ay, kx, ky = g["atlas"]
+        for i in caras_grabadas(malla, abajo):
+            for li in malla.polygons[i].loop_indices:
+                co = malla.vertices[malla.loops[li].vertex_index].co
+                capa.data[li].uv = ((ax + (co.x - x0) * kx) / ancho,
+                                    1 - (ay + (y1 - co.y) * ky) / alto)
 
 
 def mundo_y_luces():

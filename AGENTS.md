@@ -83,6 +83,7 @@ out/
   piezas/<id>.brep|stl  cada pieza con juntas, en coordenadas locales (tumbada)
   piezas/C<nnn>.stl     cada elemento comprado (imán, bisagra…), en coordenadas del castillo
   svg/<grosor>mm_hoja<N>.svg
+  svg/<grosor>mm_hoja<N>_caraB.svg  primera pasada (tablero boca abajo) si alguna pieza va grabada por las dos caras
   grabado/<id>.png      sillería de cada pieza con Grabado (1 bit, negro = grabar)
   grabado/atlas.png     todas las sillerías juntas, a 4 px/mm, para los renders de Blender
   pdf/instrucciones-montaje.pdf
@@ -162,6 +163,7 @@ Notas técnicas:
 | `Hembrilla` | hembrilla cerrada comprada que guía la cadena: `DiametroInterior` 5, `GrosorAlambre`, `LargoRosca` 6, `DiametroRosca`, `DiametroTaladro` (agujero guía en la pared) |
 | `Torno` | `DiametroEje` (5), `HolguraEje`, `SeparacionSoportes`, `RadioNucleo`, `RadioPestana`, `NucleosPorCarrete`, `RadioVolante`, agujeros del volante, trinquete (`Dientes`, `RadioTrinquete`, `AltoDiente`, `DiametroPasador`, `RadioArandela`), `Juego`, `Margen`, `HolguraTecho` |
 | `Silleria` | trama de piedra grabada: `AltoHilada` (10,5), `LargoSillar` (21), `VariacionLargo`, `Junta` (0 = los contornos dibujados hacen de junta), `MargenBorde`, `MargenContacto`, `SorpresasPorM2`, `Semilla`, `Resolucion` (px/mm) |
+| `Tablazon` | trama de madera de puertas, puente y trancas: `AnchoTablon` (8), `VariacionAncho`, `AltoBanda` (6), `PosicionBandas` (0,2 del largo desde cada extremo), `LadoAdorno` (16), `AlturaAdorno`, `Semilla` |
 | `Playmobil` | medidas aproximadas de la figura (`AltoTotal` 75, `AltoCadera`, piernas, torso, brazos, cabeza) |
 
 Piezas principales: `Base`, `StructWallDerecha/Izquierda`, `Fachada`,
@@ -214,7 +216,8 @@ Estado: **implementado** en `scripts/etiquetar.py` (idempotente; con
 sin guardar). Detalles:
 
 - Se etiquetan `Part::Extrusion`, `Part::Mirroring` y arrays de Draft.
-  Propiedades: `Fabricacion`, `Grosor`, `Grabado`, `Desmontable`,
+  Propiedades: `Fabricacion`, `Grosor`, `Grabado`, `Trama` (`Silleria`,
+  `Puerta`, `Tablero`, `Viga`; ver tarea 8), `DosCaras`, `Desmontable`,
   `PasoMontaje` (0 = sin asignar), `NotaMontaje`.
 - `Grosor` es una expresión: `abs(LengthFwd) + abs(LengthRev)` en
   extrusiones; en simetrías y arrays copia el `Grosor` de su origen.
@@ -557,7 +560,43 @@ Estado: **implementado** el grabado en los SVG (`scripts/grabado.py`, paso
   vez en su hoja, dentro del área útil y sin nada grabado fuera de la
   pieza ni en su margen. Sin fotos de piedras el build sigue, sin
   sillería, con un aviso.
-- Pendiente: probar en la máquina los ajustes del láser para el raster.
+**Madera** (puertas, puente levadizo y trancas), también dibujada a mano:
+
+- Plantilla `in/plantilla-madera.pdf` (`plantilla_piedras.py --madera`):
+  hojas `tablones` (de pie, 1:6), `bandas` (bandas de hierro con clavos)
+  y `adornos` (aldabas, cerraduras, escudos…). Fotos en
+  `referencias/madera*/` (o junto a las piedras: el tipo lo dicen los
+  cuadraditos); el mismo lector las deja en `out/piedras/`.
+- Qué lleva cada pieza lo dice su propiedad `Trama` (con `Grabado`):
+  `Puerta` = tablones de pie de `AnchoTablon` (con variación), dos bandas
+  a `PosicionBandas` de cada extremo y un adorno; `Tablero` = tablones
+  atravesados (perpendiculares al lado largo) y dos bandas; `Viga` = un
+  solo tablón a lo largo. Los tablones son los mismos en las dos caras
+  (atraviesan la madera); los dibujos se eligen aparte en cada cara.
+  `crear_puertas.py` marca hojas (`Puerta`), trancas (`Viga`; su cara de
+  atrás apoya en las hojas y se queda sin zona) y marcos con `Silleria`
+  (van pegados a la pared: solo por fuera y solo si su banda deja sitio;
+  si no, aviso). Los contramarcos no se graban (los tapan marco y hoja).
+  `crear_puente.py` marca el tablero (`Tablero`: los tablones van
+  perpendiculares a la dirección de paso, del centro del castillo a la
+  pieza). `PuertaEstablo` no lleva trama: es una cancela de barrotes y los
+  tablones quedarían en trozos.
+- **Dos caras** (`DosCaras`): la cara B (la de abajo en el tablero) tiene
+  su zona (`zona_grabado_b`, sin las vigas, bisagras…) e imagen
+  (`out/grabado/<id>_b.png`, sus dibujos en espejo para que se lean desde
+  ese lado). Va en `out/svg/<hoja>_caraB.svg`, la **primera pasada**: el
+  tablero boca abajo y todo en espejo (x → `AnchoHoja` − x), con 3
+  agujeros de registro cortados en sitios libres. En la segunda pasada
+  (el SVG normal) el tablero se voltea de izquierda a derecha contra la
+  misma esquina; la capa `registro` (verde, no se corta ni se graba)
+  marca dónde deben caer los agujeros. El PDF lo explica en «Antes de
+  empezar»; `validar.py` comprueba que al voltear los agujeros caen en
+  las marcas, lejos de los cortes y dentro del área útil.
+- Blender: la cara de abajo de esas piezas lleva su imagen B del atlas.
+- Pendiente: la animación no muestra la primera pasada (cara B).
+
+- Pendiente: probar en la máquina los ajustes del láser para el raster y
+  el registro de la cara B.
 
 ### 9. Instrucciones de montaje en PDF
 

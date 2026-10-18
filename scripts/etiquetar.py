@@ -15,9 +15,13 @@ Uso:
 """
 
 import os
+import sys
 import zipfile
 
 import FreeCAD as App
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import comun  # noqa: E402
 
 GRUPO = "Fabricacion"
 TIPOS = ["Laser", "Impresion3D", "Comprado", "Referencia"]
@@ -48,12 +52,12 @@ def expresion_grosor(obj):
     return obj.Base.Name + ".Grosor"
 
 
-def anadir(obj, tipo, nombre, doc, valor):
+def anadir(obj, tipo, nombre, doc, valor, opciones=TIPOS):
     if nombre in obj.PropertiesList:
         return False
     obj.addProperty(tipo, nombre, GRUPO, doc)
     if tipo == "App::PropertyEnumeration":
-        setattr(obj, nombre, TIPOS)
+        setattr(obj, nombre, opciones)
     setattr(obj, nombre, valor)
     return True
 
@@ -61,6 +65,7 @@ def anadir(obj, tipo, nombre, doc, valor):
 def etiquetar(doc):
     piezas = [o for o in doc.Objects if es_pieza(o)]
     nuevas = []
+    anadidas = 0   # propiedades añadidas a piezas ya etiquetadas
     for obj in piezas:
         creada = anadir(obj, "App::PropertyEnumeration", "Fabricacion",
                         "Cómo se fabrica la pieza", TIPO_POR_DEFECTO)
@@ -68,6 +73,11 @@ def etiquetar(doc):
                "Grosor del material (mm)", 0)
         anadir(obj, "App::PropertyBool", "Grabado",
                "La cara exterior lleva trama de piedra", False)
+        anadidas += anadir(obj, "App::PropertyEnumeration", "Trama",
+               "Trama grabada (si Grabado): Silleria, Puerta, Tablero o Viga", "Silleria",
+               comun.TRAMAS)
+        anadidas += anadir(obj, "App::PropertyBool", "DosCaras",
+               "Se graban las dos caras (segunda pasada del láser con el tablero volteado)", False)
         anadir(obj, "App::PropertyBool", "Desmontable",
                "La pieza no se pega (se sujeta con imanes)",
                obj.Name in DESMONTABLES)
@@ -91,7 +101,7 @@ def etiquetar(doc):
               f"{obj.Grosor.Value:4.1f} mm"
               f"{'  desmontable' if obj.Desmontable else ''}")
     print(f"{len(piezas)} piezas, {len(nuevas)} etiquetadas ahora.")
-    return len(nuevas)
+    return len(nuevas) + anadidas
 
 
 def guardar_conservando_gui(doc, ruta):

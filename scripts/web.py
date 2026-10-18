@@ -186,10 +186,10 @@ def preparar_descargas(man):
     if not os.path.exists(tutorial) or "tutorial" not in man.get("salidas", {}):
         raise SystemExit("Falta el tutorial de FreeCAD: ejecuta antes el paso 'tutorial'.")
     copiar(tutorial, "descargas/tutorial-freecad.pdf")
-    for hoja in man["hojas"]:
-        copiar(os.path.join(comun.DIR_SVG, hoja["archivo"]), f"descargas/svg/{hoja['archivo']}")
+    svgs = [os.path.join(comun.DIR_SVG, a) for a in comun.archivos_svg(man)]
+    for s in svgs:
+        copiar(s, f"descargas/svg/{os.path.basename(s)}")
     zip_rel = "descargas/castillo-svg.zip"
-    svgs = [os.path.join(comun.DIR_SVG, h["archivo"]) for h in man["hojas"]]
     destino = ruta_web(zip_rel)
     if not os.path.exists(destino) or any(not actualizado(s, destino) for s in svgs):
         with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED) as z:
@@ -423,7 +423,10 @@ def main():
     filas_hojas = "".join(
         f"<tr><td>{h['indice'] + 1}</td><td>{h['grosor']:g} mm</td><td>{len(h['piezas'])}</td>"
         f"<td>{h['longitud_corte'] / 1000:.1f} m</td>"
-        f'<td><a href="descargas/svg/{h["archivo"]}" download>{h["archivo"]}</a></td></tr>'
+        f'<td><a href="descargas/svg/{h["archivo"]}" download>{h["archivo"]}</a>'
+        + (f'<br><a href="descargas/svg/{h["cara_b"]}" download>{h["cara_b"]}</a> '
+           f'<small>(1.ª pasada, boca abajo)</small>' if h.get("cara_b") else "")
+        + '</td></tr>'
         for h in man["hojas"])
     mapas = "".join(
         f'<figure><a href="descargas/svg/{h["archivo"]}"><img src="media/tableros/{h["archivo"]}" '

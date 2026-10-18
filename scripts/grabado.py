@@ -32,7 +32,7 @@ import random
 import re
 import sys
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import comun  # noqa: E402
@@ -44,6 +44,10 @@ RES_SORPRESAS = 2.0      # px/mm de la máscara con la que se busca sitio a las 
 SEPARACION_SORPRESAS = 5  # en sillares, entre sorpresas del mismo plano
 ATLAS_PX_MM = 4          # resolución de la sillería en los renders de Blender
 ATLAS_MARGEN = 4         # px en blanco alrededor de cada imagen del atlas
+RADIO_REGISTRO = 1.5     # mm, agujeros de registro de la cara B
+N_REGISTRO = 3
+COLOR_REGISTRO = "#00A000"   # marcas de alineación: ni se cortan ni se graban
+SUFIJO_CARA_B = "_caraB.svg"
 
 
 # --- piedras dibujadas ----------------------------------------------------
@@ -256,43 +260,75 @@ def elegir_sorpresas(grabadas, planos, sil, ids_sorpresas, areas):
 
 # --- imagen de una pieza --------------------------------------------------
 
-def imagen_pieza(pz, plano, cs, cz, sil, dibujos):
-    """(imagen 1 bit, caja local, nº de piedras, nº de sorpresas)."""
-    res, alto, junta = sil["Resolucion"], sil["AltoHilada"], sil["Junta"]
-    caja = caja_zona(pz["zona_grabado"])
-    x0, y0, x1, y1 = caja
-    zona = mascara_zona(pz["zona_grabado"], caja, res)
-    # Se graba lo que no cubre ninguna piedra (junta) y la tinta de todas.
-    # Cada piedra crece medio trazo por cada lado: los contornos de piedras
-    # vecinas se solapan y forman una sola línea.
-    huellas = Image.new("L", zona.size, 0)
-    tintas = Image.new("L", zona.size, 0)
-    cache = {}
+class Lienzo:
+    """Dibujos pegados sobre la zona grabada de una cara (coordenadas locales).
 
-    def pegar(dib, voltear, bx0, by0, bx1, by1):
-        mx = dib.trazo * (bx1 - bx0) / dib.ancho / 2
-        my = dib.trazo * (by1 - by0) / dib.alto / 2
+    Se graba lo que no cubre ningún dibujo (junta) y la tinta de todos. Cada
+    dibujo crece medio trazo por cada lado: los contornos de dibujos vecinos
+    se solapan y forman una sola línea.
+    """
+
+    def __init__(self, zona, res):
+        self.caja = caja_zona(zona)
+        self.res = res
+        self.zona = mascara_zona(zona, self.caja, res)
+        self.huellas = Image.new("L", self.zona.size, 0)
+        self.tintas = Image.new("L", self.zona.size, 0)
+        self.cache = {}
+
+    def pegar(self, dib, bx0, by0, bx1, by1, voltear=False, girar=False, invertir=False, tapar=False):
+        """Estira `dib` a la caja local (bx0, by0)–(bx1, by1).
+
+        voltear: espejo izquierda-derecha; invertir: arriba-abajo; girar: 90°
+        (el alto del dibujo va a lo largo de x); tapar: borra la tinta que
+        hubiera debajo (bandas y adornos sobre los tablones).
+        """
+        x0, _, _, y1 = self.caja
+        res = self.res
+        ancho, alto = (dib.alto, dib.ancho) if girar else (dib.ancho, dib.alto)
+        mx = dib.trazo * (bx1 - bx0) / ancho / 2
+        my = dib.trazo * (by1 - by0) / alto / 2
         c = (round((bx0 - mx - x0) * res), round((y1 - by1 - my) * res),
              round((bx1 + mx - x0) * res), round((y1 - by0 + my) * res))
         w, h = c[2] - c[0], c[3] - c[1]
         if w < 2 or h < 2:
             return
-        k = (dib.id, voltear, w, h)
-        if k not in cache:
+        k = (dib.id, voltear, girar, invertir, w, h)
+        if k not in self.cache:
             par = []
             for m in (dib.huella, dib.tinta):
-                m = m.transpose(Image.FLIP_LEFT_RIGHT) if voltear else m
+                if girar:
+                    m = m.transpose(Image.ROTATE_90)
+                if voltear:
+                    m = m.transpose(Image.FLIP_LEFT_RIGHT)
+                if invertir:
+                    m = m.transpose(Image.FLIP_TOP_BOTTOM)
                 par.append(m.resize((w, h), Image.BILINEAR).point(lambda v: 255 if v > 127 else 0))
-            cache[k] = par
-        huellas.paste(255, c[:2], cache[k][0])
-        tintas.paste(255, c[:2], cache[k][1])
+            self.cache[k] = par
+        huella, tinta = self.cache[k]
+        if tapar:
+            self.tintas.paste(0, c[:2], huella)
+        self.huellas.paste(255, c[:2], huella)
+        self.tintas.paste(255, c[:2], tinta)
 
+    def imagen(self):
+        """Imagen de 1 bit: madera (blanco) = huella sin tinta; lo demás se graba (negro)."""
+        lienzo = Image.composite(Image.new("L", self.zona.size, 0), self.huellas, self.tintas)
+        final = Image.composite(lienzo, Image.new("L", self.zona.size, 255), self.zona)
+        return final.point(lambda v: 255 if v > 127 else 0, "1")
+
+
+def imagen_pieza(pz, plano, cs, cz, sil, dibujos):
+    """Sillería: (imagen 1 bit, caja local, nº de piedras, nº de sorpresas)."""
+    alto, junta = sil["AltoHilada"], sil["Junta"]
+    lz = Lienzo(pz["zona_grabado"], sil["Resolucion"])
+    x0, y0, x1, y1 = lz.caja
     piedras = sorpresas = 0
     for k in range(math.floor((y0 + cz) / alto), math.ceil((y1 + cz) / alto)):
         by0, by1 = k * alto - cz + junta / 2, (k + 1) * alto - cz - junta / 2
         for s0, s1, n in plano.sillares(k, x0 + cs, x1 + cs):
             i, voltear = plano.piedra(k, n)
-            pegar(dibujos["piedras"][i], voltear, s0 - cs + junta / 2, by0, s1 - cs - junta / 2, by1)
+            lz.pegar(dibujos["piedras"][i], s0 - cs + junta / 2, by0, s1 - cs - junta / 2, by1, voltear)
             piedras += 1
     por_id = {d.id: d for d in dibujos["sorpresas"]}
     for k, s0, s1, ident in plano.sorpresas:
@@ -300,13 +336,92 @@ def imagen_pieza(pz, plano, cs, cz, sil, dibujos):
         by0, by1 = k * alto - cz + junta / 2, (k + 2) * alto - cz - junta / 2
         if bx1 < x0 or bx0 > x1 or by1 < y0 or by0 > y1:
             continue
-        pegar(por_id[ident], False, bx0, by0, bx1, by1)
+        lz.pegar(por_id[ident], bx0, by0, bx1, by1)
         sorpresas += 1
-    # madera (255) = huella sin tinta; lo demás se graba (0)
-    lienzo = Image.composite(Image.new("L", zona.size, 0), huellas, tintas)
-    blanco = Image.new("L", zona.size, 255)
-    final = Image.composite(lienzo, blanco, zona)
-    return final.point(lambda v: 255 if v > 127 else 0, "1"), caja, piedras, sorpresas
+    return lz.imagen(), lz.caja, piedras, sorpresas
+
+
+# --- madera (puertas, puente, trancas) -------------------------------------
+
+def eje_tablones(pz, centro):
+    """'y' si los tablones van a lo largo de la y local de la pieza, 'x' si de la x.
+
+    Puerta: de pie (en las piezas verticales la y local es la Z del
+    castillo). Tablero: atravesados, perpendiculares a la dirección de paso
+    (la que va del centro del castillo `centro` a la pieza: el puente sale
+    del castillo). Viga: a lo largo del lado largo.
+    """
+    x0, y0, _, x1, y1, _ = pz["bbox_local"]
+    largo_x = x1 - x0 >= y1 - y0
+    if pz["trama"] == "Puerta":
+        return "y" if marco_plano(pz) else ("x" if largo_x else "y")
+    if pz["trama"] == "Tablero":
+        m = pz["colocacion"]
+        medio = [(x0 + x1) / 2, (y0 + y1) / 2]
+        paso = [m[i][0] * medio[0] + m[i][1] * medio[1] + m[i][3] - centro[i] for i in range(2)]
+        en_x = abs(m[0][0] * paso[0] + m[1][0] * paso[1])   # el paso a lo largo de la x local
+        en_y = abs(m[0][1] * paso[0] + m[1][1] * paso[1])
+        return "x" if en_x < en_y else "y"
+    return "x" if largo_x else "y"
+
+
+def tablones(pz, tab, centro):
+    """Tablones de la pieza: [(v0, v1)] a lo ancho, iguales en las dos caras (atraviesan la madera)."""
+    eje = eje_tablones(pz, centro)
+    x0, y0, _, x1, y1, _ = pz["bbox_local"]
+    v0, v1 = (x0, x1) if eje == "y" else (y0, y1)
+    n = 1 if pz["trama"] == "Viga" else max(1, round((v1 - v0) / tab["AnchoTablon"]))
+    azar = random.Random(f"{tab['Semilla']}:{pz['id']}:tablones")
+    pesos = [1 + azar.uniform(-0.5, 0.5) * tab["VariacionAncho"] for _ in range(n)]
+    total, cortes, acum = sum(pesos), [v0], 0.0
+    for p in pesos:
+        acum += p
+        cortes.append(v0 + (v1 - v0) * acum / total)
+    return list(zip(cortes, cortes[1:]))
+
+
+def imagen_madera(pz, zona, cara_b, tab, res, dibujos, centro):
+    """Madera de una cara: (imagen 1 bit, caja local, nº de dibujos).
+
+    La cara B (la de abajo) se mira desde el otro lado: sus dibujos van en
+    espejo en coordenadas locales, así se leen bien al voltear el tablero.
+    """
+    lz = Lienzo(zona, res)
+    eje = eje_tablones(pz, centro)
+    x0, y0, _, x1, y1, _ = pz["bbox_local"]
+    u0, u1 = (y0, y1) if eje == "y" else (x0, x1)
+    largo = u1 - u0
+    girar = eje == "x"
+    azar = random.Random(f"{tab['Semilla']}:{pz['id']}:{'B' if cara_b else 'A'}")
+
+    def caja(ua, ub, va, vb):
+        return (va, ua, vb, ub) if eje == "y" else (ua, va, ub, vb)
+
+    def espejo(v):
+        return v != cara_b
+
+    n = 0
+    anterior = None
+    for va, vb in tablones(pz, tab, centro):
+        opciones = [d for d in dibujos["tablones"] if d is not anterior] or dibujos["tablones"]
+        dib = anterior = azar.choice(opciones)
+        lz.pegar(dib, *caja(u0, u1, va, vb), voltear=espejo(azar.random() < 0.5), girar=girar,
+                 invertir=azar.random() < 0.5)
+        n += 1
+    v_ini, v_fin = tablones(pz, tab, centro)[0][0], tablones(pz, tab, centro)[-1][1]
+    alto = tab["AltoBanda"]
+    if pz["trama"] in ("Puerta", "Tablero") and dibujos["bandas"] and largo > 4 * alto:
+        for centro in (u0 + tab["PosicionBandas"] * largo, u1 - tab["PosicionBandas"] * largo):
+            lz.pegar(azar.choice(dibujos["bandas"]), *caja(centro - alto / 2, centro + alto / 2, v_ini, v_fin),
+                     voltear=espejo(azar.random() < 0.5), girar=girar, tapar=True)
+            n += 1
+    if pz["trama"] == "Puerta" and dibujos["adornos"]:
+        lado = min(tab["LadoAdorno"], 0.7 * (v_fin - v_ini), 0.25 * largo)
+        uc, vc = u0 + tab["AlturaAdorno"] * largo, (v_ini + v_fin) / 2
+        lz.pegar(azar.choice(dibujos["adornos"]), *caja(uc - lado / 2, uc + lado / 2, vc - lado / 2, vc + lado / 2),
+                 voltear=cara_b, girar=girar, tapar=True)
+        n += 1
+    return lz.imagen(), lz.caja, n
 
 
 # --- atlas para Blender ------------------------------------------------------
@@ -348,11 +463,16 @@ def atlas(imagenes, res):
 
 # --- SVG ------------------------------------------------------------------
 
-def capa_svg(hoja, piezas, alto):
-    """Capa `grabado` (imágenes incrustadas) de una hoja de corte."""
+def capa_svg(hoja, piezas, alto, clave="grabado_imagen", espejo=None):
+    """Capa `grabado` (imágenes incrustadas) de una hoja de corte.
+
+    `clave`: imagen de la cara A (`grabado_imagen`) o B (`grabado_imagen_b`).
+    `espejo`: ancho del tablero para la cara B, que se graba con el tablero
+    boca abajo (volteado de izquierda a derecha: x → ancho − x).
+    """
     lineas = ['<g id="grabado" inkscape:label="grabado" inkscape:groupmode="layer">']
     for pz in piezas:
-        gi = pz.get("grabado_imagen")
+        gi = pz.get(clave)
         if not gi or pz["hoja"]["archivo"] != hoja:
             continue
         m = pz["hoja"]["matriz"]
@@ -362,45 +482,182 @@ def capa_svg(hoja, piezas, alto):
         f = alto - (c * x0 + d * y1 + ty)
         with open(os.path.join(comun.OUT, gi["archivo"]), "rb") as fh:
             datos = base64.b64encode(fh.read()).decode("ascii")
+        volteo = f"matrix(-1 0 0 1 {espejo:g} 0) " if espejo is not None else ""
         lineas.append(
             f'<image data-capa="grabado" data-pieza="{pz["id"]}" x="0" y="0" '
             f'width="{gi["ancho_mm"]:.4f}" height="{gi["alto_mm"]:.4f}" preserveAspectRatio="none" '
             f'style="image-rendering:pixelated" '
-            f'transform="matrix({a:g} {-c:g} {-b:g} {d:g} {e:.4f} {f:.4f})" '
+            f'transform="{volteo}matrix({a:g} {-c:g} {-b:g} {d:g} {e:.4f} {f:.4f})" '
             f'xlink:href="data:image/png;base64,{datos}"/>')
     lineas.append("</g>")
     return "\n".join(lineas)
 
 
-def insertar_capa(ruta, capa):
+def insertar_capa(ruta, capa, ident="grabado"):
     with open(ruta, encoding="utf-8") as f:
         svg = f.read()
-    svg = re.sub(r'<g id="grabado".*?</g>\n', "", svg, flags=re.S)
+    svg = re.sub(rf'<g id="{ident}".*?</g>\n', "", svg, flags=re.S)
     if 'xmlns:xlink' not in svg:
         svg = svg.replace('<svg xmlns="http://www.w3.org/2000/svg" ',
                           '<svg xmlns="http://www.w3.org/2000/svg" '
                           'xmlns:xlink="http://www.w3.org/1999/xlink" ', 1)
     # debajo de las demás capas: se graba antes de cortar
-    svg = re.sub(r"(</title>\n)", lambda mt: mt.group(1) + capa + "\n", svg, count=1)
+    if capa:
+        svg = re.sub(r"(</title>\n)", lambda mt: mt.group(1) + capa + "\n", svg, count=1)
     with open(ruta, "w", encoding="utf-8") as f:
         f.write(svg)
 
 
+# --- cara B: primera pasada con el tablero boca abajo ---------------------
+
+def puntos_registro(ruta, p):
+    """Sitios libres (coordenadas de hoja, y hacia arriba) para los agujeros de registro.
+
+    Lejos de toda línea de corte (`SeparacionPiezas` + radio), dentro del
+    área útil y repartidos: el primero el más cercano a la esquina de arriba
+    a la izquierda, luego los más alejados entre sí.
+    """
+    ancho, alto, trs = comun.parsear_svg(ruta)
+    ocupado = Image.new("L", (math.ceil(ancho), math.ceil(alto)), 0)
+    d = ImageDraw.Draw(ocupado)
+    for t in trs:
+        pts = [(x, alto - y) for x, y in t["puntos"]]
+        if t["cerrada"] and len(pts) > 2:
+            d.polygon(pts, fill=255, outline=255)
+        elif len(pts) > 1:
+            d.line(pts, fill=255, width=1)
+    sep = max(p["SeparacionPiezas"], comun.SEPARACION_MINIMA) + RADIO_REGISTRO
+    ocupado = ocupado.filter(ImageFilter.MaxFilter(2 * math.ceil(sep) + 1))
+    borde = p["MargenHoja"] + RADIO_REGISTRO + 1
+    libres = [(x, y) for x in range(math.ceil(borde), math.floor(ancho - borde), 5)
+              for y in range(math.ceil(borde), math.floor(alto - borde), 5)
+              if ocupado.getpixel((x, y)) == 0]
+    if len(libres) < N_REGISTRO:
+        return None
+    elegidos = [min(libres, key=lambda q: q[0] ** 2 + q[1] ** 2)]
+    while len(elegidos) < N_REGISTRO:
+        elegidos.append(max(libres, key=lambda q: min(math.dist(q, e) for e in elegidos)))
+    return [[float(x), float(alto - y)] for x, y in elegidos]
+
+
+def capa_registro(puntos, alto):
+    """Marcas verdes (no se cortan ni se graban) donde deben quedar los agujeros de la cara B."""
+    r = RADIO_REGISTRO
+    lineas = ['<g id="registro" inkscape:label="registro (alinear, no cortar)" inkscape:groupmode="layer" '
+              f'fill="none" stroke="{COLOR_REGISTRO}" stroke-width="0.2">']
+    for x, y in puntos:
+        y = alto - y
+        lineas.append(f'<circle data-capa="registro" cx="{x:.2f}" cy="{y:.2f}" r="{r:g}"/>')
+        lineas.append(f'<line x1="{x - 2 * r:.2f}" y1="{y:.2f}" x2="{x + 2 * r:.2f}" y2="{y:.2f}"/>')
+        lineas.append(f'<line x1="{x:.2f}" y1="{y - 2 * r:.2f}" x2="{x:.2f}" y2="{y + 2 * r:.2f}"/>')
+    lineas.append("</g>")
+    return "\n".join(lineas)
+
+
+def svg_cara_b(h, piezas, p, puntos):
+    """SVG de la primera pasada: sillería/madera de la cara B y los agujeros de registro."""
+    ancho, alto = p["AnchoHoja"], p["AltoHoja"]
+    r = RADIO_REGISTRO
+    agujeros = "\n".join(f'<circle data-capa="corte" data-tipo="registro" cx="{ancho - x:.2f}" '
+                         f'cy="{alto - y:.2f}" r="{r:g}"/>' for x, y in puntos)
+    return (f'<?xml version="1.0" encoding="UTF-8"?>\n'
+            f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+            f'xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" '
+            f'width="{ancho:g}mm" height="{alto:g}mm" viewBox="0 0 {ancho:g} {alto:g}">\n'
+            f'<title>Castillo Playmobil - {h["grosor"]:g} mm - hoja {h["indice"] + 1} - cara B '
+            f'(primera pasada, tablero boca abajo)</title>\n'
+            + capa_svg(h["archivo"], piezas, alto, "grabado_imagen_b", ancho) + "\n"
+            f'<g id="corte" inkscape:label="corte" inkscape:groupmode="layer" fill="none" '
+            f'stroke="{comun.COLOR_CORTE}" stroke-width="0.1">\n{agujeros}\n</g>\n</svg>\n')
+
+
 # --- main -----------------------------------------------------------------
+
+def guardar_imagen(pz, clave, im, caja, res, nombre, **extra):
+    archivo = os.path.join("grabado", nombre + ".png")
+    im.save(os.path.join(comun.OUT, archivo), optimize=True, transparency=1)
+    pz[clave] = {"archivo": archivo, "px_mm": res, "origen": [caja[0], caja[3]],
+                 "ancho_mm": im.width / res, "alto_mm": im.height / res, **extra}
+
+
+def silleria(grabadas, dibujos, sil, avisos):
+    """Piedras en las piezas de sillería. Devuelve (resumen, {clave atlas: imagen})."""
+    planos = {}
+    for _, _, clave, _, _ in grabadas:
+        planos.setdefault(clave, Plano(clave, sil, len(dibujos["piedras"])))
+    areas = {}
+    for pid, pz, _, _, _ in grabadas:
+        m = mascara_zona(pz["zona_grabado"], caja_zona(pz["zona_grabado"]), RES_SORPRESAS)
+        areas[pid] = m.histogram()[255] / RES_SORPRESAS ** 2
+    ids_sorpresas = [d.id for d in dibujos["sorpresas"]]
+    colocadas = elegir_sorpresas(grabadas, planos, sil, ids_sorpresas, areas) if ids_sorpresas else []
+    total, imagenes = 0, {}
+    for pid, pz, clave, cs, cz in grabadas:
+        im, caja, n_p, n_s = imagen_pieza(pz, planos[clave], cs, cz, sil, dibujos)
+        guardar_imagen(pz, "grabado_imagen", im, caja, sil["Resolucion"], pid, piedras=n_p, sorpresas=n_s)
+        total += n_p
+        imagenes[pid] = im
+    vistas = {c[4] for c in colocadas}
+    if len(vistas) < len(ids_sorpresas):
+        avisos.append(f"solo caben {len(vistas)} de las {len(ids_sorpresas)} piedras sorpresa")
+    por_id = {pz["id"]: pz for _, pz, _, _, _ in grabadas}
+    resumen = {
+        "piezas": len(grabadas), "piedras": total, "area_mm2": round(sum(areas.values())),
+        "sorpresas": [{"pieza": pid, "nombre": por_id[pid]["nombre"], "dibujo": ident,
+                       "z": round(k * sil["AltoHilada"], 1), "s": round(s0, 1)}
+                      for pid, k, s0, _, ident in colocadas],
+    }
+    print(f"Sillería: {len(grabadas)} piezas, {resumen['area_mm2'] / 1e6:.2f} m², {total} piedras "
+          f"({len(dibujos['piedras'])} dibujos) y {len(colocadas)} sorpresas "
+          f"({len(vistas)}/{len(ids_sorpresas)} dibujos).")
+    return resumen, imagenes
+
+
+def madera(piezas, dibujos, tab, res, centro):
+    """Tablones, bandas y adornos en puertas, puente y trancas (las dos caras si DosCaras)."""
+    imagenes, dibujados, caras_b = {}, 0, 0
+    for pz in piezas:
+        im, caja, n = imagen_madera(pz, pz["zona_grabado"], False, tab, res, dibujos, centro)
+        guardar_imagen(pz, "grabado_imagen", im, caja, res, pz["id"], dibujos=n)
+        imagenes[pz["id"]] = im
+        dibujados += n
+        if pz.get("dos_caras") and pz.get("zona_grabado_b"):
+            im, caja, n = imagen_madera(pz, pz["zona_grabado_b"], True, tab, res, dibujos, centro)
+            guardar_imagen(pz, "grabado_imagen_b", im, caja, res, pz["id"] + "_b", dibujos=n)
+            imagenes[pz["id"] + "_b"] = im
+            dibujados += n
+            caras_b += 1
+    print(f"Madera: {len(piezas)} piezas ({caras_b} por las dos caras), {dibujados} dibujos "
+          f"({len(dibujos['tablones'])} tablones, {len(dibujos['bandas'])} bandas y "
+          f"{len(dibujos['adornos'])} adornos dibujados).")
+    return {"piezas": len(piezas), "dos_caras": caras_b, "dibujos": dibujados}, imagenes
+
 
 def main():
     man = comun.leer_manifiesto()
     sil = man.get("silleria") or {k: v for k, (v, _, _) in comun.PARAMETROS_SILLERIA.items()}
+    tab = man.get("tablazon") or {k: v for k, (v, _, _) in comun.PARAMETROS_TABLAZON.items()}
+    p = man["parametros"]
     os.makedirs(DIR_GRABADO, exist_ok=True)
     for f in os.listdir(DIR_GRABADO):
         os.remove(os.path.join(DIR_GRABADO, f))
+    for f in os.listdir(comun.DIR_SVG):
+        if f.endswith(SUFIJO_CARA_B):
+            os.remove(os.path.join(comun.DIR_SVG, f))
     for pz in man["piezas"]:
         pz.pop("grabado_imagen", None)
+        pz.pop("grabado_imagen_b", None)
+    for h in man["hojas"]:
+        h.pop("cara_b", None)
+        h.pop("registro", None)
 
     avisos = []
-    grabadas = []
+    grabadas, de_madera = [], []
     for pz in man["piezas"]:
         if not pz["grabado"] or not pz.get("zona_grabado"):
+            continue
+        if (pz.get("trama") or "Silleria") != "Silleria":
+            de_madera.append(pz)
             continue
         marco = marco_plano(pz)
         if marco is None:
@@ -409,67 +666,55 @@ def main():
         grabadas.append((pz["id"], pz) + marco)
 
     indice = piedras_al_dia()
-    dibujos = dibujos_de(indice) if indice else None
-    if not grabadas or not dibujos or not dibujos["piedras"]:
-        if grabadas:
-            avisos.append("no hay piedras dibujadas (out/piedras): los SVG salen sin sillería")
-        man["grabado"] = {"piezas": 0, "piedras": 0, "sorpresas": [], "avisos": avisos}
-        for h in man["hojas"]:
-            insertar_capa(os.path.join(comun.DIR_SVG, h["archivo"]), capa_svg(h["archivo"], [], 0))
-        comun.escribir_manifiesto(man)
-        for a in avisos:
-            print("AVISO:", a)
-        return
-
-    planos = {}
-    for _, _, clave, _, _ in grabadas:
-        planos.setdefault(clave, Plano(clave, sil, len(dibujos["piedras"])))
-    areas = {}
-    for pid, pz, _, _, _ in grabadas:
-        m = mascara_zona(pz["zona_grabado"], caja_zona(pz["zona_grabado"]), RES_SORPRESAS)
-        areas[pid] = m.histogram()[255] / RES_SORPRESAS ** 2
-    area = sum(areas.values())
-    ids_sorpresas = [d.id for d in dibujos["sorpresas"]]
-    colocadas = elegir_sorpresas(grabadas, planos, sil, ids_sorpresas, areas) if ids_sorpresas else []
-
-    total_piedras = 0
+    dibujos = dibujos_de(indice) if indice else {t: [] for t in plantilla_piedras.HOJAS}
     imagenes = {}
-    for pid, pz, clave, cs, cz in grabadas:
-        im, caja, n_p, n_s = imagen_pieza(pz, planos[clave], cs, cz, sil, dibujos)
-        archivo = os.path.join("grabado", pid + ".png")
-        im.save(os.path.join(comun.OUT, archivo), optimize=True, transparency=1)
-        res = sil["Resolucion"]
-        pz["grabado_imagen"] = {"archivo": archivo, "px_mm": res, "origen": [caja[0], caja[3]],
-                                "ancho_mm": im.width / res, "alto_mm": im.height / res,
-                                "piedras": n_p, "sorpresas": n_s}
-        total_piedras += n_p
-        imagenes[pid] = im
-    im_atlas, entradas = atlas(imagenes, sil["Resolucion"])
-    im_atlas.save(os.path.join(DIR_GRABADO, "atlas.png"), optimize=True)
-    for pid, pz, _, _, _ in grabadas:
-        pz["grabado_imagen"]["atlas"] = [round(v, 6) for v in entradas[pid]]
+    resumen = {"piezas": 0, "piedras": 0, "sorpresas": []}
+    if grabadas and dibujos["piedras"]:
+        resumen, imagenes = silleria(grabadas, dibujos, sil, avisos)
+    elif grabadas:
+        avisos.append("no hay piedras dibujadas (out/piedras): los SVG salen sin sillería")
+    resumen["dibujos"] = {t: len(v) for t, v in dibujos.items()}
+    if de_madera and dibujos["tablones"]:
+        resumen["madera"], im_madera = madera(de_madera, dibujos, tab, sil["Resolucion"], man["castillo"]["centro"])
+        imagenes.update(im_madera)
+    elif de_madera:
+        avisos.append(f"no hay tablones dibujados (out/piedras): {len(de_madera)} piezas de madera "
+                      f"salen sin trama")
 
     por_id = {pz["id"]: pz for pz in man["piezas"]}
+    if imagenes:
+        im_atlas, entradas = atlas(imagenes, sil["Resolucion"])
+        im_atlas.save(os.path.join(DIR_GRABADO, "atlas.png"), optimize=True)
+        for clave, e in entradas.items():
+            pid, b = (clave[:-2], True) if clave.endswith("_b") else (clave, False)
+            por_id[pid]["grabado_imagen_b" if b else "grabado_imagen"]["atlas"] = [round(v, 6) for v in e]
+        resumen["atlas"] = {"archivo": os.path.join("grabado", "atlas.png"), "px_mm": ATLAS_PX_MM,
+                            "ancho": im_atlas.width, "alto": im_atlas.height}
+
+    caras_b = []
     for h in man["hojas"]:
-        insertar_capa(os.path.join(comun.DIR_SVG, h["archivo"]),
-                      capa_svg(h["archivo"], man["piezas"], man["parametros"]["AltoHoja"]))
-    vistas = {s[4] for s in colocadas}
-    if len(vistas) < len(ids_sorpresas):
-        avisos.append(f"solo caben {len(vistas)} de las {len(ids_sorpresas)} piedras sorpresa")
-    man["grabado"] = {
-        "piezas": len(grabadas), "piedras": total_piedras, "area_mm2": round(area),
-        "dibujos": {"piedras": len(dibujos["piedras"]), "sorpresas": len(ids_sorpresas)},
-        "sorpresas": [{"pieza": pid, "nombre": por_id[pid]["nombre"], "dibujo": ident,
-                       "z": round(k * sil["AltoHilada"], 1), "s": round(s0, 1)}
-                      for pid, k, s0, _, ident in colocadas],
-        "atlas": {"archivo": os.path.join("grabado", "atlas.png"), "px_mm": ATLAS_PX_MM,
-                  "ancho": im_atlas.width, "alto": im_atlas.height},
-        "avisos": avisos,
-    }
+        ruta = os.path.join(comun.DIR_SVG, h["archivo"])
+        insertar_capa(ruta, capa_svg(h["archivo"], man["piezas"], p["AltoHoja"]))
+        insertar_capa(ruta, "", "registro")
+        if not any(pz.get("grabado_imagen_b") and pz["hoja"]["archivo"] == h["archivo"]
+                   for pz in man["piezas"]):
+            continue
+        puntos = puntos_registro(ruta, p)
+        if puntos is None:
+            avisos.append(f"{h['archivo']}: no hay sitio para los agujeros de registro de la cara B")
+            continue
+        insertar_capa(ruta, capa_registro(puntos, p["AltoHoja"]), "registro")
+        h["cara_b"] = h["archivo"][:-4] + SUFIJO_CARA_B
+        h["registro"] = puntos
+        with open(os.path.join(comun.DIR_SVG, h["cara_b"]), "w", encoding="utf-8") as f:
+            f.write(svg_cara_b(h, man["piezas"], p, puntos))
+        caras_b.append(h["cara_b"])
+    resumen["caras_b"] = caras_b
+    resumen["avisos"] = avisos
+    man["grabado"] = resumen
     comun.escribir_manifiesto(man)
-    print(f"Sillería: {len(grabadas)} piezas, {area / 1e6:.2f} m², {total_piedras} piedras "
-          f"({len(dibujos['piedras'])} dibujos) y {len(colocadas)} sorpresas "
-          f"({len(vistas)}/{len(ids_sorpresas)} dibujos).")
+    if caras_b:
+        print(f"Cara B: {len(caras_b)} tableros con primera pasada ({', '.join(caras_b)}).")
     for a in avisos:
         print("AVISO:", a)
 

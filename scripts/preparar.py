@@ -41,16 +41,17 @@ def asegurar_varset_laser(doc):
     return cambios
 
 
-def asegurar_varset_silleria(doc):
+def asegurar_varset(doc, nombre_vs, parametros):
+    """Crea el VarSet `nombre_vs` y le añade los parámetros que falten (no toca los demás)."""
     cambios = 0
-    vs = fc_comun.varset(doc, "Silleria")
+    vs = fc_comun.varset(doc, nombre_vs)
     if vs is None:
-        vs = doc.addObject("App::VarSet", "VarSetSilleria")
-        vs.Label = "Silleria"
+        vs = doc.addObject("App::VarSet", "VarSet" + nombre_vs)
+        vs.Label = nombre_vs
         cambios += 1
-    for nombre, (valor, tipo, ayuda) in comun.PARAMETROS_SILLERIA.items():
+    for nombre, (valor, tipo, ayuda) in parametros.items():
         if not hasattr(vs, nombre):
-            vs.addProperty(tipo, nombre, "Silleria", ayuda)
+            vs.addProperty(tipo, nombre, nombre_vs, ayuda)
             setattr(vs, nombre, valor)
             cambios += 1
     return cambios
@@ -58,7 +59,9 @@ def asegurar_varset_silleria(doc):
 
 def main():
     doc = fc_comun.abrir_documento()
-    cambios = etiquetar.etiquetar(doc) + asegurar_varset_laser(doc) + asegurar_varset_silleria(doc)
+    cambios = etiquetar.etiquetar(doc) + asegurar_varset_laser(doc)
+    cambios += asegurar_varset(doc, "Silleria", comun.PARAMETROS_SILLERIA)
+    cambios += asegurar_varset(doc, "Tablazon", comun.PARAMETROS_TABLAZON)
     cambios += crear_puertas.actualizar(doc)
     cambios += crear_puente.actualizar(doc)
     if cambios:
