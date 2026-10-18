@@ -76,7 +76,7 @@ class Dibujo:
 
 
 def dibujos_de(indice):
-    res = {"piedras": [], "sorpresas": []}
+    res = {t: [] for t in plantilla_piedras.HOJAS}
     for p in indice["piedras"]:
         res[p["tipo"]].append(Dibujo(p))
     return res

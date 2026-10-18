@@ -19,6 +19,7 @@ DIR_PDF = os.path.join(OUT, "pdf")
 DIR_VIDEO = os.path.join(OUT, "video")
 DIR_TMP = os.path.join(OUT, "tmp")
 DIR_WEB = os.path.join(OUT, "web")
+DIR_IN = os.path.join(RAIZ, "in")   # generados a mano que sí se versionan (plantillas)
 MANIFIESTO = os.path.join(OUT, "manifest.json")
 # Fuentes de la web que no genera el build (textos, estilo y fotos reales).
 FUENTE_WEB = os.path.join(RAIZ, "web")

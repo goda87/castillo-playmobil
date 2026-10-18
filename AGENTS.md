@@ -49,6 +49,7 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 | `referencias/` | Imágenes de estilo (ver arriba). |
 | `scripts/` | Build automático (ver «Build»). |
 | `web/` | Fuentes de la web que no genera el build: `inicio.html` (descripción del proyecto), `web.ini` (enlace de YouTube del vídeo), `estilo.css` y `galeria/` (fotos y vídeos del montaje real; solo se versiona su `LEEME.md`). Ver tarea 11. |
+| `in/` | Generados a mano que sí se versionan: las plantillas para dibujar piedras y madera (`plantilla_piedras.py`). |
 | `out/` | Todo lo generado por el build. **No** se versiona (`.gitignore`); se regenera. |
 
 ```
@@ -74,7 +75,7 @@ scripts/
   animacion.py          paso 5: vídeo (Blender + ffmpeg)
   web.py                paso 5b: web estática del proyecto (python3 + ffmpeg)
   publicar_web.py       sube out/web al servidor FTP (a mano, no es un paso del build)
-  plantilla_piedras.py  plantilla A4 para dibujar a mano las piedras (tarea 8, a mano)
+  plantilla_piedras.py  plantillas A4 para dibujar a mano piedras y madera → in/ (tarea 8, a mano)
   leer_piedras.py       lee las fotos de la plantilla → out/piedras/ (tarea 8, a mano)
   validar.py            paso 6: validación de todas las salidas
 out/
@@ -487,7 +488,7 @@ Decisiones (en curso):
 
 - **Piedras dibujadas a mano** por un niño, para que el castillo sea
   personal: no se usa una textura generada. Se imprime
-  `out/pdf/plantilla-piedras.pdf` (`scripts/plantilla_piedras.py`), con una
+  `in/plantilla-piedras.pdf` (`scripts/plantilla_piedras.py`), con una
   piedra por casilla: hojas `piedras` (1 sillar × 1 hilada, proporción
   2:1) y `sorpresas` (1,5 sillares × 2 hiladas: dragones, caras,
   nombres…), dibujadas con rotulador negro. Las casillas salen en azul

@@ -1,13 +1,17 @@
-"""Plantilla imprimible para dibujar a mano las piedras de la sillería (tarea 8).
+"""Plantilla imprimible para dibujar a mano las piedras y la madera (tarea 8).
 
-La trama de piedra no se genera con una textura: la monta el script con
-piedras dibujadas a mano. Esta plantilla (A4) tiene casillas donde se dibuja
-una piedra en cada una, con rotulador negro:
+Las tramas no se generan con una textura: las monta el script con dibujos
+hechos a mano. Esta plantilla (A4) tiene casillas donde se dibuja una cosa
+en cada una, con rotulador negro:
 
 - hoja `piedras`: sillares normales (casilla de 1 sillar × 1 hilada);
 - hoja `sorpresas`: piedras especiales más grandes (1,5 sillares ×
   2 hiladas): un dragón, una cara, un nombre… que se reparten de vez en
-  cuando por los muros.
+  cuando por los muros;
+- hoja `tablones`: tablas de madera, de pie (vetas, nudos, grietas), para
+  las puertas, el puente levadizo y las trancas;
+- hoja `bandas`: bandas de hierro con clavos que cruzan los tablones;
+- hoja `adornos`: aldabas, cerraduras, escudos… uno por cara de puerta.
 
 Lo que se dibuja en negro se graba (queda más oscuro y rehundido); el
 papel blanco queda como la madera. Las casillas se imprimen en azul claro
@@ -18,7 +22,9 @@ que la plantilla y el lector nunca se desincronizan.
 
 No es un paso del build. Uso:
     python3 scripts/plantilla_piedras.py [--piedras N] [--sorpresas N]
-Salida: out/pdf/plantilla-piedras.pdf
+    python3 scripts/plantilla_piedras.py --madera [--tablones N] [--bandas N] [--adornos N]
+Salida: in/plantilla-piedras.pdf (o in/plantilla-madera.pdf con --madera); se
+versionan para poder imprimirlas sin lanzar nada.
 """
 
 import argparse
@@ -56,7 +62,53 @@ HOJAS = {
         "columnas": 2,
         "hueco": (16.0, 10.0),
     },
+    "tablones": {
+        "bits": (0, 0, 1),
+        "titulo": "Tablones de madera",
+        "subtitulo": "Wooden planks",
+        "casilla": (18.0, 110.0),     # 1 : 6, de pie (se estira al largo de la pieza)
+        "columnas": 8,
+        "hueco": (4.0, 8.0),
+    },
+    "bandas": {
+        "bits": (1, 1, 0),
+        "titulo": "Bandas de hierro",
+        "subtitulo": "Iron straps",
+        "casilla": (88.0, 12.0),      # cruzan los tablones de lado a lado
+        "columnas": 2,
+        "hueco": (8.0, 8.0),
+    },
+    "adornos": {
+        "bits": (1, 0, 1),
+        "titulo": "Adornos de las puertas",
+        "subtitulo": "Door ornaments",
+        "casilla": (40.0, 40.0),
+        "columnas": 4,
+        "hueco": (6.0, 6.0),
+    },
 }
+
+TEXTOS = {
+    "piedras": ["Dibuja UNA piedra en cada casilla con rotulador NEGRO.",
+                "Que la piedra llene casi toda la casilla y su borde sea una línea cerrada.",
+                "Dentro puedes hacer grietas, agujeros, musgo… ¡todas distintas!"],
+    "sorpresas": ["Piedras especiales: un dragón, una cara, tu nombre, un escudo…",
+                  "Dibújalas con rotulador NEGRO y con un borde cerrado alrededor.",
+                  "Saldrán de vez en cuando en los muros del castillo."],
+    "tablones": ["Dibuja UN tablón de pie en cada casilla con rotulador NEGRO.",
+                 "Borde cerrado que llene la casilla; dentro, vetas, nudos y grietas.",
+                 "Se usan en las puertas y en el puente levadizo: ¡todos distintos!"],
+    "bandas": ["Bandas de hierro que sujetan los tablones, de lado a lado.",
+               "Borde cerrado que llene la casilla; dentro, clavos (círculos) o remaches.",
+               "Pueden tener los extremos en punta, en flor, en espiral…"],
+    "adornos": ["Adornos de las puertas: aldaba, cerradura, escudo, cara de león…",
+                "Con rotulador NEGRO y un borde cerrado alrededor.",
+                "Irá uno en cada cara de las puertas."],
+}
+
+# tamaño del ejemplo de la cabecera (mm)
+EJEMPLO = {"piedras": (34.0, 17.0), "sorpresas": (30.0, 20.0), "tablones": (4.5, 27.0),
+           "bandas": (40.0, 6.0), "adornos": (20.0, 20.0)}
 
 
 def casillas(tipo):
@@ -97,7 +149,37 @@ def _texto(x, y, s, tam, color="#000", peso="normal", anchor="start", estilo="no
             f'text-anchor="{anchor}">{s}</text>')
 
 
-def _ejemplo(x, y, w, h):
+def _trazo(d, ancho=0.7):
+    return (f'<path d="{d}" fill="none" stroke="#000" stroke-width="{ancho}" '
+            f'stroke-linecap="round" stroke-linejoin="round"/>')
+
+
+def _ejemplo(tipo, x, y, w, h):
+    """Dibujo de ejemplo del tipo de hoja, con su contorno cerrado."""
+    m = 0.8
+    if tipo == "tablones":
+        x1, y1, x2, y2 = x + m, y + m, x + w - m, y + h - m
+        vetas = "".join(_trazo(f"M{x + w * f:.1f},{y1 + 1:.1f} Q{x + w * (f + 0.12):.1f},{y + h * 0.5:.1f} "
+                               f"{x + w * f:.1f},{y2 - 1:.1f}", 0.4) for f in (0.33, 0.66))
+        return (_trazo(f"M{x1},{y1} L{x2},{y1 + 0.3} L{x2 - 0.2},{y2} L{x1 + 0.1},{y2 - 0.2} Z", 0.8)
+                + vetas + f'<ellipse cx="{x + w * 0.5:.1f}" cy="{y + h * 0.3:.1f}" rx="0.8" ry="1.4" '
+                f'fill="none" stroke="#000" stroke-width="0.4"/>')
+    if tipo == "bandas":
+        x1, y1, x2, y2 = x + m, y + m, x + w - m, y + h - m
+        clavos = "".join(f'<circle cx="{x + w * f:.1f}" cy="{y + h / 2:.1f}" r="0.9" fill="#000"/>'
+                         for f in (0.12, 0.37, 0.63, 0.88))
+        return _trazo(f"M{x1 + 2},{y1} L{x2 - 2},{y1} L{x2},{y + h / 2} L{x2 - 2},{y2} "
+                      f"L{x1 + 2},{y2} L{x1},{y + h / 2} Z", 0.8) + clavos
+    if tipo == "adornos":
+        cx, cy, r = x + w / 2, y + h / 2, min(w, h) / 2 - m
+        return (f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="none" stroke="#000" stroke-width="0.8"/>'
+                f'<circle cx="{cx:.1f}" cy="{cy - r * 0.45:.1f}" r="{r * 0.18:.1f}" fill="#000"/>'
+                f'<circle cx="{cx:.1f}" cy="{cy + r * 0.15:.1f}" r="{r * 0.5:.1f}" fill="none" '
+                f'stroke="#000" stroke-width="0.7"/>')
+    return _ejemplo_piedra(x, y, w, h)
+
+
+def _ejemplo_piedra(x, y, w, h):
     """Piedra de ejemplo: contorno cerrado que llena la casilla y alguna grieta."""
     m = 1.6
     x1, y1, x2, y2 = x + m, y + m, x + w - m, y + h - m
@@ -132,22 +214,16 @@ def pagina(tipo, num, total):
     p.append(_texto(xt, 29.5, h["subtitulo"], 4, color="#666", estilo="italic"))
     p.append(_texto(ANCHO_A4 - MARGEN - LADO_MARCA - 4, 15.5, f"{num}/{total}", 3.2,
                     color="#888", anchor="end"))
-    if tipo == "piedras":
-        lineas = ["Dibuja UNA piedra en cada casilla con rotulador NEGRO.",
-                  "Que la piedra llene casi toda la casilla y su borde sea una línea cerrada.",
-                  "Dentro puedes hacer grietas, agujeros, musgo… ¡todas distintas!"]
-    else:
-        lineas = ["Piedras especiales: un dragón, una cara, tu nombre, un escudo…",
-                  "Dibújalas con rotulador NEGRO y con un borde cerrado alrededor.",
-                  "Saldrán de vez en cuando en los muros del castillo."]
-    for i, s in enumerate(lineas):
+    for i, s in enumerate(TEXTOS[tipo]):
         p.append(_texto(xt, 35 + i * 3.8, s, 2.9))
     # ejemplo, a la derecha de la cabecera
-    ew, eh = (34.0, 17.0) if tipo == "piedras" else (30.0, 20.0)
+    ew, eh = EJEMPLO[tipo]
     ex, ey = ANCHO_A4 - MARGEN - LADO_MARCA - 4 - ew, 22.0
+    if eh > 24:  # ejemplo alto (tablón): más a la izquierda, lejos del nº de página
+        ex, ey = ex - 26, 16.0
     p.append(f'<rect x="{ex}" y="{ey}" width="{ew}" height="{eh}" fill="none" '
              f'stroke="{AZUL}" stroke-width="0.4"/>')
-    p.append(_ejemplo(ex, ey, ew, eh))
+    p.append(_ejemplo(tipo, ex, ey, ew, eh))
     p.append(_texto(ex + ew / 2, ey - 1.5, "ejemplo / example", 2.4, color="#888", anchor="middle"))
 
     # casillas
@@ -166,12 +242,23 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--piedras", type=int, default=3, help="hojas de piedras normales")
     ap.add_argument("--sorpresas", type=int, default=1, help="hojas de piedras sorpresa")
+    ap.add_argument("--madera", action="store_true",
+                    help="plantilla de la madera (tablones, bandas y adornos) en vez de la de piedras")
+    ap.add_argument("--tablones", type=int, default=2, help="hojas de tablones (con --madera)")
+    ap.add_argument("--bandas", type=int, default=1, help="hojas de bandas de hierro (con --madera)")
+    ap.add_argument("--adornos", type=int, default=1, help="hojas de adornos (con --madera)")
     a = ap.parse_args()
+    if a.madera:
+        hojas = {"tablones": a.tablones, "bandas": a.bandas, "adornos": a.adornos}
+        nombre = "plantilla-madera"
+    else:
+        hojas = {"piedras": a.piedras, "sorpresas": a.sorpresas}
+        nombre = "plantilla-piedras"
 
-    tmp = os.path.join(comun.DIR_TMP, "plantilla_piedras")
+    tmp = os.path.join(comun.DIR_TMP, nombre.replace("-", "_"))
     os.makedirs(tmp, exist_ok=True)
-    os.makedirs(comun.DIR_PDF, exist_ok=True)
-    tipos = ["piedras"] * a.piedras + ["sorpresas"] * a.sorpresas
+    os.makedirs(comun.DIR_IN, exist_ok=True)
+    tipos = [t for t, n in hojas.items() for _ in range(n)]
     pdfs = []
     for n, tipo in enumerate(tipos, 1):
         svg = os.path.join(tmp, f"pagina{n:02d}.svg")
@@ -180,11 +267,10 @@ def main():
         pdf = svg[:-4] + ".pdf"
         subprocess.run(["rsvg-convert", "-f", "pdf", "-o", pdf, svg], check=True)
         pdfs.append(pdf)
-    salida = os.path.join(comun.DIR_PDF, "plantilla-piedras.pdf")
+    salida = os.path.join(comun.DIR_IN, nombre + ".pdf")
     subprocess.run(["pdfunite", *pdfs, salida], check=True)
-    n_p = len(casillas("piedras")) * a.piedras
-    n_s = len(casillas("sorpresas")) * a.sorpresas
-    print(f"{salida}: {len(tipos)} páginas, {n_p} piedras y {n_s} sorpresas")
+    cuenta = ", ".join(f"{len(casillas(t)) * n} {t}" for t, n in hojas.items())
+    print(f"{salida}: {len(tipos)} páginas ({cuenta})")
 
 
 if __name__ == "__main__":

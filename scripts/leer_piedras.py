@@ -27,7 +27,8 @@ Salida (en `out/piedras/`, se regenera):
 Las fotos no se versionan. El paso `grabado` del build lo lanza solo si las
 fotos (o este script) son más nuevas que `out/piedras/indice.json`. A mano:
     python3 scripts/leer_piedras.py [FOTO|CARPETA ...]
-Sin argumentos lee las imágenes de `referencias/piedras*/`.
+Sin argumentos lee las imágenes de `referencias/piedras*/` y `referencias/madera*/`
+(el tipo de cada hoja lo dicen sus cuadraditos, da igual la carpeta).
 """
 
 import argparse
@@ -434,8 +435,9 @@ def fotos_de(rutas):
 
 
 def fotos_por_defecto():
-    """Imágenes de `referencias/piedras*/`."""
-    return fotos_de(sorted(glob.glob(os.path.join(comun.RAIZ, "referencias", "piedras*"))))
+    """Imágenes de `referencias/piedras*/` y `referencias/madera*/`."""
+    return fotos_de(sorted(glob.glob(os.path.join(comun.RAIZ, "referencias", "piedras*"))
+                           + glob.glob(os.path.join(comun.RAIZ, "referencias", "madera*"))))
 
 
 def leer(fotos):
@@ -479,8 +481,8 @@ def leer(fotos):
               + ", ".join(f"{v} {k}" for k, v in sorted(cuenta.items())))
     comun.escribir_json(os.path.join(DIR_PIEDRAS, "indice.json"),
                         {"px_mm": PX_MM, "piedras": indice})
-    n_p = sum(1 for p in indice if p["tipo"] == "piedras")
-    print(f"{DIR_PIEDRAS}: {n_p} piedras y {len(indice) - n_p} sorpresas")
+    cuenta = {t: sum(1 for p in indice if p["tipo"] == t) for t in pl.HOJAS}
+    print(f"{DIR_PIEDRAS}: " + ", ".join(f"{n} {t}" for t, n in cuenta.items() if n))
     return errores
 
 
