@@ -54,6 +54,12 @@ def expresion_grosor(obj):
 
 def anadir(obj, tipo, nombre, doc, valor, opciones=TIPOS):
     if nombre in obj.PropertiesList:
+        # una enumeración ya creada recibe las opciones nuevas (p. ej. tramas nuevas)
+        if tipo == "App::PropertyEnumeration" and obj.getEnumerationsOfProperty(nombre) != opciones:
+            actual = getattr(obj, nombre)
+            setattr(obj, nombre, opciones)
+            setattr(obj, nombre, actual if actual in opciones else valor)
+            return True
         return False
     obj.addProperty(tipo, nombre, GRUPO, doc)
     if tipo == "App::PropertyEnumeration":

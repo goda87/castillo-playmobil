@@ -11,7 +11,15 @@ en cada una, con rotulador negro:
 - hoja `tablones`: tablas de madera, de pie (vetas, nudos, grietas), para
   las puertas, el puente levadizo y las trancas;
 - hoja `bandas`: bandas de hierro con clavos que cruzan los tablones;
-- hoja `adornos`: aldabas, cerraduras, escudos… uno por cara de puerta.
+- hoja `adornos`: aldabas, cerraduras, escudos… uno por cara de puerta;
+- hoja `losas`: losas del suelo vistas desde arriba (casilla cuadrada),
+  para la base, la terraza y los techos de las torres;
+- hoja `losas_especiales`: losas grandes (2 × 2 losas): una rosa de los
+  vientos, una trampilla, un escudo, una rayuela… que salen de vez en
+  cuando en los suelos de losas.
+
+La tarima de los suelos interiores usa los tablones de la plantilla de
+madera.
 
 Lo que se dibuja en negro se graba (queda más oscuro y rehundido); el
 papel blanco queda como la madera. Las casillas se imprimen en azul claro
@@ -23,8 +31,10 @@ que la plantilla y el lector nunca se desincronizan.
 No es un paso del build. Uso:
     python3 scripts/plantilla_piedras.py [--piedras N] [--sorpresas N]
     python3 scripts/plantilla_piedras.py --madera [--tablones N] [--bandas N] [--adornos N]
-Salida: in/plantilla-piedras.pdf (o in/plantilla-madera.pdf con --madera); se
-versionan para poder imprimirlas sin lanzar nada.
+    python3 scripts/plantilla_piedras.py --suelos [--losas N] [--especiales N]
+Salida: in/plantilla-piedras.pdf (in/plantilla-madera.pdf con --madera,
+in/plantilla-suelos.pdf con --suelos); se versionan para poder imprimirlas
+sin lanzar nada.
 """
 
 import argparse
@@ -86,6 +96,22 @@ HOJAS = {
         "columnas": 4,
         "hueco": (6.0, 6.0),
     },
+    "losas": {
+        "bits": (0, 1, 1),
+        "titulo": "Losas del suelo",
+        "subtitulo": "Floor flagstones",
+        "casilla": (40.0, 40.0),      # 1 : 1 (se estira al largo de cada losa)
+        "columnas": 4,
+        "hueco": (6.0, 6.0),
+    },
+    "losas_especiales": {
+        "bits": (1, 1, 1),
+        "titulo": "Losas especiales",
+        "subtitulo": "Special flagstones",
+        "casilla": (58.0, 58.0),      # 1 : 1 (2 × 2 losas)
+        "columnas": 3,
+        "hueco": (8.0, 9.0),
+    },
 }
 
 TEXTOS = {
@@ -104,11 +130,18 @@ TEXTOS = {
     "adornos": ["Adornos de las puertas: aldaba, cerradura, escudo, cara de león…",
                 "Con rotulador NEGRO y un borde cerrado alrededor.",
                 "Irá uno en cada cara de las puertas."],
+    "losas": ["Dibuja UNA losa del suelo en cada casilla con rotulador NEGRO.",
+              "Que llene casi toda la casilla y su borde sea una línea cerrada.",
+              "Dentro, grietas, piedrecitas, hierbas… ¡todas distintas!"],
+    "losas_especiales": ["Losas especiales: rosa de los vientos, trampilla, escudo, rayuela…",
+                         "Con rotulador NEGRO y un borde cerrado alrededor.",
+                         "Saldrán de vez en cuando en los suelos de piedra."],
 }
 
 # tamaño del ejemplo de la cabecera (mm)
 EJEMPLO = {"piedras": (34.0, 17.0), "sorpresas": (30.0, 20.0), "tablones": (4.5, 27.0),
-           "bandas": (40.0, 6.0), "adornos": (20.0, 20.0)}
+           "bandas": (40.0, 6.0), "adornos": (20.0, 20.0), "losas": (17.0, 17.0),
+           "losas_especiales": (20.0, 20.0)}
 
 
 def casillas(tipo):
@@ -170,7 +203,7 @@ def _ejemplo(tipo, x, y, w, h):
                          for f in (0.12, 0.37, 0.63, 0.88))
         return _trazo(f"M{x1 + 2},{y1} L{x2 - 2},{y1} L{x2},{y + h / 2} L{x2 - 2},{y2} "
                       f"L{x1 + 2},{y2} L{x1},{y + h / 2} Z", 0.8) + clavos
-    if tipo == "adornos":
+    if tipo in ("adornos", "losas_especiales"):
         cx, cy, r = x + w / 2, y + h / 2, min(w, h) / 2 - m
         return (f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="none" stroke="#000" stroke-width="0.8"/>'
                 f'<circle cx="{cx:.1f}" cy="{cy - r * 0.45:.1f}" r="{r * 0.18:.1f}" fill="#000"/>'
@@ -247,8 +280,15 @@ def main():
     ap.add_argument("--tablones", type=int, default=2, help="hojas de tablones (con --madera)")
     ap.add_argument("--bandas", type=int, default=1, help="hojas de bandas de hierro (con --madera)")
     ap.add_argument("--adornos", type=int, default=1, help="hojas de adornos (con --madera)")
+    ap.add_argument("--suelos", action="store_true",
+                    help="plantilla de los suelos (losas y losas especiales) en vez de la de piedras")
+    ap.add_argument("--losas", type=int, default=2, help="hojas de losas (con --suelos)")
+    ap.add_argument("--especiales", type=int, default=1, help="hojas de losas especiales (con --suelos)")
     a = ap.parse_args()
-    if a.madera:
+    if a.suelos:
+        hojas = {"losas": a.losas, "losas_especiales": a.especiales}
+        nombre = "plantilla-suelos"
+    elif a.madera:
         hojas = {"tablones": a.tablones, "bandas": a.bandas, "adornos": a.adornos}
         nombre = "plantilla-madera"
     else:

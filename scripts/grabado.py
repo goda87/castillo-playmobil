@@ -1,4 +1,8 @@
-"""Paso 2b: trama de sillería grabada con las piedras dibujadas a mano (tarea 8).
+"""Paso 2b: tramas grabadas con los dibujos hechos a mano (tarea 8).
+
+Sillería en muros y torres (abajo), madera en puertas, puente y trancas y
+losas o tarima en los suelos (por la cara de arriba, en hiladas por el
+plano del suelo, como la sillería; las losas especiales son las sorpresas).
 
 Lee el manifiesto (`zona_grabado` de cada pieza con `Grabado`, que calcula
 exportar_svg.py) y las piedras de `out/piedras/` (leer_piedras.py; si las
@@ -130,8 +134,9 @@ class Plano:
         while self.llaga(k, n) < s_max:
             tramos.append([self.llaga(k, n), self.llaga(k, n + 1), n])
             n += 1
+        hiladas = self.sil.get("HiladasSorpresa", 2)
         for hk, s0, s1, _ in self.sorpresas:
-            if k not in (hk, hk + 1):
+            if not hk <= k < hk + hiladas:
                 continue
             nuevos = []
             for a, b, m in tramos:
@@ -198,9 +203,14 @@ def mascara_zona(zona, caja, res):
 # --- sorpresas ------------------------------------------------------------
 
 def elegir_sorpresas(grabadas, planos, sil, ids_sorpresas, areas):
-    """Reparte las sorpresas por los planos. Devuelve [(pid, hilada, s0, s1, id)]."""
+    """Reparte las sorpresas por los planos. Devuelve [(pid, hilada, s0, s1, id)].
+
+    Una sorpresa mide `AnchoSorpresa` sillares × `HiladasSorpresa` hiladas
+    (1,5 × 2 en la sillería, 2 × 2 en las losas).
+    """
     largo, alto = sil["LargoSillar"], sil["AltoHilada"]
-    ancho = 1.5 * largo
+    ancho = sil.get("AnchoSorpresa", 1.5) * largo
+    hiladas = sil.get("HiladasSorpresa", 2)
     area_total = sum(areas.values())
     candidatos = []
     for pid, pz, clave, cs, cz in grabadas:
@@ -215,7 +225,7 @@ def elegir_sorpresas(grabadas, planos, sil, ids_sorpresas, areas):
                 s0 = plano.llaga(k, n)
                 n += 1
                 bx0, bx1 = s0 - cs, s0 + ancho - cs
-                by0, by1 = k * alto - cz, (k + 2) * alto - cz
+                by0, by1 = k * alto - cz, (k + hiladas) * alto - cz
                 if bx0 < x0 or by0 < y0 or by1 > y1:
                     continue
                 trozo = mascara.crop((math.floor((bx0 - x0) * RES_SORPRESAS),
@@ -318,9 +328,15 @@ class Lienzo:
         return final.point(lambda v: 255 if v > 127 else 0, "1")
 
 
-def imagen_pieza(pz, plano, cs, cz, sil, dibujos):
-    """Sillería: (imagen 1 bit, caja local, nº de piedras, nº de sorpresas)."""
+def imagen_pieza(pz, plano, cs, cz, sil, normales, especiales, girar=False):
+    """Hiladas de dibujos: (imagen 1 bit, caja local, nº de piedras, nº de sorpresas).
+
+    `normales` llenan las hiladas y `especiales` van en los huecos de las
+    sorpresas del plano. girar: los dibujos están de pie (tablones) y se
+    tumban a lo largo de la hilada.
+    """
     alto, junta = sil["AltoHilada"], sil["Junta"]
+    hiladas = sil.get("HiladasSorpresa", 2)
     lz = Lienzo(pz["zona_grabado"], sil["Resolucion"])
     x0, y0, x1, y1 = lz.caja
     piedras = sorpresas = 0
@@ -328,12 +344,12 @@ def imagen_pieza(pz, plano, cs, cz, sil, dibujos):
         by0, by1 = k * alto - cz + junta / 2, (k + 1) * alto - cz - junta / 2
         for s0, s1, n in plano.sillares(k, x0 + cs, x1 + cs):
             i, voltear = plano.piedra(k, n)
-            lz.pegar(dibujos["piedras"][i], s0 - cs + junta / 2, by0, s1 - cs - junta / 2, by1, voltear)
+            lz.pegar(normales[i], s0 - cs + junta / 2, by0, s1 - cs - junta / 2, by1, voltear, girar)
             piedras += 1
-    por_id = {d.id: d for d in dibujos["sorpresas"]}
+    por_id = {d.id: d for d in especiales}
     for k, s0, s1, ident in plano.sorpresas:
         bx0, bx1 = s0 - cs + junta / 2, s1 - cs - junta / 2
-        by0, by1 = k * alto - cz + junta / 2, (k + 2) * alto - cz - junta / 2
+        by0, by1 = k * alto - cz + junta / 2, (k + hiladas) * alto - cz - junta / 2
         if bx1 < x0 or bx0 > x1 or by1 < y0 or by0 > y1:
             continue
         lz.pegar(por_id[ident], bx0, by0, bx1, by1)
@@ -422,6 +438,136 @@ def imagen_madera(pz, zona, cara_b, tab, res, dibujos, centro):
                  voltear=cara_b, girar=girar, tapar=True)
         n += 1
     return lz.imagen(), lz.caja, n
+
+
+# --- suelos (losas y tarima) -------------------------------------------------
+
+# (eje s, eje z) del plano en el castillo: las losas siempre en X/Y, así
+# siguen de un suelo a otro; la tarima, a lo largo del lado largo del suelo.
+EJES_X = ((1, 0, 0), (0, 1, 0))
+EJES_Y = ((0, 1, 0), (-1, 0, 0))
+GIROS = [None, Image.FLIP_LEFT_RIGHT, Image.FLIP_TOP_BOTTOM, Image.ROTATE_90,
+         Image.ROTATE_180, Image.ROTATE_270, Image.TRANSPOSE, Image.TRANSVERSE]
+
+
+def _columnas(pz):
+    m = pz["colocacion"]
+    return [[m[i][j] for i in range(3)] for j in range(4)]   # ejes local x, y, z y origen
+
+
+def eje_tarima(pz):
+    """EJES_X o EJES_Y: las tablas van a lo largo del lado más largo del suelo en el castillo."""
+    lx, ly, _, _ = _columnas(pz)
+    x0, y0, _, x1, y1, _ = pz["bbox_local"]
+    en_x = abs(lx[0]) * (x1 - x0) + abs(ly[0]) * (y1 - y0)
+    en_y = abs(lx[1]) * (x1 - x0) + abs(ly[1]) * (y1 - y0)
+    return EJES_X if en_x >= en_y else EJES_Y
+
+
+def marco_suelo(pz, ejes):
+    """(clave del plano, cs, cz, a) de un suelo con la cara grabada arriba; None si no lo es.
+
+    En el plano s = a11·x + a12·y + cs, z = a21·x + a22·y + cz (x, y
+    locales); los a son 0 o ±1 porque los suelos van a escuadra.
+    """
+    lx, ly, lz, o = _columnas(pz)
+    if abs(lz[2] - 1) > 1e-6:
+        return None
+    ex, ey = ejes
+    dot = lambda u, v: sum(p * q for p, q in zip(u, v))  # noqa: E731
+    a = tuple(dot(u, e) for e in (ex, ey) for u in (lx, ly))
+    if any(min(abs(v), abs(abs(v) - 1)) > 1e-6 for v in a):
+        return None
+    a = tuple(round(v) for v in a)
+    t = [lz[i] * pz["grosor"] + o[i] for i in range(3)]
+    return f"{t[2]:.1f}|{ex}", dot(t, ex), dot(t, ey), a
+
+
+def zona_en_plano(zona, a):
+    def f(pts):
+        return [[a[0] * x + a[1] * y, a[2] * x + a[3] * y] for x, y in pts]
+    return [{"exterior": f(z["exterior"]), "huecos": [f(h) for h in z["huecos"]]} for z in zona]
+
+
+def a_local(im, caja, a, res):
+    """Imagen hecha en el plano (s a la derecha, z arriba) → en coordenadas locales (x, y).
+
+    Devuelve (imagen, caja local). La inversa de `a` es su traspuesta: x =
+    a11·p + a21·q, y = a12·p + a22·q; el giro de PIL que lleva la derecha
+    del plano a (a11, −a12) y su abajo a (−a21, a22) se busca probándolos.
+    """
+    derecha, abajo = (a[0], -a[1]), (-a[2], a[3])
+    prueba = Image.new("L", (3, 2), 0)
+    for v, xy in ((1, (0, 0)), (2, (1, 0)), (3, (0, 1))):
+        prueba.putpixel(xy, v)
+    for op in GIROS:
+        t = prueba if op is None else prueba.transpose(op)
+        donde = {t.getpixel((c, r)): (c, r) for c in range(t.width) for r in range(t.height)}
+        if ((donde[2][0] - donde[1][0], donde[2][1] - donde[1][1]) == derecha
+                and (donde[3][0] - donde[1][0], donde[3][1] - donde[1][1]) == abajo):
+            break
+    else:
+        raise RuntimeError(f"no hay giro de imagen para {a}")
+    p0, q1 = caja[0], caja[3]
+    p1, q0 = p0 + im.width / res, q1 - im.height / res
+    esquinas = [(a[0] * p + a[2] * q, a[1] * p + a[3] * q) for p in (p0, p1) for q in (q0, q1)]
+    xs, ys = [e[0] for e in esquinas], [e[1] for e in esquinas]
+    return (im if op is None else im.transpose(op)), (min(xs), min(ys), max(xs), max(ys))
+
+
+def suelos(piezas, dibujos, sil, sue, avisos):
+    """Losas (con especiales de 2 × 2) y tarima en los suelos. Devuelve (resumen, imágenes)."""
+    res = sil["Resolucion"]
+    base = {"Junta": sil["Junta"], "Semilla": sue["Semilla"], "Resolucion": res}
+    tramas = {
+        "Losas": (dibujos["losas"], dibujos["losas_especiales"], False, dict(
+            base, AltoHilada=sue["LadoLosa"], LargoSillar=sue["LadoLosa"],
+            VariacionLargo=sue["VariacionLosa"], SorpresasPorM2=sue["EspecialesPorM2"],
+            AnchoSorpresa=2, HiladasSorpresa=2)),
+        "Tarima": (dibujos["tablones"], [], True, dict(
+            base, AltoHilada=sue["AnchoTabla"], LargoSillar=sue["LargoTabla"],
+            VariacionLargo=sue["VariacionTabla"], SorpresasPorM2=0)),
+    }
+    resumen, imagenes = {}, {}
+    for trama, (normales, especiales, girar, par) in tramas.items():
+        lista = [pz for pz in piezas if pz["trama"] == trama]
+        if not lista:
+            continue
+        if not normales:
+            avisos.append(f"no hay {comun.DIBUJOS_TRAMA[trama]} dibujados (out/piedras): "
+                          f"{len(lista)} suelos de {trama.lower()} salen sin trama")
+            continue
+        grabadas, giros = [], {}
+        for pz in lista:
+            marco = marco_suelo(pz, EJES_X if trama == "Losas" else eje_tarima(pz))
+            if marco is None:
+                avisos.append(f"{pz['id']} ({pz['nombre']}): solo se graban suelos horizontales "
+                              f"y a escuadra, por la cara de arriba")
+                continue
+            clave, cs, cz, a = marco
+            giros[pz["id"]] = (pz, a)
+            en_plano = {"id": pz["id"], "nombre": pz["nombre"], "zona_grabado": zona_en_plano(pz["zona_grabado"], a)}
+            grabadas.append((pz["id"], en_plano, clave, cs, cz))
+        hechas, colocadas, areas = montar(grabadas, normales, especiales, par, f"Suelos de {trama.lower()}", girar)
+        n_normales = 0
+        for pid, (im, caja, n_p, n_s) in hechas.items():
+            pz, a = giros[pid]
+            im, caja = a_local(im, caja, a, res)
+            guardar_imagen(pz, "grabado_imagen", im, caja, res, pid, dibujos=n_p, especiales=n_s)
+            imagenes[pid] = im
+            n_normales += n_p
+        vistas = {c[4] for c in colocadas}
+        if len(vistas) < len(especiales):
+            avisos.append(f"solo caben {len(vistas)} de las {len(especiales)} losas especiales")
+        resumen[trama.lower()] = {
+            "piezas": len(hechas), "dibujos": n_normales, "area_mm2": round(sum(areas.values())),
+            "especiales": [{"pieza": pid, "nombre": giros[pid][0]["nombre"], "dibujo": ident}
+                           for pid, _, _, _, ident in colocadas]}
+        print(f"Suelos de {trama.lower()}: {len(hechas)} piezas, {sum(areas.values()) / 1e6:.2f} m², "
+              f"{n_normales} {'losas' if trama == 'Losas' else 'tablas'} ({len(normales)} dibujos)"
+              + (f" y {len(colocadas)} especiales ({len(vistas)}/{len(especiales)} dibujos)"
+                 if trama == "Losas" else "") + ".")
+    return resumen, imagenes
 
 
 # --- atlas para Blender ------------------------------------------------------
@@ -580,23 +726,37 @@ def guardar_imagen(pz, clave, im, caja, res, nombre, **extra):
                  "ancho_mm": im.width / res, "alto_mm": im.height / res, **extra}
 
 
-def silleria(grabadas, dibujos, sil, avisos):
-    """Piedras en las piezas de sillería. Devuelve (resumen, {clave atlas: imagen})."""
+def montar(grabadas, normales, especiales, sil, tarea, girar=False):
+    """Hiladas de dibujos con sorpresas en `grabadas` [(pid, pz, clave del plano, cs, cz)].
+
+    Devuelve ({pid: (imagen, caja, nº normales, nº especiales)}, sorpresas
+    colocadas [(pid, hilada, s0, s1, id)], {pid: área grabada en mm²}).
+    """
     planos = {}
     for _, _, clave, _, _ in grabadas:
-        planos.setdefault(clave, Plano(clave, sil, len(dibujos["piedras"])))
+        planos.setdefault(clave, Plano(clave, sil, len(normales)))
     areas = {}
     for pid, pz, _, _, _ in grabadas:
         m = mascara_zona(pz["zona_grabado"], caja_zona(pz["zona_grabado"]), RES_SORPRESAS)
         areas[pid] = m.histogram()[255] / RES_SORPRESAS ** 2
-    ids_sorpresas = [d.id for d in dibujos["sorpresas"]]
-    colocadas = elegir_sorpresas(grabadas, planos, sil, ids_sorpresas, areas) if ids_sorpresas else []
+    ids = [d.id for d in especiales]
+    colocadas = elegir_sorpresas(grabadas, planos, sil, ids, areas) if ids else []
+    hechas = {}
+    for pid, pz, clave, cs, cz in comun.progreso(grabadas, tarea, detalle=lambda g: g[1]["nombre"]):
+        hechas[pid] = imagen_pieza(pz, planos[clave], cs, cz, sil, normales, especiales, girar)
+    return hechas, colocadas, areas
+
+
+def silleria(grabadas, dibujos, sil, avisos):
+    """Piedras en las piezas de sillería. Devuelve (resumen, {clave atlas: imagen})."""
+    hechas, colocadas, areas = montar(grabadas, dibujos["piedras"], dibujos["sorpresas"], sil, "Sillería")
     total, imagenes = 0, {}
-    for pid, pz, clave, cs, cz in comun.progreso(grabadas, "Sillería", detalle=lambda g: g[1]["nombre"]):
-        im, caja, n_p, n_s = imagen_pieza(pz, planos[clave], cs, cz, sil, dibujos)
+    for pid, pz, _, _, _ in grabadas:
+        im, caja, n_p, n_s = hechas[pid]
         guardar_imagen(pz, "grabado_imagen", im, caja, sil["Resolucion"], pid, piedras=n_p, sorpresas=n_s)
         total += n_p
         imagenes[pid] = im
+    ids_sorpresas = [d.id for d in dibujos["sorpresas"]]
     vistas = {c[4] for c in colocadas}
     if len(vistas) < len(ids_sorpresas):
         avisos.append(f"solo caben {len(vistas)} de las {len(ids_sorpresas)} piedras sorpresa")
@@ -637,6 +797,7 @@ def main():
     man = comun.leer_manifiesto()
     sil = man.get("silleria") or {k: v for k, (v, _, _) in comun.PARAMETROS_SILLERIA.items()}
     tab = man.get("tablazon") or {k: v for k, (v, _, _) in comun.PARAMETROS_TABLAZON.items()}
+    sue = man.get("suelos") or {k: v for k, (v, _, _) in comun.PARAMETROS_SUELOS.items()}
     p = man["parametros"]
     os.makedirs(DIR_GRABADO, exist_ok=True)
     for f in os.listdir(DIR_GRABADO):
@@ -652,9 +813,12 @@ def main():
         h.pop("registro", None)
 
     avisos = []
-    grabadas, de_madera = [], []
+    grabadas, de_madera, de_suelo = [], [], []
     for pz in man["piezas"]:
         if not pz["grabado"] or not pz.get("zona_grabado"):
+            continue
+        if pz.get("trama") in comun.TRAMAS_SUELO:
+            de_suelo.append(pz)
             continue
         if (pz.get("trama") or "Silleria") != "Silleria":
             de_madera.append(pz)
@@ -680,6 +844,10 @@ def main():
     elif de_madera:
         avisos.append(f"no hay tablones dibujados (out/piedras): {len(de_madera)} piezas de madera "
                       f"salen sin trama")
+
+    if de_suelo:
+        resumen["suelos"], im_suelos = suelos(de_suelo, dibujos, sil, sue, avisos)
+        imagenes.update(im_suelos)
 
     por_id = {pz["id"]: pz for pz in man["piezas"]}
     if imagenes:

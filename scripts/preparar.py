@@ -62,6 +62,7 @@ def main():
     cambios = etiquetar.etiquetar(doc) + asegurar_varset_laser(doc)
     cambios += asegurar_varset(doc, "Silleria", comun.PARAMETROS_SILLERIA)
     cambios += asegurar_varset(doc, "Tablazon", comun.PARAMETROS_TABLAZON)
+    cambios += asegurar_varset(doc, "Suelos", comun.PARAMETROS_SUELOS)
     cambios += crear_puertas.actualizar(doc)
     cambios += crear_puente.actualizar(doc)
     if cambios:

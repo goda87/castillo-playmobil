@@ -243,8 +243,7 @@ def validar_grabado(inf, man, formas):
     dibujos = gr.get("dibujos", {})
     # sin cara libre (ya avisado en el paso svg) no hay nada que grabar
     sin = [x for x in grabadas if not x.get("grabado_imagen") and x.get("zona_grabado")]
-    sin_dibujos = [x for x in sin if not dibujos.get(
-        "piedras" if (x.get("trama") or "Silleria") == "Silleria" else "tablones")]
+    sin_dibujos = [x for x in sin if not dibujos.get(comun.DIBUJOS_TRAMA[x.get("trama") or "Silleria"])]
     if sin_dibujos:
         inf.avisos.append(f"grabado: {len(sin_dibujos)} piezas sin trama porque faltan sus dibujos")
     sin = [x["nombre"] for x in sin if x not in sin_dibujos]
@@ -316,6 +315,10 @@ def validar_grabado(inf, man, formas):
     if gr.get("madera"):
         texto += (f"; madera en {gr['madera']['piezas']} piezas "
                   f"({gr['madera']['dos_caras']} por las dos caras)")
+    for trama, su in gr.get("suelos", {}).items():
+        texto += f"; {trama} en {su['piezas']} suelos"
+        if trama == "losas":
+            texto += f" ({len(su['especiales'])} especiales)"
     inf.ok.append(texto)
     for a in gr.get("avisos", []):
         inf.avisos.append("grabado: " + a)

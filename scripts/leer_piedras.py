@@ -27,7 +27,7 @@ Salida (en `out/piedras/`, se regenera):
 Las fotos no se versionan. El paso `grabado` del build lo lanza solo si las
 fotos (o este script) son más nuevas que `out/piedras/indice.json`. A mano:
     python3 scripts/leer_piedras.py [FOTO|CARPETA ...]
-Sin argumentos lee las imágenes de `referencias/piedras*/` y `referencias/madera*/`
+Sin argumentos lee las imágenes de `referencias/piedras*/`, `madera*/` y `suelos*/`
 (el tipo de cada hoja lo dicen sus cuadraditos, da igual la carpeta).
 """
 
@@ -435,9 +435,9 @@ def fotos_de(rutas):
 
 
 def fotos_por_defecto():
-    """Imágenes de `referencias/piedras*/` y `referencias/madera*/`."""
-    return fotos_de(sorted(glob.glob(os.path.join(comun.RAIZ, "referencias", "piedras*"))
-                           + glob.glob(os.path.join(comun.RAIZ, "referencias", "madera*"))))
+    """Imágenes de `referencias/piedras*/`, `referencias/madera*/` y `referencias/suelos*/`."""
+    return fotos_de(sorted(c for patron in ("piedras*", "madera*", "suelos*")
+                           for c in glob.glob(os.path.join(comun.RAIZ, "referencias", patron))))
 
 
 def leer(fotos):

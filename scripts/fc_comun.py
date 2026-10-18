@@ -99,6 +99,10 @@ def parametros_tablazon(doc):
     return parametros_varset(doc, "Tablazon", comun.PARAMETROS_TABLAZON)
 
 
+def parametros_suelos(doc):
+    return parametros_varset(doc, "Suelos", comun.PARAMETROS_SUELOS)
+
+
 def parametros_varset(doc, nombre, defectos):
     """Valores del VarSet `nombre` (o los de `defectos` si falta alguno)."""
     vs = varset(doc, nombre)

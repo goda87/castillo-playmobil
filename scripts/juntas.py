@@ -493,7 +493,10 @@ def main():
     salida = []
     for x in comun.progreso(piezas, "Exportando piezas (cara grabada, BREP, STL)", detalle=lambda x: x["nombre"]):
         final = finales[x["id"]]
-        n_grabado = fc_comun.cara_grabada(final, centro, rayos) if x["grabado"] else None
+        if x["grabado"] and x["trama"] in comun.TRAMAS_SUELO:
+            n_grabado = V(0, 0, 1)   # los suelos, por arriba (por abajo, la base da a la mesa)
+        else:
+            n_grabado = fc_comun.cara_grabada(final, centro, rayos) if x["grabado"] else None
         pl, n_arriba = fc_comun.marco_local(final, centro, n_grabado)
         n_int = fc_comun.normal_interior(final, centro)
         local = fc_comun.a_local(final, pl)
@@ -523,6 +526,7 @@ def main():
         "parametros": p,
         "silleria": fc_comun.parametros_silleria(doc),
         "tablazon": fc_comun.parametros_tablazon(doc),
+        "suelos": fc_comun.parametros_suelos(doc),
         "castillo": {"bbox": [bb.XMin, bb.YMin, bb.ZMin, bb.XMax, bb.YMax, bb.ZMax],
                      "centro": vec(centro)},
         "piezas": salida,

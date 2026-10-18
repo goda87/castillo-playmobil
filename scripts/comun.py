@@ -65,7 +65,14 @@ PARAMETROS_SILLERIA = {
 #   Puerta    tablones dibujados de pie, dos bandas de hierro y un adorno
 #   Tablero   tablones atravesados (perpendiculares al lado largo) y dos bandas
 #   Viga      un solo tablón a lo largo de la pieza (trancas)
-TRAMAS = ["Silleria", "Puerta", "Tablero", "Viga"]
+#   Losas     losas de piedra dibujadas, a matajunta, con alguna especial (suelos exteriores)
+#   Tarima    tablones dibujados a lo largo del suelo, a matajunta (suelos interiores)
+TRAMAS = ["Silleria", "Puerta", "Tablero", "Viga", "Losas", "Tarima"]
+# Suelos: siempre se graba la cara de arriba (la que pisan las figuras).
+TRAMAS_SUELO = ("Losas", "Tarima")
+# Hoja de la plantilla con los dibujos que necesita cada trama
+DIBUJOS_TRAMA = {"Silleria": "piedras", "Puerta": "tablones", "Tablero": "tablones",
+                 "Viga": "tablones", "Losas": "losas", "Tarima": "tablones"}
 
 # VarSet `Tablazon`: trama de madera de puertas, puente y trancas (tarea 8)
 PARAMETROS_TABLAZON = {
@@ -78,6 +85,19 @@ PARAMETROS_TABLAZON = {
     "LadoAdorno": (16.0, "App::PropertyLength", "Lado máximo del adorno de las puertas (mm)"),
     "AlturaAdorno": (0.5, "App::PropertyFloat",
                      "Altura del adorno, en fracción del largo de los tablones (desde abajo)"),
+    "Semilla": (1, "App::PropertyInteger", "Semilla del reparto de dibujos (mismo valor = misma trama)"),
+}
+# VarSet `Suelos`: losas y tarima de los suelos (tarea 8)
+PARAMETROS_SUELOS = {
+    "LadoLosa": (21.0, "App::PropertyLength", "Lado medio de cada losa (mm)"),
+    "VariacionLosa": (0.25, "App::PropertyFloat",
+                      "Variación del largo de las losas, en fracción (0 = todas cuadradas)"),
+    "EspecialesPorM2": (6.0, "App::PropertyFloat",
+                        "Losas especiales (2 × 2 losas) por m² (como mínimo, una de cada dibujo)"),
+    "AnchoTabla": (8.0, "App::PropertyLength", "Ancho de las tablas de la tarima (mm)"),
+    "LargoTabla": (64.0, "App::PropertyLength", "Largo medio de las tablas de la tarima (mm)"),
+    "VariacionTabla": (0.3, "App::PropertyFloat",
+                       "Variación del largo de las tablas, en fracción (0 = todas iguales)"),
     "Semilla": (1, "App::PropertyInteger", "Semilla del reparto de dibujos (mismo valor = misma trama)"),
 }
 # Mínimo obligatorio entre piezas que no comparten línea de corte: si el

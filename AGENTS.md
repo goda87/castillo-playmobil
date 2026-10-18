@@ -49,7 +49,7 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 | `referencias/` | Imágenes de estilo (ver arriba). |
 | `scripts/` | Build automático (ver «Build»). |
 | `web/` | Fuentes de la web que no genera el build: `inicio.html` (descripción del proyecto), `web.ini` (enlace de YouTube del vídeo), `estilo.css` y `galeria/` (fotos y vídeos del montaje real; solo se versiona su `LEEME.md`). Ver tarea 11. |
-| `in/` | Generados a mano que sí se versionan: las plantillas para dibujar piedras y madera (`plantilla_piedras.py`). |
+| `in/` | Generados a mano que sí se versionan: las plantillas para dibujar piedras, madera y suelos (`plantilla_piedras.py`). |
 | `out/` | Todo lo generado por el build. **No** se versiona (`.gitignore`); se regenera. |
 
 ```
@@ -75,7 +75,7 @@ scripts/
   animacion.py          paso 5: vídeo (Blender + ffmpeg)
   web.py                paso 5b: web estática del proyecto (python3 + ffmpeg)
   publicar_web.py       sube out/web al servidor FTP (a mano, no es un paso del build)
-  plantilla_piedras.py  plantillas A4 para dibujar a mano piedras y madera → in/ (tarea 8, a mano)
+  plantilla_piedras.py  plantillas A4 para dibujar a mano piedras, madera y suelos → in/ (tarea 8, a mano)
   leer_piedras.py       lee las fotos de la plantilla → out/piedras/ (tarea 8, a mano)
   validar.py            paso 6: validación de todas las salidas
 out/
@@ -173,6 +173,7 @@ Notas técnicas:
 | `Torno` | `DiametroEje` (5), `HolguraEje`, `SeparacionSoportes`, `RadioNucleo`, `RadioPestana`, `NucleosPorCarrete`, `RadioVolante`, agujeros del volante, trinquete (`Dientes`, `RadioTrinquete`, `AltoDiente`, `DiametroPasador`, `RadioArandela`), `Juego`, `Margen`, `HolguraTecho` |
 | `Silleria` | trama de piedra grabada: `AltoHilada` (10,5), `LargoSillar` (21), `VariacionLargo`, `Junta` (0 = los contornos dibujados hacen de junta), `MargenBorde`, `MargenContacto`, `SorpresasPorM2`, `Semilla`, `Resolucion` (px/mm) |
 | `Tablazon` | trama de madera de puertas, puente y trancas: `AnchoTablon` (8), `VariacionAncho`, `AltoBanda` (6), `PosicionBandas` (0,2 del largo desde cada extremo), `LadoAdorno` (16), `AlturaAdorno`, `Semilla` |
+| `Suelos` | losas y tarima de los suelos: `LadoLosa` (21), `VariacionLosa`, `EspecialesPorM2`, `AnchoTabla` (8), `LargoTabla` (64), `VariacionTabla`, `Semilla` |
 | `Playmobil` | medidas aproximadas de la figura (`AltoTotal` 75, `AltoCadera`, piernas, torso, brazos, cabeza) |
 
 Piezas principales: `Base`, `StructWallDerecha/Izquierda`, `Fachada`,
@@ -226,7 +227,8 @@ sin guardar). Detalles:
 
 - Se etiquetan `Part::Extrusion`, `Part::Mirroring` y arrays de Draft.
   Propiedades: `Fabricacion`, `Grosor`, `Grabado`, `Trama` (`Silleria`,
-  `Puerta`, `Tablero`, `Viga`; ver tarea 8), `DosCaras`, `Desmontable`,
+  `Puerta`, `Tablero`, `Viga`, `Losas`, `Tarima`; ver tarea 8; a una
+  `Trama` ya creada le añade las opciones nuevas), `DosCaras`, `Desmontable`,
   `PasoMontaje` (0 = sin asignar), `NotaMontaje`.
 - `Grosor` es una expresión: `abs(LengthFwd) + abs(LengthRev)` en
   extrusiones; en simetrías y arrays copia el `Grosor` de su origen.
@@ -603,6 +605,27 @@ Estado: **implementado** el grabado en los SVG (`scripts/grabado.py`, paso
   empezar»; `validar.py` comprueba que al voltear los agujeros caen en
   las marcas, lejos de los cortes y dentro del área útil.
 - Blender: la cara de abajo de esas piezas lleva su imagen B del atlas.
+
+**Suelos**, también dibujados a mano, siempre por la cara de arriba (la
+que pisan las figuras; `juntas.py` no lanza rayos: por abajo la base da a
+la mesa y parecería la cara libre):
+
+- `Trama = Losas` en la base, la terraza (`SueloTerraza`) y los techos de
+  las torres (`TechoTorres`); `Trama = Tarima` en los suelos interiores
+  (`SueloNave`, `SueloIzquierda`, `SueloBalcon`, `SueloTorres2`). Se marca
+  a mano en el modelo.
+- Plantilla `in/plantilla-suelos.pdf` (`plantilla_piedras.py --suelos`):
+  hojas `losas` (casilla cuadrada) y `losas_especiales` (2 × 2 losas:
+  rosa de los vientos, trampilla, rayuela, escudo…). Fotos en
+  `referencias/suelos*/`. La tarima usa los `tablones` de la madera.
+- Se montan como la sillería, en hiladas sobre el plano del suelo (con
+  `LadoLosa` de alto y largo, o `AnchoTabla` × `LargoTabla`, a matajunta y
+  con variación de largo); las losas especiales son las sorpresas del
+  suelo (`EspecialesPorM2`, al menos una de cada dibujo). Las losas van
+  siempre en X/Y del castillo, así siguen de un suelo a otro a la misma
+  altura; la tarima, a lo largo del lado largo de cada suelo. La zona
+  quita la huella de los muros que se apoyan en el suelo.
+- Resumen en `grabado.suelos` del manifiesto (`losas`, `tarima`).
 - Pendiente: la animación no muestra la primera pasada (cara B).
 
 - Pendiente: probar en la máquina los ajustes del láser para el raster y
