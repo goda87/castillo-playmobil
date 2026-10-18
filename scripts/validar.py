@@ -116,7 +116,9 @@ def validar_piezas(inf, man, formas):
                 for p in piezas}
     nombres = {p["id"]: p["nombre"] for p in piezas}
     choques = []
-    for a, b in itertools.combinations(globales, 2):
+    n = len(globales)
+    for a, b in comun.progreso(itertools.combinations(globales, 2), "Interferencias entre piezas",
+                               total=n * (n - 1) // 2):
         if globales[a].BoundBox.intersect(globales[b].BoundBox):
             v = globales[a].common(globales[b]).Volume
             if v > 1e-3:
@@ -561,15 +563,23 @@ def main():
     man = comun.leer_manifiesto()
     formas = fc_comun.cargar_piezas_locales(man)
     inf = Informe()
+    pr = comun.Progreso("Validación", 9)
     validar_piezas(inf, man, formas)
+    pr(1, "piezas")
     total_svg = validar_svg(inf, man, formas)
+    pr(1, "SVG")
     validar_grabado(inf, man, formas)
+    pr(1, "grabado")
     validar_grupos(inf, man)
     validar_montaje(inf, man)
+    pr(2, "montaje")
     validar_pdf(inf, man)
     validar_tutorial(inf, man)
+    pr(2, "PDF")
     validar_animacion(inf, man, total_svg, exigir_video)
+    pr(1, "animación")
     validar_web(inf, man)
+    pr.fin("web")
     comun.escribir_json(os.path.join(comun.OUT, "informe_validacion.json"),
                         {"errores": inf.errores, "avisos": inf.avisos, "correcto": inf.ok})
     for m in inf.ok:

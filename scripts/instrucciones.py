@@ -419,7 +419,7 @@ def main():
 
     # SVG → PDF
     pdfs = []
-    for pag in paginas:
+    for pag in comun.progreso(paginas, "Páginas a PDF"):
         ruta_svg = os.path.join(dir_paginas, f"pagina_{pag.numero:03d}.svg")
         with open(ruta_svg, "w", encoding="utf-8") as f:
             f.write(pag.svg())
@@ -431,6 +431,7 @@ def main():
     unido = os.path.join(dir_paginas, "unido.pdf")
     subprocess.run(["pdfunite", *pdfs, unido], check=True)
     # (rsvg-convert guarda las imágenes sin pérdida aunque sean JPEG)
+    print("Recomprimiendo las imágenes con Ghostscript...", flush=True)
     subprocess.run(["gs", "-q", "-sDEVICE=pdfwrite", f"-dPDFSETTINGS={PERFIL_GS}",
                     "-sColorConversionStrategy=RGB", "-dNOPAUSE", "-dBATCH",
                     f"-sOutputFile={destino}", unido], check=True)

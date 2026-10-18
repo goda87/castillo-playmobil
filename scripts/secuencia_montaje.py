@@ -87,7 +87,7 @@ def comprobar(movimientos, perf, nombres):
     """Repite la comprobación exacta de cada movimiento en su contexto."""
     presentes = {}
     errores = []
-    for m in movimientos:
+    for m in comun.progreso(movimientos, "Comprobando cada movimiento"):
         ctx = presentes.setdefault(m["contexto"], set())
         choques = perfiles.choques_trayectoria(perf, m["ids"], m["vectores"], ctx)
         if choques:
@@ -211,7 +211,7 @@ def main():
     nombres = {p["id"]: p["nombre"] for p in piezas}
     perf = {p["id"]: perfiles.Perfil(fc_comun.a_global(formas[p["id"]],
                                                         fc_comun.placement_de_lista(p["colocacion"])))
-            for p in piezas}
+            for p in comun.progreso(piezas, "Perfiles de colisión", detalle=lambda p: p["nombre"])}
 
     contactos, lenguetas = {}, {}
     for j in man["juntas"]:

@@ -215,7 +215,7 @@ def galeria():
     if not os.path.isdir(comun.DIR_GALERIA):
         return elementos
     usados = set()
-    for nombre in sorted(os.listdir(comun.DIR_GALERIA)):
+    for nombre in comun.progreso(sorted(os.listdir(comun.DIR_GALERIA)), "Galería", detalle=lambda n: n):
         origen = os.path.join(comun.DIR_GALERIA, nombre)
         base, ext = os.path.splitext(nombre)
         ext = ext.lower()

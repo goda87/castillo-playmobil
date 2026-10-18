@@ -198,13 +198,14 @@ def main():
     por_cid = {c["id"]: c for c in man.get("comprados", [])}
     presentes = {}
     puestos = set()   # comprados ya colocados
+    pr = comun.Progreso("Renders de los pasos", len(mont["pasos"]))
     for paso in mont["pasos"]:
         ctx = presentes.setdefault(paso["contexto"], [])
         if paso["tipo"] == "comprado":
             render_comprado(paso, ctx, objetos, comprados, por_id, por_cid, puestos,
                             madera, resalte, metal, mat_flecha, raiz, cam, objetivo, esc, salida_dir)
             puestos.update(paso["comprados"])
-            print(f"paso {paso['numero']}/{len(mont['pasos'])}", flush=True)
+            pr(1, f"paso {paso['numero']}")
             continue
         moviles = [pid for i in paso["movimientos"] for pid in movs[i]["ids"]]
         visibles = set(ctx) | set(moviles)
@@ -246,7 +247,8 @@ def main():
         for f in flechas:
             bpy.data.objects.remove(f, do_unlink=True)
         ctx += moviles
-        print(f"paso {paso['numero']}/{len(mont['pasos'])}", flush=True)
+        pr(1, f"paso {paso['numero']}")
+    pr.fin()
 
 
 main()

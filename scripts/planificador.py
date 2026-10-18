@@ -42,9 +42,14 @@ centros de celda (el contacto no es choque). La comprobación exacta final
 (perfiles.py) la hace quien llama, mediante `verificar`.
 """
 
+import os
 import re
+import sys
 
 import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import comun  # noqa: E402
 
 RESOLUCION = 0.5
 DESFASE = 0.0123
@@ -360,7 +365,10 @@ class Planificador:
             if len(set(self.prioridad.values())) > 1:
                 self.log(f"{len(set(self.prioridad.values())) - 1} familias de piezas sueltas "
                          f"se montan al final")
+        pr = comun.Progreso("Desmontando el castillo", len(rest)) if nivel == 0 else None
         while rest:
+            if pr:
+                pr.fijar(len(conjunto) - len(rest))
             elegido = self._mejor_pieza(rest, suelo, forzado)
             if elegido is not None:
                 pid, tr = elegido
@@ -380,6 +388,8 @@ class Planificador:
             if self._quitar_lenguetas(rest, suelo, forzado):
                 continue
             raise Atasco(rest)
+        if pr:
+            pr.fin()
         return plan
 
     def libre(self, pid, rest):
@@ -389,7 +399,8 @@ class Planificador:
     def _mejor_pieza(self, rest, suelo, forzado):
         candidatas = [forzado[0]] if forzado else [p for p in sorted(rest) if self.libre(p, rest)]
         mejor = None
-        for pid in candidatas:
+        # la primera ronda calcula las salidas de todas las piezas y tarda minutos
+        for pid in comun.progreso(candidatas, f"Buscando la pieza que sale ({len(rest)} quedan)", mudo=True):
             tr = self.salida((pid,), rest, suelo)
             if tr is None:
                 continue

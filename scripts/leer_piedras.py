@@ -446,7 +446,7 @@ def leer(fotos):
     for f in glob.glob(os.path.join(DIR_PIEDRAS, "*.png")):
         os.remove(f)
     indice, errores = [], 0
-    for foto in fotos:
+    for foto in comun.progreso(fotos, "Leyendo fotos", detalle=os.path.basename):
         base = os.path.splitext(os.path.basename(foto))[0]
         try:
             tipo, norm = enderezar(foto)

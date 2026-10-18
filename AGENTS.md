@@ -113,6 +113,15 @@ en el primer paso que falla; la validación falla si hay errores (los
 avisos solo se informan). `preparar` es el único que escribe en el `.FCStd`
 (solo si falta algo) y se niega si el fichero está abierto en FreeCAD.
 
+Mientras un paso trabaja, el build muestra una línea de estado: tiempo
+del paso, barra de la tarea en curso con lo que queda, CPU del proceso y
+sus hijos y cuánto hace de la última salida (⚠ si pasan 2 min sin
+salida). Una CPU cerca de 0 % durante mucho rato indica que está esperando
+o colgado; una barra que no avanza con la CPU al 100 %, un bucle. Sin
+terminal (en segundo plano o con la salida redirigida) escribe un latido
+`… paso 5:00 · tarea ███░░ 45/273 · CPU 100 %` cada minuto. Las líneas
+`[progreso]` quedan en `out/logs/<paso>.log` (`tail -f` para seguirlo).
+
 Notas técnicas:
 
 - `freecadcmd` devuelve 0 aunque el script lance una excepción:
@@ -869,6 +878,11 @@ generada que el resto: todo sale del modelo, nunca se edita a mano.
 - No usar medidas fijas: todo derivado de los VarSets.
 - Los scripts deben ser **idempotentes**: ejecutarlos dos veces da el mismo
   resultado y no duplica objetos.
+- Todo bucle que pueda tardar más de unos segundos informa de su avance con
+  `comun.progreso(iterable, "Tarea")` (o `comun.Progreso(tarea, total)` si
+  no es un `for`): así se ve que el script sigue trabajando. Sirve en
+  python3, freecadcmd y Blender. Si un script lanza otro, debe pasar su
+  salida línea a línea, no al final.
 - No modificar a mano los ficheros de `out/`; se regeneran.
 - Dependencias (Arch): FreeCAD 1.1.3 (`freecadcmd`) con los módulos de
   Python del sistema `numpy`, `matplotlib` y `shapely`

@@ -1,13 +1,15 @@
 """Utilidades comunes sin dependencias de FreeCAD.
 
 Se importan desde FreeCAD (freecadcmd), Blender y Python del sistema, así
-que aquí solo hay rutas, parámetros, JSON y parseo de los SVG generados.
+que aquí solo hay rutas, parámetros, JSON, parseo de los SVG generados y
+el contador de progreso de los bucles largos.
 """
 
 import configparser
 import json
 import os
 import re
+import time
 
 RAIZ = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 FCSTD = os.environ.get(
@@ -192,3 +194,74 @@ def longitud(puntos, cerrada=False):
     for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
         total += ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
     return total
+
+
+# --- Progreso ----------------------------------------------------------------------
+
+PREFIJO_PROGRESO = "[progreso] "
+RE_PROGRESO = re.compile(r"^\[progreso\] (?P<tarea>.+?): (?P<hecho>\d+)/(?P<total>\d+)\b(?P<resto>.*)$")
+
+
+def _mmss(s):
+    s = int(round(s))
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+class Progreso:
+    """Avance de un bucle largo, para ver que el script sigue trabajando.
+
+    Cada `cada` segundos (y al empezar y al acabar) escribe una línea
+    `[progreso] tarea: hecho/total (x %) · transcurrido · quedan ~…`. Queda en
+    el registro del paso y build.py la convierte en una barra. Sirve igual en
+    python3, freecadcmd y Blender (solo usa print).
+    """
+
+    def __init__(self, tarea, total, cada=3.0, mudo=False):
+        """`mudo`: no escribe nada si la tarea acaba antes de `cada` segundos
+        (para tareas que se repiten muchas veces y solo a veces tardan)."""
+        self.tarea, self.total, self.cada = tarea, max(0, int(total)), cada
+        self.hecho = 0
+        self.inicio = self.ultima = time.time()
+        self._impreso = None
+        if not mudo:
+            self._escribir("")
+
+    def __call__(self, n=1, detalle=""):
+        """Avanza `n` (o fija el avance con `hecho=`) y escribe si toca."""
+        self.hecho = min(self.total, self.hecho + n) if self.total else self.hecho + n
+        ahora = time.time()
+        if ahora - self.ultima >= self.cada:
+            self.ultima = ahora
+            self._escribir(detalle)
+
+    def fijar(self, hecho, detalle=""):
+        self(hecho - self.hecho, detalle)
+
+    def fin(self, detalle=""):
+        self.hecho = self.total
+        if self._impreso is not None and (self._impreso != self.hecho or detalle):
+            self._escribir(detalle)
+
+    def _escribir(self, detalle):
+        t = time.time() - self.inicio
+        linea = f"{PREFIJO_PROGRESO}{self.tarea}: {self.hecho}/{self.total}"
+        if self.total:
+            linea += f" ({100 * self.hecho // self.total} %)"
+        linea += f" · {_mmss(t)}"
+        if 0 < self.hecho < self.total and t > 5:
+            linea += f" · quedan ~{_mmss(t * (self.total - self.hecho) / self.hecho)}"
+        if detalle:
+            linea += f" · {detalle}"
+        self._impreso = self.hecho
+        print(linea, flush=True)
+
+
+def progreso(iterable, tarea, total=None, cada=3.0, detalle=None, mudo=False):
+    """Recorre `iterable` informando del avance. `detalle(x)`: texto de cada elemento."""
+    if total is None:
+        total = len(iterable)
+    pr = Progreso(tarea, total, cada, mudo)
+    for x in iterable:
+        yield x
+        pr(1, detalle(x) if detalle else "")
+    pr.fin()

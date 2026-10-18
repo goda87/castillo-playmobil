@@ -197,7 +197,7 @@ def aplicar(piezas, juntas, p, avisos):
     por_a = {}
     for j in juntas:
         por_a.setdefault(j["A"], []).append(j)
-    for a_id, lista in por_a.items():
+    for a_id, lista in comun.progreso(list(por_a.items()), "Mortajas", detalle=lambda x: por_id[x[0]]["nombre"]):
         ta = por_id[a_id]["grosor"]
         segs = [(j, s) for j in lista for s in j["segmentos"]]
         herramientas = [mortaja(s, j, ta, p["Holgura"]) for j, s in segs]
@@ -219,7 +219,7 @@ def aplicar(piezas, juntas, p, avisos):
     por_b = {}
     for j in juntas:
         por_b.setdefault(j["B"], []).append(j)
-    for b_id, lista in por_b.items():
+    for b_id, lista in comun.progreso(list(por_b.items()), "Lengüetas", detalle=lambda x: por_id[x[0]]["nombre"]):
         lenguetas = [s["cara"].extrude(-j["m"] * s["profundidad"])
                      for j in lista for s in j["segmentos"] if s["aceptado"]]
         if not lenguetas:
@@ -417,7 +417,7 @@ def main():
             errores.append(f"{x['nombre']}: grosor real {hi - lo:.3f} ≠ Grosor {x['grosor']}")
 
     juntas, pegadas = [], []
-    for i, a in enumerate(piezas):
+    for i, a in enumerate(comun.progreso(piezas, "Contactos entre piezas", detalle=lambda x: x["nombre"])):
         for b in piezas[i + 1:]:
             if not a["solido"].BoundBox.intersect(b["solido"].BoundBox):
                 continue
@@ -491,7 +491,7 @@ def main():
     # Las piezas con sillería van en el tablero con la cara grabada arriba.
     rayos = fc_comun.malla_rayos(finales.values()) if any(x["grabado"] for x in piezas) else None
     salida = []
-    for x in piezas:
+    for x in comun.progreso(piezas, "Exportando piezas (cara grabada, BREP, STL)", detalle=lambda x: x["nombre"]):
         final = finales[x["id"]]
         n_grabado = fc_comun.cara_grabada(final, centro, rayos) if x["grabado"] else None
         pl, n_arriba = fc_comun.marco_local(final, centro, n_grabado)

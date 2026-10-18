@@ -646,7 +646,7 @@ def main():
     iso("final_todo", visibles_en_iso([o for _, _, objs in caps for o in objs]), [])
 
     capitulos, previas = [], []
-    for clave, titulo, objs in caps:
+    for clave, titulo, objs in comun.progreso(caps, "Capítulos del tutorial", detalle=lambda c: c[1]):
         nuevas = visibles_en_iso(objs)
         if clave in ("accesorios", "playmobil"):
             iso(clave, [], nuevas)

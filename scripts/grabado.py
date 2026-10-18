@@ -592,7 +592,7 @@ def silleria(grabadas, dibujos, sil, avisos):
     ids_sorpresas = [d.id for d in dibujos["sorpresas"]]
     colocadas = elegir_sorpresas(grabadas, planos, sil, ids_sorpresas, areas) if ids_sorpresas else []
     total, imagenes = 0, {}
-    for pid, pz, clave, cs, cz in grabadas:
+    for pid, pz, clave, cs, cz in comun.progreso(grabadas, "Sillería", detalle=lambda g: g[1]["nombre"]):
         im, caja, n_p, n_s = imagen_pieza(pz, planos[clave], cs, cz, sil, dibujos)
         guardar_imagen(pz, "grabado_imagen", im, caja, sil["Resolucion"], pid, piedras=n_p, sorpresas=n_s)
         total += n_p
@@ -616,7 +616,7 @@ def silleria(grabadas, dibujos, sil, avisos):
 def madera(piezas, dibujos, tab, res, centro):
     """Tablones, bandas y adornos en puertas, puente y trancas (las dos caras si DosCaras)."""
     imagenes, dibujados, caras_b = {}, 0, 0
-    for pz in piezas:
+    for pz in comun.progreso(piezas, "Madera", detalle=lambda pz: pz["nombre"]):
         im, caja, n = imagen_madera(pz, pz["zona_grabado"], False, tab, res, dibujos, centro)
         guardar_imagen(pz, "grabado_imagen", im, caja, res, pz["id"], dibujos=n)
         imagenes[pz["id"]] = im

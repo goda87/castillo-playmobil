@@ -599,7 +599,8 @@ def anidar_con_orden(unidades, p, orden):
 
 def anidar(unidades, p):
     """Prueba varios órdenes de colocación y se queda con el mejor."""
-    mejor = min((anidar_con_orden(unidades, p, o) for o in ORDENES), key=lambda r: r[0])
+    mejor = min((anidar_con_orden(unidades, p, o) for o in comun.progreso(ORDENES, "Nesting (órdenes)")),
+                key=lambda r: r[0])
     (n_hojas, _), colocacion = mejor
     for k, u in enumerate(unidades):
         u["hoja"], u["x"], u["y"], u["giro"] = colocacion[k]
@@ -652,7 +653,8 @@ def main():
     formas = fc_comun.cargar_piezas_locales(man)
     piezas = {x["id"]: x for x in man["piezas"]}
 
-    caras = {pid: cara_perfil(formas[pid], piezas[pid]["grosor"]) for pid in piezas}
+    caras = {pid: cara_perfil(formas[pid], piezas[pid]["grosor"])
+             for pid in comun.progreso(list(piezas), "Perfiles 2D")}
     for pid, cara in caras.items():
         if abs(cara.Area * piezas[pid]["grosor"] - piezas[pid]["volumen"]) > 0.5:
             raise RuntimeError(f"{pid}: el perfil 2D no coincide con el volumen (no es una placa)")
@@ -662,7 +664,7 @@ def main():
         globales = {pid: fc_comun.a_global(formas[pid], fc_comun.placement_de_lista(
             piezas[pid]["colocacion"])) for pid in piezas}
         sil = man.get("silleria") or {k: v for k, (v, _, _) in comun.PARAMETROS_SILLERIA.items()}
-        for pid in grabadas:
+        for pid in comun.progreso(grabadas, "Zonas de grabado", detalle=lambda x: piezas[x]["nombre"]):
             piezas[pid]["zona_grabado"] = zona_grabado(pid, piezas, caras, globales, sil)
             if piezas[pid].get("dos_caras"):
                 piezas[pid]["zona_grabado_b"] = zona_grabado(pid, piezas, caras, globales, sil, True)
@@ -680,7 +682,7 @@ def main():
                          "piezas": [(par["A"], T2(), par["cara_a"]),
                                     (par["B"], par["tB"], par["cara_b"])],
                          "pareja": True})
-    for pid in piezas:
+    for pid in comun.progreso(list(piezas), "Compensando el kerf"):
         if pid in en_pareja:
             continue
         cara = caras[pid]
@@ -690,7 +692,7 @@ def main():
                          "pareja": False})
 
     numeros, grupos = agrupar_iguales(man["piezas"], caras)
-    for u in unidades:
+    for u in comun.progreso(unidades, "Números de pieza", detalle=lambda u: u["nombre"]):
         u["etiquetas"] = etiquetar_unidad(u, numeros, p)
         bb = Part.makeCompound([c for _, _, c in u["piezas"]]).BoundBox
         for _, trazos in u["etiquetas"]:

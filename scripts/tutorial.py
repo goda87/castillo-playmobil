@@ -801,13 +801,15 @@ def inicio_capitulos(ruta, caps_idx):
 def main():
     global D
     if "--sin-datos" not in sys.argv[1:]:
-        r = subprocess.run(["freecadcmd", os.path.join(DIR, "tutorial_datos.py")], cwd=comun.RAIZ,
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-        for linea in r.stdout.splitlines():
-            linea = re.sub(r"\(\s*\d+ %\)", "", linea.replace("\t", " ")).strip()
-            if linea and not re.match(r"^(Importing project files|Postprocessing|Recompute)\.*$", linea):
-                print(linea, flush=True)
-        if r.returncode != 0:
+        # línea a línea (no al final): así se ve su progreso mientras trabaja
+        r = subprocess.Popen(["freecadcmd", os.path.join(DIR, "tutorial_datos.py")], cwd=comun.RAIZ,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        for bruto in r.stdout:
+            for linea in bruto.split("\r"):
+                linea = re.sub(r"\(\s*\d+ %\)", "", linea.replace("\t", " ")).strip()
+                if linea and not re.match(r"^(Importing project files|Postprocessing|Recompute)\.*$", linea):
+                    print(linea, flush=True)
+        if r.wait() != 0:
             raise SystemExit(f"tutorial_datos.py ha fallado (código {r.returncode})")
     D = comun.leer_json(os.path.join(DIR_TUTORIAL, "datos.json"))
     portada = "url('portada.png')" if os.path.exists(PORTADA) else "url('fig/iso_final_todo.svg')"
@@ -819,11 +821,16 @@ def main():
     os.makedirs(comun.DIR_PDF, exist_ok=True)
     borrador = os.path.join(DIR_TUTORIAL, "borrador.pdf")
     PAGINAS.clear()
+    pr = comun.Progreso("Maquetar e imprimir el PDF (2 pasadas)", 4)
     caps_idx = maquetar()
+    pr(1, "maquetado")
     imprimir(borrador)
+    pr(1, "borrador impreso")
     PAGINAS.update(inicio_capitulos(borrador, caps_idx))
     maquetar()
+    pr(1, "maquetado con el índice")
     imprimir(PDF)
+    pr.fin("PDF impreso")
     os.remove(borrador)
     paginas = paginas_pdf(PDF)
     man = comun.leer_manifiesto() if os.path.exists(comun.MANIFIESTO) else None

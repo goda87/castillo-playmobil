@@ -627,7 +627,7 @@ def main():
                     for tr in trayectorias_hoja.values())
     ritmo = DURACION["corte"] * fps / largo_max  # fotogramas por mm (común)
     objetos_linea = 0
-    for h in hojas:
+    for h in comun.progreso(hojas, "Líneas de corte en los tableros", detalle=lambda h: h["archivo"]):
         ox, oy, oz = origen_hoja[h["indice"]]
         z_top = oz + h["grosor"] + 0.05
         cab, partes = cabezal(raiz, mat_laser, z_top)
@@ -729,7 +729,7 @@ def main():
 
     # --- Verificación de precisión ------------------------------------------------------
     errores = []
-    for pid, controles in poses_control.items():
+    for pid, controles in comun.progreso(list(poses_control.items()), "Verificando poses"):
         for fotograma, esperada in controles:
             entero = math.floor(fotograma)
             esc.frame_set(entero, subframe=fotograma - entero)
@@ -777,7 +777,10 @@ def main():
         esc.frame_start, esc.frame_end = op["fotogramas"]
     esc.render.filepath = os.path.join(dir_fot, "f_")
     esc.render.use_overwrite = True
+    pr = comun.Progreso("Fotogramas", esc.frame_end - esc.frame_start + 1, cada=10.0)
+    bpy.app.handlers.render_post.append(lambda escena, *_: pr(1, f"fotograma {escena.frame_current}"))
     bpy.ops.render.render(animation=True)
+    pr.fin()
     if op["fotogramas"] is None:
         destino = os.path.join(comun.DIR_VIDEO, "castillo.mp4")
         os.makedirs(comun.DIR_VIDEO, exist_ok=True)
