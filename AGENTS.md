@@ -738,13 +738,15 @@ carpeta del servidor y abriendo `out/web/index.html` en local
 Secciones (cabecera común con navegación; textos en español con
 subtítulos en inglés, como el PDF):
 
-- **Inicio** (`index.html`): vídeo de la animación. Si `web/web.ini`
-  tiene enlace de YouTube (`[video] youtube = …`), se incrusta desde
-  `youtube-nocookie.com` y el MP4 no se sube (el hosting solo admite
-  50 MB). Si no, `out/video/castillo.mp4` reempaquetado con `faststart`,
-  sin recomprimir; y si tampoco hay vídeo, la portada del PDF. **El
-  vídeo de YouTube no se actualiza solo**: tras volver a renderizarlo hay
-  que subirlo a mano y cambiar el enlace (el build lo recuerda). YouTube
+- **Inicio** (`index.html`): vídeo de la animación. Por defecto,
+  `out/video/castillo.mp4` en un `<video>` propio (`media/castillo.mp4`,
+  con `faststart`): se sube con la web y se actualiza solo en cada build.
+  El hosting admite 50 MB en total, así que si pesa más de `[video]
+  max_mb` (`web/web.ini`, 20) se recomprime en dos pasadas a ese tamaño;
+  `validar.py` lo comprueba. Si no hay vídeo, la portada del PDF.
+  Opcional: con enlace de YouTube (`[video] youtube = …`) se incrusta
+  desde `youtube-nocookie.com` y el MP4 no se sube, pero entonces **no se
+  actualiza solo** (hay que subirlo a mano y cambiar el enlace). YouTube
   exige `Referer`: en `file://` sale «Error 153», hay que probarlo con
   `python3 -m http.server -d out/web`. Después, la descripción de
   `web/inicio.html`, cifras sacadas del manifiesto (piezas, tableros,

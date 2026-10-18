@@ -95,6 +95,30 @@ def video_mp4(origen, rel):
     return rel
 
 
+def video_portada(origen, rel):
+    """La animación para la portada, con faststart: tal cual si cabe en
+    `max_mb` (web/web.ini); si no, recomprimida en dos pasadas a ese tamaño
+    (el hosting tiene poco espacio)."""
+    destino = ruta_web(rel)
+    limite = comun.video_web_max_mb() * 1e6
+    if actualizado(origen, destino) and os.path.getsize(destino) <= limite:
+        return rel
+    if os.path.getsize(origen) <= limite:
+        ffmpeg("-i", origen, "-c", "copy", "-movflags", "+faststart", destino)
+        return rel
+    duracion = float(subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", origen],
+        capture_output=True, text=True, check=True).stdout)
+    kbps = int(limite * 8 / duracion / 1000 * 0.95)  # 5 % de margen (contenedor y desvío del codificador)
+    registro = os.path.join(comun.DIR_TMP, "video_web")
+    comunes = ["-i", origen, "-an", "-c:v", "libx264", "-preset", "slow", "-b:v", f"{kbps}k",
+               "-pix_fmt", "yuv420p", "-passlogfile", registro]
+    ffmpeg(*comunes, "-pass", "1", "-f", "mp4", os.devnull)
+    ffmpeg(*comunes, "-pass", "2", "-movflags", "+faststart", destino)
+    print(f"Vídeo de la portada recomprimido a {kbps} kb/s: {tam_legible(destino)}")
+    return rel
+
+
 def fotograma(origen, rel, ancho):
     """Miniatura de un vídeo (segundo 1, o el primero si dura menos)."""
     destino = ruta_web(rel)
@@ -358,11 +382,8 @@ def main():
             print(f"Vídeo de YouTube {youtube}: si has vuelto a renderizar {video}, "
                   "súbelo a YouTube y cambia el enlace en web/web.ini")
     elif os.path.exists(video):
-        destino = ruta_web("media/castillo.mp4")
-        if not actualizado(video, destino):  # solo reempaqueta (faststart), no recomprime
-            ffmpeg("-i", video, "-c", "copy", "-movflags", "+faststart", destino)
         medio = (f'<video controls preload="metadata" playsinline poster="{portada}">'
-                 f'<source src="media/castillo.mp4" type="video/mp4"></video>')
+                 f'<source src="{video_portada(video, "media/castillo.mp4")}" type="video/mp4"></video>')
     else:
         print("AVISO: no hay vídeo (out/video/castillo.mp4): la portada muestra la imagen fija")
         medio = f'<img src="{portada}" alt="El castillo montado">'

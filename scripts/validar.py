@@ -477,6 +477,10 @@ def validar_web(inf, man):
         inf.errores.append("web: falta el vídeo de la animación")
     elif os.path.exists(video) and os.path.getmtime(os.path.join(web, "media", "castillo.mp4")) < os.path.getmtime(video):
         inf.errores.append("web: el vídeo de la web es anterior al del build")
+    elif os.path.exists(video):
+        mb = os.path.getsize(os.path.join(web, "media", "castillo.mp4")) / 1e6
+        inf.check(mb <= comun.video_web_max_mb(), f"web: vídeo propio de {mb:.1f} MB",
+                  f"web: el vídeo pesa {mb:.1f} MB (máximo {comun.video_web_max_mb():g} MB en web/web.ini)")
 
 
 def main():

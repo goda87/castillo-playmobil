@@ -79,6 +79,13 @@ def youtube_video():
     return m.group(1)
 
 
+def video_web_max_mb():
+    """Tamaño máximo (MB) del vídeo de la portada de la web (web/web.ini)."""
+    ini = configparser.ConfigParser()
+    ini.read(os.path.join(FUENTE_WEB, "web.ini"), encoding="utf-8")
+    return ini.getfloat("video", "max_mb", fallback=20.0)
+
+
 def asegurar_dirs():
     for d in (OUT, DIR_PIEZAS, DIR_SVG, DIR_PDF, DIR_VIDEO, DIR_TMP, DIR_WEB):
         os.makedirs(d, exist_ok=True)
