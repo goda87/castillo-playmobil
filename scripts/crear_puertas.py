@@ -412,8 +412,7 @@ PROPIEDADES = [
 # Trama grabada de cada parte: (Trama, DosCaras). Las que no salen no se graban
 # (el contramarco queda tapado por el marco y la hoja). El marco va pegado a la
 # pared: piedra por fuera, si su banda es lo bastante ancha. Hoja y tranca se
-# ven por los dos lados (la cara de atrás de la tranca apoya en las hojas y
-# se queda sin zona).
+# ven por los dos lados.
 TRAMAS = {
     "Marco": ("Silleria", False),
     "Hojas": ("Puerta", True),

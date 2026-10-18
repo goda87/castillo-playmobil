@@ -533,6 +533,8 @@ Estado: **implementado** el grabado en los SVG (`scripts/grabado.py`, paso
 - **Zona**: `exportar_svg.py` guarda en `zona_grabado` el perfil menos la
   huella de las piezas que tocan la cara grabada (ménsulas, contramarcos,
   suelos…; con `MargenContacto`), encogido `MargenBorde` desde los cortes.
+  Las piezas `Desmontable` (trancas, hojas, fachada izquierda) no tapan:
+  se quitan o se abren y lo de detrás se ve.
   Las ventanas, puertas y mortajas ya son huecos del perfil.
 - **Trama**: hiladas de `AltoHilada` alineadas con la Z del castillo
   (siguen de una pieza a otra) y llagas alternas con variación
@@ -573,8 +575,7 @@ Estado: **implementado** el grabado en los SVG (`scripts/grabado.py`, paso
   atravesados (perpendiculares al lado largo) y dos bandas; `Viga` = un
   solo tablón a lo largo. Los tablones son los mismos en las dos caras
   (atraviesan la madera); los dibujos se eligen aparte en cada cara.
-  `crear_puertas.py` marca hojas (`Puerta`), trancas (`Viga`; su cara de
-  atrás apoya en las hojas y se queda sin zona) y marcos con `Silleria`
+  `crear_puertas.py` marca hojas (`Puerta`), trancas (`Viga`) y marcos con `Silleria`
   (van pegados a la pared: solo por fuera y solo si su banda deja sitio;
   si no, aviso). Los contramarcos no se graban (los tapan marco y hoja).
   `crear_puente.py` marca el tablero (`Tablero`: los tablones van

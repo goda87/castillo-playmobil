@@ -250,7 +250,9 @@ def zona_grabado(pid, piezas, caras, globales, sil, cara_b=False):
     """Parte de la cara de arriba (o de abajo, `cara_b`) que lleva trama.
 
     Es el perfil menos lo que tapan las piezas que se apoyan en esa cara
-    (con `MargenContacto`), encogido `MargenBorde` desde los cortes. Lista
+    (con `MargenContacto`), encogido `MargenBorde` desde los cortes. Las
+    piezas `Desmontable` (trancas, hojas, fachada izquierda) no tapan: se
+    quitan o se abren y lo de detrás se ve. Lista
     de {"exterior", "huecos"} en coordenadas locales 2D (vistas desde
     arriba también la cara de abajo).
     """
@@ -266,7 +268,7 @@ def zona_grabado(pid, piezas, caras, globales, sil, cara_b=False):
     caja.enlarge(1.0)
     huellas = []
     for otra, forma in globales.items():
-        if otra == pid or not caja.intersect(forma.BoundBox):
+        if otra == pid or piezas[otra]["desmontable"] or not caja.intersect(forma.BoundBox):
             continue
         local = fc_comun.a_local(forma, pl)
         if not local.BoundBox.ZMin < corte < local.BoundBox.ZMax:
