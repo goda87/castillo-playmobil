@@ -34,7 +34,7 @@ PAGINAS = {}  # nº de capítulo del índice → página
 
 E = html.escape
 # Capítulos generados por script: no se dibujan a mano, se listan en «scripts».
-GENERADOS = ("puertas", "puente")
+GENERADOS = ("puertas", "puente", "asedio")
 
 
 def version_git():
@@ -645,8 +645,9 @@ capítulos.</p>
     caps_idx.append(("scripts", "Puertas, puente, etiquetas y build (scripts)", ""))
     generados = {c["clave"]: c["objetos"] for c in D["capitulos"] if c["clave"] in GENERADOS}
     puertas, puente = generados.get("puertas", []), generados.get("puente", [])
+    asedio = generados.get("asedio", [])
     filas = "".join(f"<tr><td>{E(o['label'])}</td><td>{E(o.get('Fabricacion', ''))}</td>"
-                    f"<td>{E(o.get('Articulo', '') or '')}</td></tr>" for o in puertas + puente)
+                    f"<td>{E(o.get('Articulo', '') or '')}</td></tr>" for o in puertas + puente + asedio)
     partes.append(f"""
 <section class="capitulo" id="scripts"><h1>{ncap} · Puertas, puente, etiquetas y build</h1>
 <p>Lo que queda no se dibuja a mano: lo generan los scripts del repositorio a partir de lo que ya has
@@ -666,6 +667,9 @@ con volver a ejecutarlo. No edites a mano esos objetos: se sobrescriben.</li>
 <li><b>Genera el puente levadizo y su torno</b> (grupo <i>PuenteLevadizo</i>, {len(puente)} objetos) a partir
 de la boca del porche, la base, el suelo de la terraza (lo taladra para las cadenas) y las puertas. Sus medidas están en los
 VarSets <i>PuenteLevadizo</i> y <i>Torno</i>; tampoco se editan a mano.</li>
+<li><b>Genera las máquinas de asedio</b> (grupo <i>Asedio</i>, {len(asedio)} objetos): los parapetos de tablones
+con tronera y el ariete con ruedas, sueltos sobre la mesa a la izquierda del castillo. Sus medidas están en los
+VarSets <i>Parapeto</i> y <i>Ariete</i>; tampoco se editan a mano.</li>
 </ol>
 <div class="caja"><p><b>Figuras de referencia.</b> Las Playmobil (capítulo anterior) se etiquetan como
 <i>Referencia</i>. Si prefieres no dibujarlas, <code>freecadcmd scripts/crear_playmobil.py</code> las crea igual;
@@ -683,7 +687,7 @@ coherente.</p>
 <li>Cambia un parámetro (p. ej. <code>MedidasGlobales.TorreAncho</code> de 90 a 100), recalcula
 (<kbd>Ctrl</kbd>+<kbd>R</kbd>) y comprueba que nada se descoloca; luego deshazlo.</li>
 </ul>
-<h2>{ncap}.4 Objetos que crean los scripts de puertas y del puente</h2>
+<h2>{ncap}.4 Objetos que crean los scripts de puertas, del puente y de las máquinas de asedio</h2>
 <table><thead><tr><th>Objeto</th><th>Fabricación</th><th>Artículo comprado</th></tr></thead><tbody>{filas}</tbody></table>
 </section>""")
     ncap += 1

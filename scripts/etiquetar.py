@@ -80,7 +80,7 @@ def etiquetar(doc):
         anadir(obj, "App::PropertyBool", "Grabado",
                "La cara exterior lleva trama de piedra", False)
         anadidas += anadir(obj, "App::PropertyEnumeration", "Trama",
-               "Trama grabada (si Grabado): Silleria, Puerta, Tablero o Viga", "Silleria",
+               "Trama grabada (si Grabado): Silleria, Puerta, Tablero, Viga, Losas, Tarima o Tablones", "Silleria",
                comun.TRAMAS)
         anadidas += anadir(obj, "App::PropertyBool", "DosCaras",
                "Se graban las dos caras (segunda pasada del láser con el tablero volteado)", False)

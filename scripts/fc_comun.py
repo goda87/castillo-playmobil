@@ -161,8 +161,11 @@ def piezas_fisicas(doc, tipo="Laser"):
         if obj.Fabricacion != tipo:
             continue
         solidos = [taladrar(s, agujeros.get(obj.Name, [])) for s in obj.Shape.Solids]
+        # `CarasGrabado` (opcional): normal de la cara que se graba, una por sólido
+        caras = list(getattr(obj, "CarasGrabado", []))
         for i, s in enumerate(solidos):
             piezas.append({
+                "cara_grabado": V(caras[i]) if len(caras) == len(solidos) else None,
                 "objeto": obj.Name,
                 "label": obj.Label,
                 "indice": i,

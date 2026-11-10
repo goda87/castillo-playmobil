@@ -1,0 +1,589 @@
+"""Máquinas de asedio sueltas, en madera de 3 mm: parapetos y ariete.
+
+Son juguetes sueltos, como los accesorios: están sobre la mesa, a la
+izquierda del castillo y sin tocarlo, así que solo llevan juntas entre sus
+propias piezas. Se generan a partir de los VarSets `Parapeto` y `Ariete`
+(más `Madera`, `Tablazon`, `Hembrilla` y `PuenteLevadizo.GrosorCadena`);
+`preparar.py` los regenera en cada build. No editar a mano los objetos del
+grupo `Asedio`: se sobrescriben.
+
+Parapeto (mantelete), visto por detrás y de lado:
+
+     _   _ _                     |\
+    | |_| | |_      tablones     | \
+    |    _    |     de distinta  |  \   jabalcón (2 por parapeto)
+    |   |_|   |     altura y     |   \
+    |_________|     una tronera  |____\
+
+- Panel vertical de `Tablones` tablones de `Tablazon.AnchoTablon`: los
+  escalones de arriba caen justo en las juntas de los tablones grabados
+  (trama `Tablones`, por las dos caras). Cada copia tiene su propia silueta
+  (`Semilla`). La tronera queda a la altura de los brazos de una figura y
+  el panel le tapa la cabeza.
+- Dos jabalcones triangulares por detrás, con lengüetas que atraviesan el
+  panel.
+
+Ariete, visto de frente y de lado:
+
+          /\                 ___________________   cumbrera (cuelga el tronco)
+         /||\               |    :         :    |
+        / || \   pórtico    |  --:---------:--  |  correas
+       /  ()  \             | ===:=========:====|> tronco, colgado de 2 cadenas
+      /________\            |____:_________:____|  suelo (tarima)
+     o|        |o             (o)    (o)    (o)    ruedas en ejes de varilla
+
+- Suelo sobre dos largueros que llevan los ejes (varilla comprada); las
+  ruedas (discos pegados entre sí y a la varilla) giran con el eje.
+- Madera grabada con los dibujos de la tarea 8: tarima en el suelo, una
+  viga en cumbrera, correas y largueros, y tablones con bandas de hierro en
+  el disco de fuera de cada rueda.
+- Dos pórticos en A sobre el suelo, unidos por la cumbrera y dos correas.
+  Los lados quedan abiertos para meter las figuras, de pie a los lados del
+  tronco.
+- El tronco es un palo redondo comprado: cuelga de la cumbrera con dos
+  cadenas enganchadas a dos hembrillas, así que se balancea de verdad.
+
+Uso: freecadcmd scripts/crear_asedio.py   (o desde preparar.py)
+"""
+
+import math
+import os
+import random
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import FreeCAD as App  # noqa: E402
+import Part  # noqa: E402
+
+import comun  # noqa: E402
+import crear_puente  # noqa: E402
+import crear_puertas  # noqa: E402
+import fc_comun  # noqa: E402
+
+V = App.Vector
+X, Y, Z = V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)
+GRUPO = "Asedio"
+ENTEROS = {"Copias", "Tablones", "VentanaTablones", "Semilla", "RuedasPorLado", "DiscosPorRueda"}
+DISTANCIAS = {"PosX", "PosY"}      # pueden ser negativas
+
+PARAMETROS = {
+    "Parapeto": {
+        "Copias": (4, "Número de parapetos"),
+        "Tablones": (10, "Tablones de cada parapeto (su ancho es Tablones × Tablazon.AnchoTablon)"),
+        "Alto": (92, "Altura del tablón más alto (una figura mide 75)"),
+        "VariacionAlto": (12, "Cuánto puede bajar como mucho cada tablón respecto de Alto"),
+        "Semilla": (1, "Semilla de la silueta de los tablones"),
+        "VentanaTablones": (2, "Ancho de la tronera, en tablones"),
+        "AlturaVentana": (40, "Altura del borde inferior de la tronera (brazos de la figura)"),
+        "AltoVentana": (22, "Alto de la tronera"),
+        "FondoJabalcon": (40, "Cuánto se abre el jabalcón por detrás del panel"),
+        "AltoJabalcon": (60, "Altura del jabalcón"),
+        "AnchoJabalcon": (8, "Ancho de las barras del jabalcón"),
+        "RecesoJabalcon": (10, "Distancia del lado del panel a cada jabalcón"),
+        "PosX": (-250, "X del lado izquierdo del primer parapeto"),
+        "PosY": (480, "Y de la cara delantera del primer parapeto"),
+        "SeparacionX": (100, "Distancia entre las dos columnas de parapetos"),
+        "SeparacionY": (55, "Distancia entre filas de parapetos"),
+    },
+    "Ariete": {
+        "Largo": (200, "Largo del suelo"),
+        "Ancho": (140, "Ancho del suelo y de la base de los pórticos"),
+        "Alto": (150, "Altura de los pórticos sobre el suelo"),
+        "AnchoBarra": (12, "Ancho de las barras de los pórticos"),
+        "RecesoPortico": (10, "Distancia del extremo del suelo a cada pórtico"),
+        "AltoCumbrera": (24, "Alto de la viga cumbrera"),
+        "AltoCorrea": (18, "Alto de las correas de los lados"),
+        "AlturaCorrea": (100, "Altura del centro de las correas sobre el suelo (por encima de "
+                              "la cabeza de las figuras)"),
+        "RadioRueda": (18, "Radio de las ruedas"),
+        "RuedasPorLado": (3, "Ruedas (y ejes) por lado"),
+        "DiscosPorRueda": (2, "Discos pegados que forman cada rueda"),
+        "DiametroAgujeroRueda": (5, "Diámetro de los dos agujeros de adorno de cada rueda (0 = sin ellos)"),
+        "MargenRueda": (4, "Distancia de las ruedas de los extremos al extremo del suelo"),
+        "DiametroEje": (5, "Diámetro de la varilla de los ejes"),
+        "HolguraEje": (0.4, "Holgura del eje en los largueros, donde gira (diámetro)"),
+        "MargenEje": (4, "Madera que queda por encima y por debajo del eje en los largueros"),
+        "Juego": (0.5, "Separación entre las ruedas y los largueros"),
+        "DiametroTronco": (20, "Diámetro del palo redondo que hace de tronco"),
+        "LargoTronco": (240, "Largo del tronco"),
+        "VueloTronco": (10, "Cuánto asoma el tronco por detrás del suelo"),
+        "AlturaTronco": (40, "Altura del centro del tronco sobre el suelo (manos de la figura)"),
+        "SeparacionCadenas": (100, "Distancia entre las dos cadenas de las que cuelga el tronco"),
+        "PosX": (-270, "X del extremo trasero del suelo (el tronco apunta a +X)"),
+        "PosY": (-153, "Y del lado más cercano del suelo"),
+    },
+}
+
+
+def asegurar_parametros(doc):
+    """Crea los VarSets, añade los parámetros que falten y quita los que ya no se usan."""
+    cambios = 0
+    for nombre, params in PARAMETROS.items():
+        vs = fc_comun.varset(doc, nombre)
+        if vs is None:
+            vs = doc.addObject("App::VarSet", "VarSet" + nombre)
+            vs.Label = nombre
+            cambios += 1
+        for prop, (valor, ayuda) in params.items():
+            if not hasattr(vs, prop):
+                tipo = ("App::PropertyInteger" if prop in ENTEROS else
+                        "App::PropertyDistance" if prop in DISTANCIAS else "App::PropertyLength")
+                vs.addProperty(tipo, prop, "Base", ayuda)
+                setattr(vs, prop, valor)
+                cambios += 1
+        for prop in vs.PropertiesList:
+            if vs.getGroupOfProperty(prop) == "Base" and prop not in params:
+                # las propiedades propias del VarSet (Label…) también están en «Base»
+                # y no se pueden quitar: removeProperty devuelve False
+                cambios += bool(vs.removeProperty(prop))
+    return cambios
+
+
+def leer(doc):
+    p = {}
+    for nombre, params in PARAMETROS.items():
+        vs = fc_comun.varset(doc, nombre)
+        p[nombre] = {k: (getattr(vs, k) if k in ENTEROS else float(getattr(vs, k).Value))
+                     for k in params}
+    madera = fc_comun.varset(doc, "Madera")
+    p["G"] = float(madera.GrosorNormal.Value)
+    p["mesa"] = -float(madera.GrosorBase.Value)          # la mesa de juego
+    p["tablon"] = fc_comun.parametros_tablazon(doc)["AnchoTablon"]
+    hembrilla = fc_comun.varset(doc, "Hembrilla")
+    p["Hembrilla"] = {k: float(getattr(hembrilla, k).Value) for k in crear_puente.PARAMETROS["Hembrilla"]}
+    p["cadena"] = float(fc_comun.varset(doc, "PuenteLevadizo").GrosorCadena.Value)
+    return p
+
+
+# --- geometría -----------------------------------------------------------------
+
+def cara(puntos, huecos=()):
+    f = Part.Face(Part.makePolygon(list(puntos) + [puntos[0]]))
+    for h in huecos:
+        f = f.cut(Part.Face(Part.makePolygon(list(h) + [h[0]])))
+    return f
+
+
+def placa_x(contorno, x0, t, huecos=()):
+    """Placa perpendicular a X: polígonos (y, z) en x0, grosor t hacia +X."""
+    return cara([V(x0, y, z) for y, z in contorno],
+                [[V(x0, y, z) for y, z in h] for h in huecos]).extrude(X * t)
+
+
+def placa_y(contorno, y0, t, huecos=()):
+    """Placa perpendicular a Y: polígonos (x, z) en y0, grosor t hacia +Y."""
+    return cara([V(x, y0, z) for x, z in contorno],
+                [[V(x, y0, z) for x, z in h] for h in huecos]).extrude(Y * t)
+
+
+def caja(x0, x1, y0, y1, z0, z1):
+    return Part.makeBox(x1 - x0, y1 - y0, z1 - z0, V(x0, y0, z0))
+
+
+def cilindro(a, b, r):
+    d = b - a
+    return Part.makeCylinder(r, d.Length, a, d)
+
+
+def hueco_interior(contorno, barra, techo=None):
+    """Hueco que deja un marco de ancho `barra` dentro del contorno (y por debajo de
+    `techo`): lista de puntos, o None si no queda sitio."""
+    from shapely.geometry import Polygon, box
+    dentro = Polygon(contorno).buffer(-barra, join_style=2)
+    if techo is not None:
+        x0, y0, x1, _ = Polygon(contorno).bounds
+        dentro = dentro.intersection(box(x0, y0, x1, techo))
+    if dentro.is_empty or dentro.geom_type != "Polygon" or dentro.area < 4 * barra:
+        return None
+    return [(float(a), float(b)) for a, b in list(dentro.exterior.coords)[:-1]]
+
+
+# --- parapetos -------------------------------------------------------------------
+
+def alturas_tablones(P, i):
+    """Altura de cada tablón del parapeto i: silueta irregular, reproducible."""
+    azar = random.Random(f"{P['Semilla']}:{i}")
+    hs = [P["Alto"] - round(azar.uniform(0, P["VariacionAlto"])) for _ in range(P["Tablones"])]
+    hs[azar.randrange(len(hs))] = P["Alto"]            # al menos uno llega arriba del todo
+    return hs
+
+
+def parapeto(p, i):
+    """(panel, [jabalcón izquierdo, jabalcón derecho]) del parapeto i."""
+    P, G, zm, a = p["Parapeto"], p["G"], p["mesa"], p["tablon"]
+    n, nv = P["Tablones"], P["VentanaTablones"]
+    ancho = n * a
+    x0 = P["PosX"] + (i % 2) * P["SeparacionX"]
+    y0 = P["PosY"] + (i // 2) * P["SeparacionY"]
+    k0 = (n - nv) // 2                                   # primer tablón de la tronera
+    z_ventana = P["AlturaVentana"] + P["AltoVentana"]
+    if P["Alto"] - P["VariacionAlto"] < z_ventana + a:
+        raise RuntimeError("la tronera del parapeto no cabe bajo los tablones más bajos: revisa "
+                           "Parapeto.Alto, VariacionAlto, AlturaVentana y AltoVentana")
+    if P["AltoJabalcon"] > P["Alto"] - P["VariacionAlto"]:
+        raise RuntimeError("el jabalcón es más alto que los tablones más bajos del parapeto")
+    if nv < 1 or P["RecesoJabalcon"] + G + 2 > k0 * a:
+        raise RuntimeError("los jabalcones del parapeto caen sobre la tronera: reduce "
+                           "Parapeto.RecesoJabalcon o VentanaTablones, o pon más tablones")
+    hs = alturas_tablones(P, i)
+    contorno = [(x0, zm), (x0 + ancho, zm)]
+    for k in reversed(range(n)):
+        contorno += [(x0 + (k + 1) * a, zm + hs[k]), (x0 + k * a, zm + hs[k])]
+    ventana = [(x0 + k0 * a, zm + P["AlturaVentana"]), (x0 + (k0 + nv) * a, zm + P["AlturaVentana"]),
+               (x0 + (k0 + nv) * a, zm + z_ventana), (x0 + k0 * a, zm + z_ventana)]
+    panel = placa_y(contorno, y0, G, [ventana]).removeSplitter()
+
+    # Jabalcón: triángulo hueco con el pie romo, de canto contra la cara de atrás.
+    yb, f, h, b = y0 + G, P["FondoJabalcon"], P["AltoJabalcon"], P["AnchoJabalcon"]
+    perfil = [(yb, zm), (yb + f, zm), (yb + f, zm + b / 2), (yb + b, zm + h), (yb, zm + h)]
+    hueco = hueco_interior(perfil, b)
+    jabalcones = [placa_x(perfil, x, G, [hueco] if hueco else [])
+                  for x in (x0 + P["RecesoJabalcon"], x0 + ancho - P["RecesoJabalcon"] - G)]
+    return panel, jabalcones
+
+
+# --- ariete ----------------------------------------------------------------------
+
+def disco_y(x, z, r, y0, t, agujeros=()):
+    """Disco perpendicular a Y con agujeros [(x, z, r)]."""
+    f = Part.Face(Part.Wire(Part.makeCircle(r, V(x, y0, z), Y)))
+    for ax, az, ar in agujeros:
+        f = f.cut(Part.Face(Part.Wire(Part.makeCircle(ar, V(ax, y0, az), Y))))
+    return f.extrude(Y * t)
+
+
+def ariete(p):
+    """({parte: [sólidos]}, extra) del ariete."""
+    A, G, zm, H = p["Ariete"], p["G"], p["mesa"], p["Hembrilla"]
+    x0, x1 = A["PosX"], A["PosX"] + A["Largo"]
+    y0, y1 = A["PosY"], A["PosY"] + A["Ancho"]
+    xc, yc = (x0 + x1) / 2, (y0 + y1) / 2
+    R, re, j = A["RadioRueda"], A["DiametroEje"] / 2, A["Juego"]
+    z_eje = zm + R
+    z_l0, z_s0 = z_eje - re - A["MargenEje"], z_eje + re + A["MargenEje"]
+    z_s1 = z_s0 + G                                      # cara de arriba del suelo
+    if z_l0 < zm + 2:
+        raise RuntimeError("los largueros del ariete rozan la mesa: aumenta Ariete.RadioRueda")
+
+    suelo = caja(x0, x1, y0, y1, z_s0, z_s1)
+
+    # Ejes, largueros y ruedas.
+    nr = A["RuedasPorLado"]
+    if nr < 2:
+        raise RuntimeError("el ariete necesita al menos 2 ruedas por lado")
+    xa, xb = x0 + A["MargenRueda"] + R, x1 - A["MargenRueda"] - R
+    xs_eje = [xa + k * (xb - xa) / (nr - 1) for k in range(nr)]
+    if xs_eje[1] - xs_eje[0] < 2 * R + 2:
+        raise RuntimeError("las ruedas del ariete se tocan: reduce RuedasPorLado o RadioRueda")
+    largueros = []
+    for ya in (y0, y1 - G):
+        larguero = caja(x0, x1, ya, ya + G, z_l0, z_s0)
+        for x in xs_eje:
+            larguero = larguero.cut(cilindro(V(x, ya - 1, z_eje), V(x, ya + G + 1, z_eje),
+                                             re + A["HolguraEje"] / 2))
+        largueros.append(larguero)
+    nd = A["DiscosPorRueda"]
+    ra, rc_ag = A["DiametroAgujeroRueda"] / 2, (R + re) / 2
+    if ra and (rc_ag - ra < re + 2 or rc_ag + ra > R - 2):
+        raise RuntimeError("los agujeros de adorno no caben en la rueda: reduce "
+                           "Ariete.DiametroAgujeroRueda (0 los quita)")
+    ruedas, ruedas_int, ejes = [], [], []      # el disco de fuera de cada rueda y los demás
+    for x in xs_eje:
+        agujeros = [(x, z_eje, re)] + ([(x - rc_ag, z_eje, ra), (x + rc_ag, z_eje, ra)] if ra else [])
+        for lado, fuera in ((y0 - j - nd * G, 0), (y1 + j, nd - 1)):
+            for d in range(nd):
+                (ruedas if d == fuera else ruedas_int).append(
+                    disco_y(x, z_eje, R, lado + d * G, G, agujeros))
+        ejes.append(cilindro(V(x, y0 - j - nd * G, z_eje), V(x, y1 + j + nd * G, z_eje), re))
+
+    # Pórticos en A: contorno (y, z) sobre el suelo, con la punta chata para la cumbrera.
+    alto, barra, medio = A["Alto"], A["AnchoBarra"], A["Ancho"] / 2
+    pie, punta = barra / 2, barra                        # alto del pie y media anchura de la punta
+    z_c1 = z_s1 + alto - barra / 2                       # cumbrera: cara de arriba
+    z_c0 = z_c1 - A["AltoCumbrera"]
+    perfil = [(yc - medio, z_s1), (yc + medio, z_s1), (yc + medio, z_s1 + pie),
+              (yc + punta, z_s1 + alto), (yc - punta, z_s1 + alto), (yc - medio, z_s1 + pie)]
+    hueco = hueco_interior(perfil, barra, z_c0 - barra)
+    if hueco is None:
+        raise RuntimeError("el pórtico del ariete no deja hueco: revisa Ariete.Ancho, Alto y AnchoBarra")
+    xp0, xp1 = x0 + A["RecesoPortico"], x1 - A["RecesoPortico"] - G
+    porticos = [placa_x(perfil, x, G, [hueco]) for x in (xp0, xp1)]
+
+    def media_anchura(z):
+        """Media anchura exterior del pórtico a la altura z."""
+        return medio - (z - z_s1 - pie) * (medio - punta) / (alto - pie)
+
+    # Cumbrera, con los agujeros de las cadenas, y una correa en cada lado, centrada en la barra.
+    rc = p["cadena"] / 2
+    xs_cad = [xc - A["SeparacionCadenas"] / 2, xc + A["SeparacionCadenas"] / 2]
+    z_ag = z_c0 + 5
+    cumbrera = caja(xp0 + G, xp1, yc - G / 2, yc + G / 2, z_c0, z_c1)
+    for x in xs_cad:
+        cumbrera = cumbrera.cut(cilindro(V(x, yc - G, z_ag), V(x, yc + G, z_ag), rc + 0.25))
+    z_co = z_s1 + A["AlturaCorrea"]
+    inclinacion = math.atan2(alto - pie, medio - punta)
+    ancho_barra_h = barra / math.sin(inclinacion)        # ancho de la barra medido en horizontal
+    y_co = media_anchura(z_co) - ancho_barra_h / 2
+    if z_co + A["AltoCorrea"] / 2 > z_c0 - 2 or y_co < G:
+        raise RuntimeError("las correas del ariete chocan con la cumbrera: baja Ariete.AlturaCorrea")
+    if ancho_barra_h < G + 6:
+        raise RuntimeError("las barras del pórtico son estrechas para las correas: aumenta "
+                           "Ariete.AnchoBarra")
+    correas = [caja(xp0 + G, xp1, yc + s * y_co - G / 2, yc + s * y_co + G / 2,
+                    z_co - A["AltoCorrea"] / 2, z_co + A["AltoCorrea"] / 2) for s in (-1, 1)]
+
+    # Tronco: palo redondo con la punta en cono; cuelga de dos hembrillas y dos cadenas.
+    rt, z_t = A["DiametroTronco"] / 2, z_s1 + A["AlturaTronco"]
+    xt0 = x0 - A["VueloTronco"]
+    xt1 = xt0 + A["LargoTronco"]
+    cono = min(1.2 * rt, A["LargoTronco"] / 4)
+    tronco = cilindro(V(xt0, yc, z_t), V(xt1 - cono, yc, z_t), rt).fuse(
+        Part.makeCone(rt, rt * 0.35, cono, V(xt1 - cono, yc, z_t), X)).removeSplitter()
+    from shapely.geometry import Point, Polygon
+    if not Polygon(hueco).contains(Point(yc, z_t).buffer(rt + 5)):
+        raise RuntimeError("el tronco no pasa con holgura por el hueco de los pórticos: revisa "
+                           "Ariete.DiametroTronco y AlturaTronco")
+    if not (xp0 + G + 10 < xs_cad[0] and xs_cad[1] < xp1 - 10):
+        raise RuntimeError("las cadenas del ariete caen fuera de la cumbrera: reduce "
+                           "Ariete.SeparacionCadenas")
+    ri, rw = H["DiametroInterior"] / 2, H["GrosorAlambre"] / 2
+    z_anilla = z_t + rt + 2 + ri + rw                    # centro de la anilla
+    y_cad = yc - G / 2 - rc - 0.2                        # la cadena sube junto a la cara de la cumbrera
+    if z_anilla + ri + 2 * rw + 10 > z_c0:
+        raise RuntimeError("no queda sitio para las cadenas entre el tronco y la cumbrera: baja "
+                           "Ariete.AlturaTronco")
+    anillas, cadenas, largos = [], [], []
+    for x in xs_cad:
+        anilla = Part.makeTorus(ri + rw, rw, V(x, yc, z_anilla), X)
+        cuello = cilindro(V(x, yc, z_anilla - ri - rw), V(x, yc, z_t + rt), rw)
+        rosca = cilindro(V(x, yc, z_t + rt), V(x, yc, z_t + rt - min(H["LargoRosca"], 1.6 * rt)),
+                         H["DiametroTaladro"] / 2)
+        anillas.append(anilla.fuse([cuello, rosca]).removeSplitter())
+        puntos = [V(x, yc, z_anilla + ri), V(x, y_cad, z_c0 - 3), V(x, y_cad, z_ag),
+                  V(x, yc + G / 2 + rc + 0.2, z_ag)]
+        cadenas.append(crear_puente.cadena(puntos, rc))
+        largos.append(sum((b - a).Length for a, b in zip(puntos, puntos[1:])))
+
+    formas = {
+        "Suelo": [suelo], "Largueros": largueros, "Porticos": porticos, "Cumbrera": [cumbrera],
+        "Correas": correas, "Ruedas": ruedas, "RuedasInteriores": ruedas_int, "Ejes": ejes, "Tronco": [tronco],
+        "TroncoAnillas": anillas, "TroncoCadenas": cadenas,
+    }
+    extra = {"largo_eje": ejes[0].BoundBox.YLength, "largo_cadena": max(largos),
+             # cara vista de las piezas grabadas por una cara: la de fuera del ariete
+             "caras": {parte: [V(0, 1 if s.BoundBox.Center.y > yc else -1, 0) for s in formas[parte]]
+                       for parte in ("Largueros", "Correas", "Cumbrera", "Ruedas")},
+             "alto_total": z_s1 + alto - zm, "alto_suelo": z_s1 - zm,
+             "paso_libre": z_co - A["AltoCorrea"] / 2 - z_s1}
+    return formas, extra
+
+
+# --- objetos del modelo ----------------------------------------------------------
+
+# parte → (prefijo del objeto, fabricación, desmontable, (trama, dos caras) o None)
+PARTES = {
+    "Panel": ("Parapeto", "Laser", False, ("Tablones", True)),
+    "Jabalcones": ("Parapeto", "Laser", False, None),
+    "Suelo": ("Ariete", "Laser", False, ("Tarima", False)),
+    "Largueros": ("Ariete", "Laser", False, ("Viga", False)),
+    "Porticos": ("Ariete", "Laser", False, None),
+    "Cumbrera": ("Ariete", "Laser", False, ("Viga", False)),
+    "Correas": ("Ariete", "Laser", False, ("Viga", False)),
+    # el disco de fuera de cada rueda: tablones atravesados y dos bandas de hierro
+    "Ruedas": ("Ariete", "Laser", False, ("Tablero", False)),
+    "RuedasInteriores": ("Ariete", "Laser", False, None),
+    "Ejes": ("Ariete", "Comprado", False, None),
+    # El orden alfabético de estos tres es su orden de montaje (van en el mismo paso).
+    "Tronco": ("Ariete", "Comprado", False, None),
+    "TroncoAnillas": ("Ariete", "Comprado", False, None),
+    "TroncoCadenas": ("Ariete", "Comprado", False, None),
+}
+NOTAS = {
+    "Panel": "Parapeto para los soldados: la tronera queda a la altura de los brazos de la figura. "
+             "Lija bien las puntas de los tablones.",
+    "Jabalcones": "Los dos jabalcones van por detrás del panel, con el pie hacia fuera; encólalos "
+                  "a escuadra.",
+    "Suelo": "Suelo del ariete, con la tarima grabada hacia arriba.",
+    "Largueros": "Debajo del suelo, uno a cada lado, con los agujeros de los ejes alineados.",
+    "Porticos": "Monta aparte los dos pórticos con la cumbrera y las correas y encaja el conjunto "
+                "en el suelo.",
+    "Cumbrera": "Entre las puntas de los dos pórticos, con los agujeros de las cadenas hacia abajo.",
+    "Correas": "Una a cada lado, entre los pórticos. Si quieres tejado, pega encima un trozo de "
+               "fieltro o de cuero, de correa a correa pasando por la cumbrera.",
+    "Ruedas": "El disco grabado de cada rueda va por fuera, pegado a los demás con los agujeros "
+              "alineados. No pegues las ruedas a los largueros.",
+    "RuedasInteriores": "Cada rueda son {discos} discos pegados entre sí: estos van por dentro, "
+                        "junto al larguero (sin pegarlos a él).",
+    "Ejes": "Pasa cada varilla por los dos largueros (sin cola: tiene que girar) y pega una rueda "
+            "en cada punta, dejando un poco de juego con el larguero.",
+    "Tronco": "Mete el tronco por el hueco de los pórticos, con la punta hacia delante. Afila la "
+              "punta con un sacapuntas grande o con lija, y redondea los cantos.",
+    "TroncoAnillas": "Enrosca las dos hembrillas en el lomo del tronco, debajo de los agujeros de "
+                     "la cumbrera (haz antes un agujero guía de Ø{taladro:g} mm); una gota de epoxi "
+                     "en la rosca.",
+    "TroncoCadenas": "Engancha cada cadena a su hembrilla, pásala por el agujero de la cumbrera y "
+                     "ciérrala con una anilla o un alambre. Las dos igual de largas: el tronco "
+                     "debe colgar horizontal, a la altura de las manos de las figuras, y balancearse "
+                     "sin tocar los pórticos.",
+}
+# Orden de montaje que el planificador no puede deducir (las ruedas van en los ejes, que no ve).
+DESPUES = {"RuedasInteriores": ["Suelo", "Largueros"], "Ruedas": ["Suelo", "Largueros", "RuedasInteriores"]}
+# Dirección por la que se saca cada elemento comprado (se coloca al revés).
+DIRECCIONES = {"Ejes": V(0, -1, 0), "Tronco": V(1, 0, 0), "TroncoAnillas": V(0, 0, 1),
+               "TroncoCadenas": V(0, 0, 1)}
+# Piezas donde va cada comprado que no las toca (el tronco cuelga en el aire).
+ANFITRIONES = {parte: ["Porticos", "Cumbrera", "Suelo"]
+               for parte in ("Tronco", "TroncoAnillas", "TroncoCadenas")}
+
+
+def nombre_objeto(parte):
+    return PARTES[parte][0] + parte
+
+
+def articulo(parte, p, extra):
+    A, H = p["Ariete"], p["Hembrilla"]
+    if parte == "Ejes":
+        return "Varilla", f"Varilla de madera Ø{A['DiametroEje']:g} mm, {math.ceil(extra['largo_eje'])} mm"
+    if parte == "Tronco":
+        return "Tronco", (f"Palo redondo de madera Ø{A['DiametroTronco']:g} mm, "
+                          f"{A['LargoTronco']:g} mm (tronco del ariete)")
+    if parte == "TroncoAnillas":
+        return "Hembrilla", (f"Hembrilla cerrada de rosca, anilla Ø{H['DiametroInterior']:g} mm "
+                             f"interior, alambre {H['GrosorAlambre']:g} mm, rosca "
+                             f"Ø{H['DiametroRosca']:g} × {H['LargoRosca']:g} mm (tronco del ariete)")
+    largo = math.ceil((extra["largo_cadena"] + 20) / 10) * 10
+    return "Cadena", f"Cadena fina de latón (eslabón ≤ {p['cadena']:g} mm), {largo:.0f} mm"
+
+
+def anadir_propiedades(obj, parte, p, extra, partes):
+    """Pone las propiedades de fabricación; devuelve True si ha cambiado alguna."""
+    _, fabricacion, desmontable, trama = PARTES[parte]
+    nota = NOTAS.get(parte, "").format(discos=p["Ariete"]["DiscosPorRueda"],
+                                       taladro=p["Hembrilla"]["DiametroTaladro"])
+    valores = {"Fabricacion": fabricacion, "Desmontable": desmontable, "NotaMontaje": nota,
+               "MontarDespues": [nombre_objeto(d) for d in DESPUES.get(parte, []) if d in partes]}
+    if fabricacion == "Laser":
+        valores.update(Grabado=trama is not None, Trama=trama[0] if trama else "Silleria",
+                       DosCaras=bool(trama and trama[1]),
+                       CarasGrabado=extra["caras"].get(parte, []))
+    props = list(crear_puertas.PROPIEDADES)
+    if fabricacion == "Laser":
+        props.append(("App::PropertyVectorList", "CarasGrabado",
+                      "Normal de la cara que se graba, una por pieza (vacío: la elige juntas.py)"))
+    if fabricacion == "Comprado":
+        tipo, texto = articulo(parte, p, extra)
+        valores.update(Tipo=tipo, Articulo=texto, Direccion=DIRECCIONES[parte],
+                       AnfitrionesPorContacto=parte not in ANFITRIONES,
+                       Anfitriones=[nombre_objeto(a) for a in ANFITRIONES.get(parte, [])])
+        props += crear_puertas.PROPIEDADES_COMPRADO + [
+            ("App::PropertyBool", "AnfitrionesPorContacto",
+             "Sus piezas anfitrionas son todas las que toca (juntas.py)"),
+            ("App::PropertyStringList", "Anfitriones",
+             "Objetos en los que va, si no los toca (juntas.py)")]
+    for tipo_prop, nombre, ayuda in props:
+        if nombre not in obj.PropertiesList:
+            obj.addProperty(tipo_prop, nombre, "Fabricacion", ayuda)
+            if nombre == "Fabricacion":
+                obj.Fabricacion = ["Laser", "Impresion3D", "Comprado", "Referencia"]
+        if nombre == "Trama" and obj.getEnumerationsOfProperty("Trama") != comun.TRAMAS:
+            obj.Trama = comun.TRAMAS
+    cambio = False
+    for nombre, valor in valores.items():
+        if getattr(obj, nombre) != valor:
+            setattr(obj, nombre, valor)
+            cambio = True
+    if not any(path == "Grosor" for path, _ in obj.ExpressionEngine):
+        obj.setExpression("Grosor", "<<Madera>>.GrosorNormal")
+        cambio = True
+    return cambio
+
+
+def disenar(p):
+    formas, extra = ariete(p)
+    paneles, jabalcones = [], []
+    for i in range(p["Parapeto"]["Copias"]):
+        panel, jj = parapeto(p, i)
+        paneles.append(panel)
+        jabalcones += jj
+    formas.update(Panel=paneles, Jabalcones=jabalcones)
+    return {k: v for k, v in formas.items() if v}, extra
+
+
+def choca(a, b):
+    return a.BoundBox.intersect(b.BoundBox) and a.common(b).Volume > 1e-3
+
+
+def comprobar(doc, formas, extra, propios, log):
+    """Nada se solapa: ni las piezas entre sí ni con el resto del modelo."""
+    nuevos = [(parte, s) for parte, ss in formas.items() for s in ss]
+    for i, (pa, a) in enumerate(nuevos):
+        for pb, b in nuevos[i + 1:]:
+            # un comprado puede entrar en otro (la rosca de la hembrilla en el tronco)
+            if PARTES[pa][1] == PARTES[pb][1] == "Comprado":
+                continue
+            if choca(a, b):
+                raise RuntimeError(f"{nombre_objeto(pa)} choca con {nombre_objeto(pb)}")
+    for o in fc_comun.objetos_fabricables(doc):
+        if o.Name in propios or o.Fabricacion not in ("Laser", "Comprado"):
+            continue
+        for parte, s in nuevos:
+            if choca(s, o.Shape):
+                raise RuntimeError(f"{nombre_objeto(parte)} choca con {o.Label}: muévelo con "
+                                   f"PosX/PosY de su VarSet")
+            if s.BoundBox.intersect(o.Shape.BoundBox) and s.distToShape(o.Shape)[0] < 1e-3:
+                raise RuntimeError(f"{nombre_objeto(parte)} toca {o.Label}: las máquinas de asedio "
+                                   f"van sueltas (sepáralas con PosX/PosY de su VarSet)")
+    log(f"  ariete: {extra['alto_total']:.0f} mm de alto, suelo a {extra['alto_suelo']:.1f} mm de la "
+        f"mesa, {extra['paso_libre']:.0f} mm libres bajo las correas; ejes de "
+        f"{extra['largo_eje']:.0f} mm, cadenas de {extra['largo_cadena']:.0f} mm")
+
+
+def actualizar(doc, log=print):
+    """Crea o regenera parapetos y ariete. Devuelve el nº de objetos cambiados."""
+    cambios = asegurar_parametros(doc) + crear_puente.asegurar_parametros(doc)
+    doc.recompute()
+    p = leer(doc)
+    grupo = doc.getObject(GRUPO) or doc.addObject("App::DocumentObjectGroup", GRUPO)
+    propios = {o.Name for o in grupo.Group} | {nombre_objeto(k) for k in PARTES}
+    formas, extra = disenar(p)
+    comprobar(doc, formas, extra, propios, log)
+    vistos = set()
+    for parte, solidos in formas.items():
+        nombre = nombre_objeto(parte)
+        vistos.add(nombre)
+        forma = Part.makeCompound(solidos) if len(solidos) > 1 else solidos[0]
+        obj = doc.getObject(nombre)
+        cambio = obj is None
+        if obj is None:
+            obj = doc.addObject("Part::Feature", nombre)
+            obj.Label = nombre
+            grupo.addObject(obj)
+        if cambio or crear_puertas.firma(obj.Shape) != crear_puertas.firma(forma):
+            obj.Shape = forma
+            cambio = True
+        cambio |= anadir_propiedades(obj, parte, p, extra, formas)
+        if cambio:
+            cambios += 1
+            log(f"  {nombre}: {len(solidos)} {'pieza' if len(solidos) == 1 else 'piezas'}")
+    for obj in list(grupo.Group):
+        if obj.Name not in vistos:
+            log(f"  {obj.Name}: ya no existe, se borra")
+            doc.removeObject(obj.Name)
+            cambios += 1
+    doc.recompute()
+    return cambios
+
+
+def main():
+    doc = fc_comun.abrir_documento()
+    cambios = actualizar(doc)
+    if not cambios:
+        print("Máquinas de asedio al día; sin cambios.")
+        return
+    fc_comun.guardar_conservando_gui(doc, comun.FCSTD)
+    print(f"Máquinas de asedio actualizadas ({cambios} cambios); guardado {comun.FCSTD}.")
+
+
+if fc_comun.es_script_principal(__file__):
+    fc_comun.ejecutar(main)

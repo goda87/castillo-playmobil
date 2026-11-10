@@ -72,9 +72,12 @@ CAPITULOS_GRUPO = [
 ]
 GRUPO_PUERTAS = "Puertas"
 GRUPO_PUENTE = "PuenteLevadizo"
+GRUPO_ASEDIO = "Asedio"
 TIPOS_DISENO = ("Part::Extrusion", "Part::Mirroring", "Part::FeaturePython", "Part::Box",
                 "Part::Cylinder", "Part::Compound", "Part::Feature")
 SKETCH_VENTANA = "SketchVentanaGotica"
+# Capítulos de cosas sueltas, fuera del castillo: su isométrica va aparte.
+SUELTOS = ("accesorios", "playmobil", "asedio")
 
 
 def r(x, n=3):
@@ -621,12 +624,15 @@ def repartir(doc):
     puertas = de_diseno(g.Group) if g else []
     g = grupo(doc, GRUPO_PUENTE)
     puente = de_diseno(g.Group) if g else []
-    vistos = {o.Name for _, _, os_ in caps for o in os_} | {o.Name for o in puertas + puente}
+    g = grupo(doc, GRUPO_ASEDIO)
+    asedio = de_diseno(g.Group) if g else []
+    vistos = {o.Name for _, _, os_ in caps for o in os_} | {o.Name for o in puertas + puente + asedio}
     otras = [o for o in de_diseno(doc.Objects) if o.Name not in vistos]
     if otras:
         caps.append(("otras", "Otras piezas", otras))
     caps.append(("puertas", "Puertas practicables (generadas por script)", puertas))
     caps.append(("puente", "Puente levadizo y torno (generados por script)", puente))
+    caps.append(("asedio", "Máquinas de asedio: parapetos y ariete (generados por script)", asedio))
     return [c for c in caps if c[2]], [o.Label for o in otras]
 
 
@@ -637,7 +643,7 @@ def main():
     doc = fc_comun.abrir_documento()
     doc.recompute()
     caps, sin_capitulo = repartir(doc)
-    castillo = [o for c, _, objs in caps if c not in ("accesorios", "playmobil") for o in objs]
+    castillo = [o for c, _, objs in caps if c not in SUELTOS for o in objs]
     todo_castillo = visibles_en_iso(castillo)
     lineas = edges_2d(Part.makeCompound([o.Shape for o in todo_castillo]))
     xs = [p[0] for l in lineas for p in l]
@@ -648,7 +654,7 @@ def main():
     capitulos, previas = [], []
     for clave, titulo, objs in comun.progreso(caps, "Capítulos del tutorial", detalle=lambda c: c[1]):
         nuevas = visibles_en_iso(objs)
-        if clave in ("accesorios", "playmobil"):
+        if clave in SUELTOS:
             iso(clave, [], nuevas)
         else:
             iso(clave, previas, nuevas, marco)

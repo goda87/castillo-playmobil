@@ -24,8 +24,8 @@ import blender_escena as be  # noqa: E402
 import comun  # noqa: E402
 
 DIR_RENDER = os.path.join(comun.OUT, "render")
-# Piezas de madera lisa, sin sillería: accesorios, puente levadizo y torno.
-ACCESORIOS = ("Banco", "Mesa", "Silla", "Abrevadero", "Puente", "Torno")
+# Piezas de madera lisa, sin sillería: accesorios, puente levadizo, torno y máquinas de asedio.
+ACCESORIOS = ("Banco", "Mesa", "Silla", "Abrevadero", "Puente", "Torno", "Parapeto", "Ariete")
 
 # vistas: (azimut, elevación, lente, objetivo en mm, distancia en mm)
 VISTAS = [

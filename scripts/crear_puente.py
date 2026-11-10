@@ -134,8 +134,9 @@ def asegurar_parametros(doc):
                 cambios += 1
         for prop in vs.PropertiesList:
             if vs.getGroupOfProperty(prop) == "Base" and prop not in params:
-                vs.removeProperty(prop)
-                cambios += 1
+                # las propiedades propias del VarSet (Label…) también están en «Base»
+                # y no se pueden quitar: removeProperty devuelve False
+                cambios += bool(vs.removeProperty(prop))
     return cambios
 
 

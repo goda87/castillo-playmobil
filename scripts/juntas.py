@@ -359,7 +359,8 @@ def comprados(doc, piezas, finales):
     menos de 0,3 mm: el imán, en la pieza cuyo agujero ocupa; la bisagra, en
     la hoja y el marco sobre los que apoya. Con `AnfitrionesPorContacto`
     (cadenas, varillas de eje: su centro queda en el aire) son todas las
-    piezas que toca.
+    piezas que toca. Con `Anfitriones` (nombres de objeto) son las piezas de
+    esos objetos: para lo que no toca nada, como el tronco colgado del ariete.
     """
     lista = []
     for obj in fc_comun.objetos_fabricables(doc):
@@ -378,6 +379,8 @@ def comprados(doc, piezas, finales):
                 anfitriones = [x["id"] for x in piezas
                                if finales[x["id"]].BoundBox.intersect(s.BoundBox)
                                and finales[x["id"]].distToShape(s)[0] < 0.3]
+            if getattr(obj, "Anfitriones", None):
+                anfitriones = [x["id"] for x in piezas if x["objeto"] in obj.Anfitriones]
             if not anfitriones:
                 raise RuntimeError(f"{obj.Label}#{i}: no está sobre ninguna pieza")
             malla = MeshPart.meshFromShape(Shape=s, LinearDeflection=0.02,
@@ -495,6 +498,8 @@ def main():
         final = finales[x["id"]]
         if x["grabado"] and x["trama"] in comun.TRAMAS_SUELO:
             n_grabado = V(0, 0, 1)   # los suelos, por arriba (por abajo, la base da a la mesa)
+        elif x["grabado"] and x["cara_grabado"] is not None:
+            n_grabado = x["cara_grabado"]   # la dice el modelo (p. ej. las ruedas del ariete)
         else:
             n_grabado = fc_comun.cara_grabada(final, centro, rayos) if x["grabado"] else None
         pl, n_arriba = fc_comun.marco_local(final, centro, n_grabado)

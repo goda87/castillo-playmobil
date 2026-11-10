@@ -63,16 +63,18 @@ PARAMETROS_SILLERIA = {
 # Trama de cada pieza con `Grabado` (propiedad `Trama` del modelo):
 #   Silleria  piedras dibujadas en hiladas (muros, torres, marcos)
 #   Puerta    tablones dibujados de pie, dos bandas de hierro y un adorno
+#   Tablones  tablones de pie, todos del mismo ancho, y dos bandas (parapetos: los escalones
+#             de su silueta caen en las juntas de los tablones)
 #   Tablero   tablones atravesados (perpendiculares al lado largo) y dos bandas
 #   Viga      un solo tablón a lo largo de la pieza (trancas)
 #   Losas     losas de piedra dibujadas, a matajunta, con alguna especial (suelos exteriores)
 #   Tarima    tablones dibujados a lo largo del suelo, a matajunta (suelos interiores)
-TRAMAS = ["Silleria", "Puerta", "Tablero", "Viga", "Losas", "Tarima"]
+TRAMAS = ["Silleria", "Puerta", "Tablero", "Viga", "Losas", "Tarima", "Tablones"]
 # Suelos: siempre se graba la cara de arriba (la que pisan las figuras).
 TRAMAS_SUELO = ("Losas", "Tarima")
 # Hoja de la plantilla con los dibujos que necesita cada trama
 DIBUJOS_TRAMA = {"Silleria": "piedras", "Puerta": "tablones", "Tablero": "tablones",
-                 "Viga": "tablones", "Losas": "losas", "Tarima": "tablones"}
+                 "Viga": "tablones", "Losas": "losas", "Tarima": "tablones", "Tablones": "tablones"}
 
 # VarSet `Tablazon`: trama de madera de puertas, puente y trancas (tarea 8)
 PARAMETROS_TABLAZON = {

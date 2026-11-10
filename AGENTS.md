@@ -61,8 +61,9 @@ scripts/
   crear_playmobil.py    añade figuras Playmobil de referencia (no se fabrican)
   crear_puertas.py      puertas practicables generadas desde los huecos (tarea 6)
   crear_puente.py       puente levadizo y su torno (tarea 5)
+  crear_asedio.py       máquinas de asedio sueltas: parapetos y ariete (tarea 13)
   etiquetar.py          tarea 1 (también se puede lanzar desde la GUI como macro)
-  preparar.py           paso 0: etiquetar + VarSet `Laser` + regenerar puertas y puente
+  preparar.py           paso 0: etiquetar + VarSet `Laser` + regenerar puertas, puente y asedio
   juntas.py             paso 1: juntas de peine
   exportar_svg.py       paso 2: nesting, corte común y SVG
   grabado.py            paso 2b: sillería con las piedras dibujadas → capa de grabado (python3 + PIL)
@@ -174,6 +175,8 @@ Notas técnicas:
 | `Silleria` | trama de piedra grabada: `AltoHilada` (10,5), `LargoSillar` (21), `VariacionLargo`, `Junta` (0 = los contornos dibujados hacen de junta), `MargenBorde`, `MargenContacto`, `SorpresasPorM2`, `Semilla`, `Resolucion` (px/mm) |
 | `Tablazon` | trama de madera de puertas, puente y trancas: `AnchoTablon` (8), `VariacionAncho`, `AltoBanda` (6), `PosicionBandas` (0,2 del largo desde cada extremo), `LadoAdorno` (16), `AlturaAdorno`, `Semilla` |
 | `Suelos` | losas y tarima de los suelos: `LadoLosa` (21), `VariacionLosa`, `EspecialesPorM2`, `AnchoTabla` (8), `LargoTabla` (64), `VariacionTabla`, `Semilla` |
+| `Parapeto` | parapetos de asedio: `Copias` (4), `Tablones` (10, de `Tablazon.AnchoTablon`), `Alto` (92), `VariacionAlto`, `Semilla` (silueta), tronera (`VentanaTablones`, `AlturaVentana`, `AltoVentana`), jabalcones (`FondoJabalcon`, `AltoJabalcon`, `AnchoJabalcon`, `RecesoJabalcon`), `PosX/PosY`, `SeparacionX/Y` |
+| `Ariete` | `Largo` (200), `Ancho` (140), `Alto` (150, pórticos sobre el suelo), `AnchoBarra`, `RecesoPortico`, `AltoCumbrera`, correas (`AltoCorrea`, `AlturaCorrea`), ruedas (`RadioRueda`, `RuedasPorLado`, `DiscosPorRueda`, `DiametroAgujeroRueda`, `MargenRueda`), ejes (`DiametroEje` 5, `HolguraEje`, `MargenEje`, `Juego`), tronco (`DiametroTronco` 20, `LargoTronco` 240, `VueloTronco`, `AlturaTronco`, `SeparacionCadenas`), `PosX/PosY` |
 | `Playmobil` | medidas aproximadas de la figura (`AltoTotal` 75, `AltoCadera`, piernas, torso, brazos, cabeza) |
 
 Piezas principales: `Base`, `StructWallDerecha/Izquierda`, `Fachada`,
@@ -191,6 +194,16 @@ Accesorios sueltos (grupo `Accesorios`, madera de 3 mm, creados por
 `RespaldosSillas`). Están sobre la mesa a la izquierda del castillo **sin
 tocar la base**, para que solo lleven juntas entre sus propias piezas; el
 nº de copias es `Copias` de su VarSet (el `NumberY` de cada array).
+
+Máquinas de asedio sueltas (grupo `Asedio`, madera de 3 mm, generadas por
+`scripts/crear_asedio.py`, ver tarea 13): 4 parapetos (`ParapetoPanel`,
+`ParapetoJabalcones`) y un ariete con ruedas (`ArieteSuelo`,
+`ArieteLargueros`, `ArietePorticos`, `ArieteCumbrera`, `ArieteCorreas`,
+`ArieteRuedas`, `ArieteRuedasInteriores` y los comprados `ArieteEjes`, `ArieteTronco`,
+`ArieteTroncoAnillas`, `ArieteTroncoCadenas`). También a la izquierda del
+castillo, sin tocar nada y **dentro de la caja que ya ocupaba el modelo**
+(así no cambia el centro del castillo, del que dependen las caras
+interiores de las piezas).
 
 Figuras de referencia (grupo `Referencias`, `Fabricacion = Referencia`, el
 build las ignora): `PlaymobilDePie` y `PlaymobilSentado` (en la primera
@@ -227,7 +240,7 @@ sin guardar). Detalles:
 
 - Se etiquetan `Part::Extrusion`, `Part::Mirroring` y arrays de Draft.
   Propiedades: `Fabricacion`, `Grosor`, `Grabado`, `Trama` (`Silleria`,
-  `Puerta`, `Tablero`, `Viga`, `Losas`, `Tarima`; ver tarea 8; a una
+  `Puerta`, `Tablero`, `Viga`, `Losas`, `Tarima`, `Tablones`; ver tarea 8; a una
   `Trama` ya creada le añade las opciones nuevas), `DosCaras`, `Desmontable`,
   `PasoMontaje` (0 = sin asignar), `NotaMontaje`.
 - `Grosor` es una expresión: `abs(LengthFwd) + abs(LengthRev)` en
@@ -439,7 +452,8 @@ sobrescriben). Decisiones:
   después de su pared.
 - Los comprados con `AnfitrionesPorContacto = True` (cadenas, varillas,
   bisagras y hembrillas del puente: su centro queda en el aire) tienen como anfitrionas
-  todas las piezas que tocan (`juntas.py`).
+  todas las piezas que tocan (`juntas.py`). Los que no tocan nada (el
+  tronco colgado del ariete) las nombran en `Anfitriones` (objetos).
 - Pendiente: la animación no mueve el puente (ni muestra los comprados).
 
 ### 6. Puertas practicables
@@ -515,19 +529,45 @@ Decisiones (en curso):
 - **Grabado raster**: lo negro del dibujo (contorno, grietas) y la junta
   entre piedras se graban; el resto queda como la madera.
 - **Lector** (`scripts/leer_piedras.py`, solo PIL): lee las fotos de
-  `referencias/piedras*/` (**no se versionan**: guardarlas también en otro
-  sitio). Endereza con las 4 marcas, reconoce el tipo por los cuadraditos
-  (prueba la hoja girada), divide por el fondo del papel y umbraliza
-  (`UMBRAL`), así que las casillas azules y lo que transparenta de la otra
-  cara desaparecen. En cada casilla el contorno es el trazo con mayor caja;
-  si no cierra, se cierra solo (cierre morfológico hasta `HUECO_MAX` y, si
-  no basta, el tramo que falta de la envolvente convexa). La tinta fuera
-  del contorno se descarta. Salida en `out/piedras/`: un PNG RGBA por
+  `referencias/piedras*/`, `madera*/` y `suelos*/` (**no se versionan**:
+  guardarlas también en otro sitio; los `.heic` del móvil valen si por
+  dentro son JPEG, si no hace falta `pillow_heif`). Funciona con
+  rotulador y con **lápiz**, y con fotos hechas de lado, con la hoja
+  abombada o cortada por el borde:
+  - Marcas: de las manchas oscuras, el grupo de 4 que forma el rectángulo
+    de la plantilla (proporción y tamaño según la perspectiva) y que,
+    enderezado, tiene las marcas sobre papel y un código claro; así no
+    confunden pegatinas ni objetos oscuros alrededor de la hoja. Con 7
+    tipos de hoja casi todo código de 3 cuadraditos es válido: se elige el
+    giro con más contraste, nunca el primero que encaja.
+  - Divide por el fondo del papel y pone blanco lo que en la foto no es
+    papel (la mesa). Cada lado de cada casilla se alinea con su línea
+    impresa (por lo oscuro y lo azul; la pareja de lados opuestos a la
+    vez, para no confundirla con un dibujo ni con la casilla de al lado,
+    y un ajuste suave de toda la hoja corrige los que fallan) y la línea
+    se borra dividiendo por su perfil: el lápiz que pasa por encima queda.
+    El número de la casilla se ignora (es azul) salvo lo oscuro y gris.
+  - Umbral propio de cada casilla, entre el papel y su trazo más oscuro
+    (como mucho `UMBRAL_MAX` = 0,84 del papel: lo que transparenta de la
+    otra cara o de la hoja de debajo, ~0,9, queda fuera), con histéresis
+    (lo más flojo cuenta si está unido al trazo). Vacía si no hay tinta
+    lejos de la línea impresa.
+  - El contorno es el trazo con mayor caja; si no cierra, se cierra solo
+    (cierre morfológico hasta `HUECO_MAX` y, si no basta, el tramo que
+    falta de la envolvente convexa). Si cierra pero deja tinta fuera
+    dentro de su envolvente (un borde muy flojo y una veta que lo cruza),
+    se prueba a cerrar huecos pequeños y con un umbral más claro: lo que
+    no encierra la piedra se grabaría negro. La tinta fuera del contorno
+    se descarta.
+  Salida en `out/piedras/`: un PNG RGBA por
   piedra (transparente fuera, negro lo que se graba), `indice.json` (con
-  el grosor medio del trazo) y `control/<foto>.jpg` para revisar (rojo =
-  cierre añadido, gris = descartado). El paso `grabado` lo relanza solo si
-  las fotos o el script son más nuevos que el índice. Las fotos del móvil
-  (~120 ppp) bastan; para detalles finos, mejor escáner a 300 ppp.
+  las fotos leídas y el grosor medio del trazo) y `control/<foto>.jpg`
+  para revisar (rojo = cierre añadido, gris = descartado). **Revisar las
+  hojas de control** cada vez que se añaden fotos. El paso `grabado` lo
+  relanza solo si cambia la lista de fotos o alguna foto o el script es
+  más nuevo que el índice. Las fotos del móvil (~120 ppp) bastan; mejor
+  con la hoja plana, entera y sin sombras; para detalles finos, escáner a
+  300 ppp.
 
 Estado: **implementado** el grabado en los SVG (`scripts/grabado.py`, paso
 `grabado`, parámetros en el VarSet `Silleria`):
@@ -539,7 +579,10 @@ Estado: **implementado** el grabado en los SVG (`scripts/grabado.py`, paso
   pieza contra el castillo y graba la que tiene más espacio libre delante
   (la que se ve). El láser solo graba por arriba, así que esas piezas
   tienen el marco local al revés que las demás: z local = normal de la
-  cara grabada (`normal_grabado` en el manifiesto) y van en el tablero con
+  cara grabada (`normal_grabado` en el manifiesto; si el objeto tiene la
+  propiedad `CarasGrabado`, una normal por pieza, manda ella: la usan las
+  piezas del ariete, cuya cara vista es la de fuera del ariete, no la del
+  castillo) y van en el tablero con
   el perfil volteado. Las demás siguen con la cara interior arriba.
 - **Zona**: `exportar_svg.py` guarda en `zona_grabado` el perfil menos la
   huella de las piezas que tocan la cara grabada (ménsulas, contramarcos,
@@ -584,7 +627,9 @@ Estado: **implementado** el grabado en los SVG (`scripts/grabado.py`, paso
   `Puerta` = tablones de pie de `AnchoTablon` (con variación), dos bandas
   a `PosicionBandas` de cada extremo y un adorno; `Tablero` = tablones
   atravesados (perpendiculares al lado largo) y dos bandas; `Viga` = un
-  solo tablón a lo largo. Los tablones son los mismos en las dos caras
+  solo tablón a lo largo; `Tablones` (parapetos) = como `Puerta` pero con
+  todos los tablones del mismo ancho y sin adorno, para que los escalones
+  de la silueta caigan en las juntas. Los tablones son los mismos en las dos caras
   (atraviesan la madera); los dibujos se eligen aparte en cada cara.
   `crear_puertas.py` marca hojas (`Puerta`), trancas (`Viga`) y marcos con `Silleria`
   (van pegados a la pared: solo por fuera y solo si su banda deja sitio;
@@ -894,6 +939,46 @@ generada que el resto: todo sale del modelo, nunca se edita a mano.
 - Los textos fijos (técnicas e introducciones de capítulo) están en
   `tutorial.py`. Las cifras que aparecen en ellos se calculan a partir de
   los VarSets.
+
+### 13. Máquinas de asedio: parapetos y ariete
+
+Estado: **implementado** en `scripts/crear_asedio.py` (lo ejecuta
+`preparar.py` en cada build; también se puede lanzar solo). Idea del niño,
+a partir de un libro de castillos. Se generan desde los VarSets `Parapeto`
+y `Ariete`; los objetos del grupo `Asedio` no se editan a mano (se
+sobrescriben). Son juguetes sueltos en 3 mm, como los accesorios.
+
+- **Parapetos** (manteletes, `Copias` = 4, en dos columnas): panel vertical
+  de `Tablones` tablones de `Tablazon.AnchoTablon` con la parte de arriba
+  escalonada (cada tablón baja al azar hasta `VariacionAlto`; cada copia
+  tiene su silueta, reproducible con `Semilla`) y una **tronera** a la
+  altura de los brazos de una figura (40–62 mm); el panel le tapa la
+  cabeza (el tablón más bajo mide ≥ 80 mm). Dos jabalcones triangulares
+  por detrás, con lengüetas que atraviesan el panel. Grabado: trama
+  `Tablones` por las dos caras.
+- **Ariete**: suelo (trama `Tarima`) sobre dos largueros con los ejes
+  (varilla comprada Ø5 que gira en los largueros) y 3 ruedas por lado
+  (2 discos pegados entre sí y a la varilla, con dos agujeros de adorno;
+  el de fuera lleva la trama `Tablero`: tablones y dos bandas de hierro).
+  Cumbrera, correas y largueros llevan `Viga`; pórticos y jabalcones son
+  marcos en triángulo y quedan lisos.
+  Sobre el suelo, dos pórticos en A unidos por la cumbrera y una correa
+  por lado; los lados quedan abiertos para meter las figuras, que caben de
+  pie a los lados del tronco (las correas quedan por encima de su cabeza).
+  El **tronco** es un palo redondo comprado Ø20 que cuelga de la cumbrera
+  con dos cadenas y dos hembrillas (las mismas del puente): se balancea de
+  verdad. La punta se afila a mano.
+- No hay piezas inclinadas: `juntas.py` y el planificador solo admiten
+  placas alineadas con los ejes. El tejado se sugiere con las correas (la
+  nota de montaje propone cubrirlo con fieltro o cuero).
+- El script falla con un error claro si algo no cabe (tronera bajo los
+  tablones, tronco por el hueco de los pórticos, ruedas que se tocan…) o si
+  alguna pieza toca o pisa otra cosa del modelo.
+- Orden de montaje (`MontarDespues`): las ruedas, después del suelo y los
+  largueros (→ ejes). Tronco, hembrillas y cadenas van en el mismo paso,
+  en ese orden (el alfabético de sus objetos).
+- Pendiente: probar las medidas con figuras reales y que el ariete ruede
+  bien; la animación no mueve el tronco.
 
 ## Convenciones de trabajo
 

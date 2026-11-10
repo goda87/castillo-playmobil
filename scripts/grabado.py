@@ -62,7 +62,9 @@ def piedras_al_dia():
     indice = os.path.join(leer_piedras.DIR_PIEDRAS, "indice.json")
     if fotos:
         fuentes = fotos + [leer_piedras.__file__, plantilla_piedras.__file__]
-        if not os.path.exists(indice) or os.path.getmtime(indice) < max(map(os.path.getmtime, fuentes)):
+        leidas = comun.leer_json(indice).get("fotos") if os.path.exists(indice) else None
+        if (leidas != [os.path.relpath(f, comun.RAIZ) for f in fotos]  # fotos nuevas o borradas
+                or os.path.getmtime(indice) < max(map(os.path.getmtime, fuentes))):
             print("Leyendo las fotos de las piedras...")
             if leer_piedras.leer(fotos):
                 raise RuntimeError("no se han podido leer todas las fotos de las piedras")
@@ -362,14 +364,14 @@ def imagen_pieza(pz, plano, cs, cz, sil, normales, especiales, girar=False):
 def eje_tablones(pz, centro):
     """'y' si los tablones van a lo largo de la y local de la pieza, 'x' si de la x.
 
-    Puerta: de pie (en las piezas verticales la y local es la Z del
-    castillo). Tablero: atravesados, perpendiculares a la dirección de paso
+    Puerta y Tablones: de pie (en las piezas verticales la y local es la Z
+    del castillo). Tablero: atravesados, perpendiculares a la dirección de paso
     (la que va del centro del castillo `centro` a la pieza: el puente sale
     del castillo). Viga: a lo largo del lado largo.
     """
     x0, y0, _, x1, y1, _ = pz["bbox_local"]
     largo_x = x1 - x0 >= y1 - y0
-    if pz["trama"] == "Puerta":
+    if pz["trama"] in ("Puerta", "Tablones"):
         return "y" if marco_plano(pz) else ("x" if largo_x else "y")
     if pz["trama"] == "Tablero":
         m = pz["colocacion"]
@@ -388,7 +390,9 @@ def tablones(pz, tab, centro):
     v0, v1 = (x0, x1) if eje == "y" else (y0, y1)
     n = 1 if pz["trama"] == "Viga" else max(1, round((v1 - v0) / tab["AnchoTablon"]))
     azar = random.Random(f"{tab['Semilla']}:{pz['id']}:tablones")
-    pesos = [1 + azar.uniform(-0.5, 0.5) * tab["VariacionAncho"] for _ in range(n)]
+    # Tablones: todos iguales, para que caigan en los escalones de la silueta del parapeto
+    variacion = 0 if pz["trama"] == "Tablones" else tab["VariacionAncho"]
+    pesos = [1 + azar.uniform(-0.5, 0.5) * variacion for _ in range(n)]
     total, cortes, acum = sum(pesos), [v0], 0.0
     for p in pesos:
         acum += p
@@ -426,7 +430,7 @@ def imagen_madera(pz, zona, cara_b, tab, res, dibujos, centro):
         n += 1
     v_ini, v_fin = tablones(pz, tab, centro)[0][0], tablones(pz, tab, centro)[-1][1]
     alto = tab["AltoBanda"]
-    if pz["trama"] in ("Puerta", "Tablero") and dibujos["bandas"] and largo > 4 * alto:
+    if pz["trama"] in ("Puerta", "Tablero", "Tablones") and dibujos["bandas"] and largo > 4 * alto:
         for centro in (u0 + tab["PosicionBandas"] * largo, u1 - tab["PosicionBandas"] * largo):
             lz.pegar(azar.choice(dibujos["bandas"]), *caja(centro - alto / 2, centro + alto / 2, v_ini, v_fin),
                      voltear=espejo(azar.random() < 0.5), girar=girar, tapar=True)

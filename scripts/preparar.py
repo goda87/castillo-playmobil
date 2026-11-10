@@ -5,6 +5,7 @@
   piedra) si no existen, o añade los parámetros que falten.
 - Regenera las puertas a partir de los huecos actuales (crear_puertas.py).
 - Regenera el puente levadizo y su torno (crear_puente.py).
+- Regenera las máquinas de asedio: parapetos y ariete (crear_asedio.py).
 
 Solo guarda el .FCStd si ha cambiado algo. Uso: freecadcmd scripts/preparar.py
 """
@@ -15,6 +16,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import comun  # noqa: E402
+import crear_asedio  # noqa: E402
 import crear_puente  # noqa: E402
 import crear_puertas  # noqa: E402
 import etiquetar  # noqa: E402
@@ -65,6 +67,7 @@ def main():
     cambios += asegurar_varset(doc, "Suelos", comun.PARAMETROS_SUELOS)
     cambios += crear_puertas.actualizar(doc)
     cambios += crear_puente.actualizar(doc)
+    cambios += crear_asedio.actualizar(doc)
     if cambios:
         doc.recompute()
         fc_comun.guardar_conservando_gui(doc, comun.FCSTD)
