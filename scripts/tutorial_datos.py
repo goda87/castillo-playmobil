@@ -511,10 +511,22 @@ DIR = App.Vector(-1, -1.2, 0.9)  # desde delante-izquierda-arriba
 
 
 def visibles_en_iso(objs):
+    res = _visibles_en_iso(objs, True)
+    if not res:
+        # Todo el capítulo oculto en la GUI (p. ej. se han escondido los
+        # accesorios para trabajar en el castillo): se dibujan igualmente,
+        # sin los objetos que solo son la base de un array (ya van en él).
+        origenes = {getattr(getattr(o, "Base", None), "Name", None) for o in objs
+                    if o.TypeId == "Part::FeaturePython"}
+        res = [o for o in _visibles_en_iso(objs, False) if o.Name not in origenes]
+    return res
+
+
+def _visibles_en_iso(objs, mirar_visibilidad):
     res = []
     for o in objs:
         n = o.Name
-        if not o.Visibility or not hasattr(o, "Shape") or o.Shape.isNull():
+        if (mirar_visibilidad and not o.Visibility) or not hasattr(o, "Shape") or o.Shape.isNull():
             continue
         if o.TypeId == "Part::Compound" and n not in ("PlaymobilDePie", "PlaymobilSentado"):
             continue
@@ -649,7 +661,7 @@ def main():
     xs = [p[0] for l in lineas for p in l]
     ys = [p[1] for l in lineas for p in l]
     marco = (min(xs), min(ys), max(xs), max(ys))
-    iso("final_todo", visibles_en_iso([o for _, _, objs in caps for o in objs]), [])
+    iso("final_todo", [o for _, _, objs in caps for o in visibles_en_iso(objs)], [])
 
     capitulos, previas = [], []
     for clave, titulo, objs in comun.progreso(caps, "Capítulos del tutorial", detalle=lambda c: c[1]):

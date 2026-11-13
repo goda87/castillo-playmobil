@@ -515,8 +515,14 @@ def validar_animacion(inf, man, total_svg, exigir_video):
     salida = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
                              "-of", "default=nw=1:nk=1", video], capture_output=True, text=True).stdout
     dur = float(salida.strip() or 0)
-    inf.check(abs(dur - v["duracion_s"]) < 0.6, f"vídeo de {dur:.1f} s",
-              f"vídeo de {dur:.1f} s (se esperaban {v['duracion_s']:.1f} s)")
+    if abs(dur - v["duracion_s"]) < 0.6:
+        inf.ok.append(f"vídeo de {dur:.1f} s")
+    elif exigir_video:
+        inf.errores.append(f"vídeo de {dur:.1f} s (se esperaban {v['duracion_s']:.1f} s)")
+    else:
+        # con --sin-video el vídeo es de un render anterior
+        inf.avisos.append(f"vídeo desactualizado: {dur:.1f} s (se esperaban "
+                          f"{v['duracion_s']:.1f} s); vuelve a renderizarlo sin --sin-video")
 
 
 def validar_web(inf, man):

@@ -409,7 +409,9 @@ sobrescriben). Decisiones:
   de las torres (`Solape` por cada lado).
 - **Láser**: tablero de 3 mm + `NumVigas` vigas de 3 mm por debajo hasta
   `GrosorBase`. Bajado apoya en la mesa (ese es el tope horizontal) y queda
-  enrasado con la base.
+  enrasado con la base. Si `GrosorBase` − grosor del tablero es menor que
+  el grosor de la madera (p. ej. base de 4 mm), o `NumVigas = 0`, no lleva
+  vigas: el tablero queda enrasado con la base, colgado de las bisagras.
 - La **base llega entera** hasta la boca del porche (sin muesca entre las
   torres): ahí apoyan las bisagras. Si el sketch de `Base` vuelve a tener
   muesca, el script falla con un error claro.

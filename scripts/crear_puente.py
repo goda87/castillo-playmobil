@@ -20,6 +20,9 @@ Diseño (sección por una cadena, el exterior a la izquierda):
 
 - Tablero de 3 mm con vigas de 3 mm por debajo hasta el grosor de la base:
   bajado apoya en la mesa (ese es su tope) y queda enrasado con la base.
+  Si la base es menos de un grosor de madera más gruesa que el tablero (o
+  `NumVigas = 0`) no lleva vigas: queda enrasado con la base, colgado de las
+  bisagras a esa distancia de la mesa.
   Es `Solape` más ancho que la boca del porche por cada lado: subido cierra
   el porche apoyado en las caras de las torres.
 - La base tiene que llegar entera hasta la boca del porche (sin muesca entre
@@ -297,8 +300,9 @@ def disenar(doc, p, propios, log=print):
     yf = yb - P["Largo"]                                    # extremo del tablero
     tx0, tx1 = x0 - P["Solape"], x1 + P["Solape"]
     alto_viga = GB - G
-    if alto_viga <= 0:
-        raise RuntimeError("la base no es más gruesa que el tablero: no caben las vigas")
+    if alto_viga < -1e-6:
+        raise RuntimeError("la base es más fina que el tablero: el puente bajado no queda "
+                           "enrasado con ella sin atravesar la mesa")
     rc = P["GrosorCadena"] / 2
     xs_cad = [x0 + P["SeparacionPared"], x1 - P["SeparacionPared"]]
     ya = yf + P["AnclajeCadena"]
@@ -318,9 +322,20 @@ def disenar(doc, p, propios, log=print):
         tablero = tablero.cut(Part.Face(Part.Wire(Part.makeCircle(anclaje, V(x, ya, zt - G)))))
     tablero = tablero.extrude(V(0, 0, G))
 
+    # Vigas de canto (placas de grosor G y alto `alto_viga`) bajo el tablero.
+    # Si la base apenas es más gruesa que el tablero, la viga sería un listón
+    # más bajo que el grosor de la madera (no es una placa cortable y no
+    # aporta nada): no se ponen y el tablero queda colgado de las bisagras a
+    # `alto_viga` de la mesa. Con NumVigas = 0 tampoco se ponen.
     n = P["NumVigas"]
-    if n < 2:
-        raise RuntimeError("hacen falta al menos 2 vigas")
+    if n == 0 or alto_viga < G - 1e-6:
+        if n:
+            log(f"  puente: sin vigas (la base solo es {alto_viga:g} mm más gruesa que el "
+                f"tablero, menos que el grosor de la madera); el tablero queda a "
+                f"{alto_viga:g} mm de la mesa")
+        n = 0
+    elif n < 2:
+        raise RuntimeError("hacen falta al menos 2 vigas (o NumVigas = 0 para no ponerlas)")
     v0, v1 = tx0 + P["RecesoViga"], tx1 - P["RecesoViga"] - G
     vigas = [caja(v0 + i * (v1 - v0) / (n - 1), v0 + i * (v1 - v0) / (n - 1) + G,
                   yf, yb, zm, zm + alto_viga) for i in range(n)]
@@ -479,6 +494,7 @@ def disenar(doc, p, propios, log=print):
              "largo_hembrilla": H["LargoRosca"] + P["SeparacionPared"] + ri + 2 * rw,
              "largo_eje": eje.BoundBox.XLength, "largo_pasador": pasador.BoundBox.XLength,
              "enrollar": max(a - b for a, b in zip(largos, subidas)), "z_eje": za_t}
+    extra["partes"] = {k for k, v in formas.items() if v}
     return formas, extra
 
 
@@ -550,6 +566,19 @@ DESPUES = {
     "Vigas": ["Arandela"],
     "Tablero": ["Vigas"],
 }
+
+
+def despues(parte, partes):
+    """DESPUES[parte] saltando las partes que no existen (p. ej. sin vigas el
+    tablero va después de lo que iba antes de las vigas)."""
+    res = []
+    for d in DESPUES.get(parte, []):
+        for x in ([d] if d in partes else despues(d, partes)):
+            if x not in res:
+                res.append(x)
+    return res
+
+
 # Dirección por la que se saca cada elemento comprado (se coloca al revés).
 DIRECCIONES = {"Bisagras": V(0, 0, 1), "Cadenas": V(0, -1, 0), "Eje": V(1, 0, 0),
                "Pasador": V(-1, 0, 0), "HembrillaIzq": V(1, 0, 0), "HembrillaDer": V(-1, 0, 0)}
@@ -591,7 +620,7 @@ def anadir_propiedades(obj, parte, p, extra):
                    f" La punta asoma {extra['asoma']:.1f} mm dentro de la torre: córtala o límala."
                    if extra["asoma"] > 0.05 else "")
                if parte.startswith("Hembrilla") else NOTAS.get(parte, ""),
-               "MontarDespues": [nombre_objeto(d) for d in DESPUES.get(parte, [])]}
+               "MontarDespues": [nombre_objeto(d) for d in despues(parte, extra["partes"])]}
     if fabricacion == "Laser":
         # el tablero se ve por arriba (bajado) y por abajo (subido)
         valores.update(Grabado=parte == "Tablero", Trama="Tablero" if parte == "Tablero" else "Silleria",
