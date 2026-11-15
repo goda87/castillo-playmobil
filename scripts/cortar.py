@@ -1,0 +1,615 @@
+#!/usr/bin/env python3
+"""SVG de corte de un pedido: qué elementos, cuántos de cada uno y en qué tablero.
+
+    python3 scripts/cortar.py castillo silla=2 ariete=3
+    python3 scripts/cortar.py silla=8 banco=6 --hoja 600x400
+    python3 scripts/cortar.py --pedido pedidos/completo.txt --nombre feria
+
+Elementos: castillo, banco, mesa, silla, abrevadero, parapeto y ariete (ver
+comun.ELEMENTOS); `silla` solo es `silla=1`. Un fichero de pedido lleva una
+línea `elemento cantidad` por elemento (# para comentarios).
+
+Usa el despiece ya calculado de cada elemento (out/elementos/<elemento>/, ver
+despiece.py): si falta o el modelo ha cambiado, lo rehace antes (solo el de
+ese elemento; con --sin-actualizar, falla). No necesita FreeCAD ni recalcula
+nada más: coloca las piezas en los tableros (nesting MaxRects con giros de
+90°, por grosor), escribe los SVG con su grabado y comprueba que todo queda
+dentro del área útil y que cada pieza está una vez.
+
+Salida en out/corte/<nombre>/ (por defecto el nombre sale del pedido):
+  svg/<grosor>mm_hoja<N>.svg        corte (rojo), números (azul) y grabado (imagen)
+  svg/<grosor>mm_hoja<N>_caraB.svg  primera pasada, tablero boca abajo (si hace falta)
+  svg_vectorial/                    los mismos con el grabado en vectores (Rhino)
+  instrucciones/                    el PDF de montaje de cada elemento del pedido (copiado
+                                    de su despiece: no se genera al cortar)
+  corte.json                        pedido, tableros y dónde va cada pieza
+  resumen.txt                       lo mismo para leerlo: tableros, piezas y comprados
+
+Los números grabados son los del despiece de cada elemento, con su prefijo
+(S3 = pieza 3 de la silla; el castillo no lleva): coinciden con los de las
+instrucciones aunque se mezclen elementos en un tablero.
+
+--documentacion (lo usa build.py): escribe en out/ (svg/, svg_vectorial/, pdf/
+con las instrucciones de cada elemento) y
+además compone out/manifest.json, out/piezas/ y out/grabado/atlas.png con
+todas las piezas del pedido colocadas en una escena (el castillo y, a su
+izquierda, los demás elementos) para los pasos de montaje, el PDF, la
+animación, la web y la validación.
+"""
+
+import argparse
+import copy
+import math
+import os
+import shutil
+import sys
+import time
+
+DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, DIR)
+import comun  # noqa: E402
+import nesting  # noqa: E402
+from nesting import T2  # noqa: E402
+
+TIPO_CAPA = {"numero": "marcado", "hueco": "corte", "compartido": "corte", "exterior": "corte"}
+ORDEN_TIPO = ("numero", "hueco", "compartido", "exterior")
+HUECO_CASTILLO = 80.0    # mm entre el castillo y los elementos sueltos de la escena
+HUECO_ELEMENTOS = 30.0   # mm entre elementos sueltos
+TOL = 1e-6
+
+
+# --- pedido y despieces -----------------------------------------------------------
+
+def leer_pedido_args(op):
+    lineas = list(op.elementos)
+    if op.pedido:
+        with open(op.pedido, encoding="utf-8") as f:
+            lineas += f.read().splitlines()
+    pedido = comun.leer_pedido(lineas)
+    if not pedido:
+        raise SystemExit("pedido vacío: di qué elementos cortar (p. ej. castillo silla=2)")
+    return pedido
+
+
+def nombre_pedido(pedido):
+    return "-".join(e if n == 1 else f"{e}{n}" for e, n in pedido)
+
+
+def asegurar_despieces(elementos, actualizar):
+    """Rehace el despiece de los elementos cuyo corte no está al día (el modelo ha cambiado):
+    entero, instrucciones incluidas. Si solo están viejas las instrucciones (han cambiado sus
+    scripts), no las rehace: se avisa al copiarlas."""
+    import despiece
+    viejos = {e: despiece.desfasados(e, despiece.PASOS_CORTE) for e in elementos}
+    viejos = {e: p for e, p in viejos.items() if p}
+    if not viejos:
+        return
+    if not actualizar:
+        raise SystemExit("despiece pendiente de " + "; ".join(f"{e} ({', '.join(p)})" for e, p in viejos.items())
+                         + f". Hazlo con: python3 scripts/despiece.py {' '.join(viejos)}")
+    print(f"Despiece pendiente de {', '.join(viejos)}: se rehace.", flush=True)
+    despiece.actualizar(list(viejos))
+
+
+def copiar_instrucciones(pedido, despieces, destino, avisos, obligatorio=False):
+    """Copia a `destino` el PDF de instrucciones de cada elemento del pedido (no se generan
+    aquí: son parte del despiece). Devuelve [{elemento, archivo, paginas}]."""
+    import despiece
+    os.makedirs(destino, exist_ok=True)
+    for f in os.listdir(destino):
+        if f.startswith("instrucciones-") and f.endswith(".pdf"):
+            os.remove(os.path.join(destino, f))
+    copiados = []
+    for elemento, _ in pedido:
+        pdf = despiece.pdf_instrucciones(elemento)
+        if not os.path.exists(pdf):
+            mensaje = (f"{elemento}: no hay instrucciones; hazlas con: "
+                       f"python3 scripts/despiece.py {elemento}")
+            if obligatorio:
+                raise SystemExit(mensaje)
+            avisos.append(mensaje)
+            continue
+        viejos = despiece.desfasados(elemento, despiece.PASOS_INSTRUCCIONES)
+        if viejos:
+            mensaje = (f"{elemento}: instrucciones desactualizadas ({', '.join(viejos)}); "
+                       f"rehazlas con: python3 scripts/despiece.py {elemento}")
+            if obligatorio:
+                raise SystemExit(mensaje)
+            avisos.append(mensaje)
+        shutil.copyfile(pdf, os.path.join(destino, os.path.basename(pdf)))
+        copiados.append({"elemento": elemento, "archivo": os.path.basename(pdf),
+                         "paginas": despieces[elemento].get("salidas", {}).get("pdf", {}).get("paginas")})
+    return copiados
+
+
+def cargar_despiece(elemento):
+    d = comun.dir_elemento(elemento)
+    man = comun.leer_json(os.path.join(d, "manifest.json"))
+    man["unidades"] = comun.leer_json(os.path.join(d, "unidades.json"))["unidades"]
+    import grabado
+    man["trazos"] = grabado.leer_trazos(os.path.join(d, "grabado", "trazos.json"),
+                                        os.path.relpath(d, comun.OUT_RAIZ) + os.sep)
+    return man
+
+
+def parametros(despieces, op, avisos):
+    """Parámetros del corte: los del despiece (Laser) con el tablero que se pida."""
+    primero = despieces[next(iter(despieces))]
+    p = dict(primero["parametros"])
+    for e, man in despieces.items():
+        for k in ("Kerf", "Holgura", "AlturaTexto"):
+            if abs(man["parametros"][k] - p[k]) > 1e-9:
+                avisos.append(f"{e}: {k} = {man['parametros'][k]:g} distinto de {p[k]:g} "
+                              f"(rehaz su despiece: python3 scripts/despiece.py {e})")
+    if op.hoja:
+        try:
+            a, b = (float(v) for v in op.hoja.lower().replace("×", "x").split("x"))
+        except ValueError:
+            raise SystemExit(f"--hoja {op.hoja}: usa ANCHOxALTO en mm, p. ej. 900x600")
+        p["AnchoHoja"], p["AltoHoja"] = a, b
+    if op.margen is not None:
+        p["MargenHoja"] = op.margen
+    if op.separacion is not None:
+        p["SeparacionPiezas"] = op.separacion
+    if p["SeparacionPiezas"] < comun.SEPARACION_MINIMA:
+        avisos.append(f"SeparacionPiezas = {p['SeparacionPiezas']:g} mm; se usa el mínimo de "
+                      f"{comun.SEPARACION_MINIMA:g} mm")
+        p["SeparacionPiezas"] = comun.SEPARACION_MINIMA
+    return p
+
+
+# --- piezas e instancias ------------------------------------------------------------
+
+def instancias(pedido, despieces):
+    """Piezas del pedido con id global (P001…): una por pieza de cada copia de cada elemento.
+
+    Devuelve (piezas, ids) con ids[(elemento, copia, id en el elemento)] = id global.
+    """
+    piezas, ids = [], {}
+    for elemento, n in pedido:
+        man = despieces[elemento]
+        dir_rel = os.path.relpath(comun.dir_elemento(elemento), comun.OUT_RAIZ)
+        for copia in range(1, n + 1):
+            for pz in man["piezas"]:
+                gid = f"P{len(piezas) + 1:03d}"
+                ids[(elemento, copia, pz["id"])] = gid
+                nuevo = copy.deepcopy(pz)
+                nuevo.pop("montaje", None)      # el montaje de la escena lo calcula secuencia_montaje
+                nuevo.update(id=gid, elemento=elemento, copia=copia, pieza=pz["id"],
+                             numero=pz.get("etiqueta", str(pz["numero"])),
+                             numero_elemento=pz["numero"],
+                             nombre=pz["nombre"] + (f"#{copia}" if n > 1 else ""))
+                for c in ("grabado_imagen", "grabado_imagen_b"):
+                    if nuevo.get(c):
+                        nuevo[c]["archivo"] = os.path.join(dir_rel, nuevo[c]["archivo"])
+                piezas.append(nuevo)
+    return piezas, ids
+
+
+def unidades_pedido(pedido, despieces, ids, p, avisos):
+    """Unidades de nesting de todas las copias. Una pareja de corte común que no cabe en el
+    tablero se cambia por las piezas sueltas de reserva."""
+    unidades = []
+    for elemento, n in pedido:
+        lista = despieces[elemento]["unidades"]
+        reservas = {}
+        for u in lista:
+            if u.get("reserva_de"):
+                reservas.setdefault(u["reserva_de"], []).append(u)
+        usar = []
+        for u in lista:
+            if u.get("reserva_de"):
+                continue
+            x0, y0, x1, y1 = u["caja"]
+            if u["pareja"] and not nesting.cabe({"w": x1 - x0, "h": y1 - y0}, p):
+                avisos.append(f"{elemento}: la pareja {u['nombre']} no cabe junta en el tablero: "
+                              f"van sueltas, sin corte común")
+                usar += reservas[u["id"]]
+            else:
+                usar.append(u)
+        for copia in range(1, n + 1):
+            for u in usar:
+                x0, y0, x1, y1 = u["caja"]
+                unidades.append({
+                    "nombre": u["nombre"] + (f" ({elemento} {copia})" if n > 1 else f" ({elemento})"),
+                    "elemento": elemento, "copia": copia, "grosor": u["grosor"], "pareja": u["pareja"],
+                    "caja": u["caja"], "w": x1 - x0, "h": y1 - y0,
+                    "piezas": [(ids[(elemento, copia, q["id"])], T2.de_lista(q["t"])) for q in u["piezas"]],
+                    "trayectorias": u["trayectorias"],
+                    "mapa": {q["id"]: ids[(elemento, copia, q["id"])] for q in u["piezas"]},
+                })
+    return unidades
+
+
+# --- tableros -------------------------------------------------------------------------
+
+def tableros(unidades, piezas, p, dir_svg, titulo):
+    """Nesting por grosor y SVG de cada tablero. Anota `hoja` en cada pieza. Devuelve las hojas."""
+    por_id = {pz["id"]: pz for pz in piezas}
+    hojas = []
+    for grosor in sorted({u["grosor"] for u in unidades}):
+        grupo = [u for u in unidades if u["grosor"] == grosor]
+        n_hojas = nesting.anidar(grupo, p)
+        for h in range(n_hojas):
+            nombre = f"{grosor:g}mm_hoja{h + 1}.svg"
+            por_tipo = {t: [] for t in ORDEN_TIPO}
+            ids_hoja = []
+            for u in (u for u in grupo if u["hoja"] == h):
+                t_u = nesting.transformacion_unidad(u)
+                for gid, t_p in u["piezas"]:
+                    ids_hoja.append(gid)
+                    por_id[gid]["hoja"] = {"archivo": nombre, "indice": len(hojas),
+                                           "matriz": t_u.compose(t_p).matriz4(), "corte_comun": u["pareja"]}
+                for tr in u["trayectorias"]:
+                    pieza = "+".join(u["mapa"][q] for q in tr["pieza"].split("+"))
+                    por_tipo[tr["tipo"]].append({"pieza": pieza, "cerrada": tr["cerrada"],
+                                                 "puntos": [t_u(q) for q in tr["puntos"]]})
+            lista, orden = [], 0
+            for tipo in ORDEN_TIPO:
+                for tr in por_tipo[tipo]:
+                    orden += 1
+                    lista.append({"capa": TIPO_CAPA[tipo], "orden": orden, "tipo": tipo, **tr})
+            m = p["MargenHoja"]
+            for tr in lista:
+                for x, y in tr["puntos"]:
+                    if not (m - TOL <= x <= p["AnchoHoja"] - m + TOL and m - TOL <= y <= p["AltoHoja"] - m + TOL):
+                        raise RuntimeError(f"{nombre}: geometría fuera del área útil ({x:.2f}, {y:.2f})")
+            nesting.escribir_svg(os.path.join(dir_svg, nombre), p["AnchoHoja"], p["AltoHoja"],
+                                 f"{titulo} - {grosor:g} mm - hoja {h + 1}", lista)
+            corte = sum(comun.longitud(t["puntos"], t["cerrada"]) for t in lista if t["capa"] == "corte")
+            marcado = sum(comun.longitud(t["puntos"], t["cerrada"]) for t in lista if t["capa"] == "marcado")
+            hojas.append({"archivo": nombre, "grosor": grosor, "indice": len(hojas), "piezas": ids_hoja,
+                          "trayectorias": len(lista), "longitud_corte": corte, "longitud_marcado": marcado,
+                          "ocupacion": sum(u["w"] * u["h"] for u in grupo if u["hoja"] == h)
+                          / ((p["AnchoHoja"] - 2 * m) * (p["AltoHoja"] - 2 * m))})
+            print(f"{nombre}: {len(ids_hoja)} piezas, {len(lista)} trayectorias, "
+                  f"{corte / 1000:.2f} m de corte", flush=True)
+    return hojas
+
+
+def comprobar(piezas, hojas, unidades, p):
+    """Cada pieza en una sola hoja y las unidades de una hoja sin solaparse (con la separación)."""
+    errores = []
+    vistas = {}
+    for h in hojas:
+        for gid in h["piezas"]:
+            vistas.setdefault(gid, []).append(h["archivo"])
+    faltan = [pz["nombre"] for pz in piezas if pz["id"] not in vistas]
+    repetidas = [gid for gid, hs in vistas.items() if len(hs) > 1]
+    if faltan or repetidas:
+        errores.append(f"piezas sin tablero: {faltan[:5]}; en varios: {repetidas[:5]}")
+    sep = p["SeparacionPiezas"]
+    cajas = {}
+    for u in unidades:
+        w, h = (u["h"], u["w"]) if u["giro"] else (u["w"], u["h"])
+        cajas.setdefault((u["grosor"], u["hoja"]), []).append((u["x"], u["y"], u["x"] + w, u["y"] + h, u["nombre"]))
+    for lista in cajas.values():
+        for i, a in enumerate(lista):
+            for b in lista[i + 1:]:
+                if a[0] < b[2] + sep - 1e-6 and b[0] < a[2] + sep - 1e-6 and \
+                        a[1] < b[3] + sep - 1e-6 and b[1] < a[3] + sep - 1e-6:
+                    errores.append(f"{a[4]} y {b[4]} a menos de {sep:g} mm")
+    return errores
+
+
+# --- resumen ------------------------------------------------------------------------------
+
+def comprados_pedido(pedido, despieces):
+    """{artículo: cantidad} de los elementos comprados de todo el pedido."""
+    cuenta = {}
+    for elemento, n in pedido:
+        for c in despieces[elemento].get("comprados", []):
+            cuenta[c["articulo"]] = cuenta.get(c["articulo"], 0) + n
+    return cuenta
+
+
+def escribir_resumen(ruta, pedido, p, hojas, piezas, comprados, avisos, carpeta, instrucciones):
+    por_id = {pz["id"]: pz for pz in piezas}
+    lineas = [f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}",
+              f"Tablero: {p['AnchoHoja']:g} × {p['AltoHoja']:g} mm, margen {p['MargenHoja']:g} mm, "
+              f"separación {p['SeparacionPiezas']:g} mm, kerf {p['Kerf']:g} mm",
+              f"SVG en {carpeta}",
+              "Instrucciones de montaje: " + (", ".join(f"instrucciones/{i['archivo']}" for i in instrucciones)
+                                              or "ninguna (ver avisos)"), ""]
+    for grosor in sorted({h["grosor"] for h in hojas}):
+        n = sum(1 for h in hojas if h["grosor"] == grosor)
+        lineas.append(f"Madera de {grosor:g} mm: {n} {'tablero' if n == 1 else 'tableros'}")
+    lineas.append("")
+    for h in hojas:
+        lineas.append(f"{h['archivo']}" + (f" (+ {h['cara_b']}, primera pasada boca abajo)" if h.get("cara_b") else "")
+                      + f": {len(h['piezas'])} piezas, {h['longitud_corte'] / 1000:.1f} m de corte, "
+                      f"{100 * h['ocupacion']:.0f} % ocupado")
+        cuenta = {}
+        for gid in h["piezas"]:
+            pz = por_id[gid]
+            clave = (comun.clave_numero(pz["numero"]), pz["numero"], pz["label"], pz["elemento"])
+            cuenta[clave] = cuenta.get(clave, 0) + 1
+        for (_, num, label, elemento), k in sorted(cuenta.items()):
+            lineas.append(f"    {num:>5}  {label} ({elemento})" + (f" × {k}" if k > 1 else ""))
+    if comprados:
+        lineas += ["", "Elementos comprados:"]
+        lineas += [f"    {k:>3} × {art}" for art, k in sorted(comprados.items())]
+    if avisos:
+        lineas += ["", "Avisos:"] + [f"    {a}" for a in avisos]
+    with open(ruta, "w", encoding="utf-8") as f:
+        f.write("\n".join(lineas) + "\n")
+
+
+# --- escena para la documentación -------------------------------------------------------
+
+def caja_stl(ruta):
+    """[xmin, ymin, zmin, xmax, ymax, zmax] de un STL (binario o de texto)."""
+    import struct
+    with open(ruta, "rb") as f:
+        datos = f.read()
+    pts = []
+    n = struct.unpack_from("<I", datos, 80)[0] if len(datos) >= 84 else 0
+    if len(datos) == 84 + 50 * n:
+        for i in range(n):
+            v = struct.unpack_from("<12f", datos, 84 + 50 * i)
+            pts += [v[3:6], v[6:9], v[9:12]]
+    else:
+        for linea in datos.decode("ascii", "replace").splitlines():
+            linea = linea.strip()
+            if linea.startswith("vertex"):
+                pts.append(tuple(float(c) for c in linea.split()[1:4]))
+    return [min(q[i] for q in pts) for i in range(3)] + [max(q[i] for q in pts) for i in range(3)]
+
+
+def caja_elemento(elemento, man):
+    """Caja del elemento montado: sus piezas y sus comprados (el tronco del ariete sobresale)."""
+    caja = list(man["castillo"]["bbox"])
+    for c in man.get("comprados", []):
+        ruta = os.path.join(comun.dir_elemento(elemento), "piezas", c["id"] + ".stl")
+        if os.path.exists(ruta):
+            b = caja_stl(ruta)
+            caja = [min(caja[i], b[i]) for i in range(3)] + [max(caja[i], b[i]) for i in range(3, 6)]
+    return caja
+
+
+def disposicion(pedido, despieces):
+    """Traslación de cada copia en la escena: el castillo donde está y los demás elementos a
+    su izquierda, apoyados en la misma mesa, en columnas tan largas como el castillo es de
+    hondo (alineadas a la derecha). {(elemento, copia): (dx, dy, dz)}."""
+    cajas = {e: caja_elemento(e, despieces[e]) for e, _ in pedido}
+    hay_castillo = "castillo" in cajas
+    ref = cajas["castillo"] if hay_castillo else [0.0] * 6
+    alto_columna = max(ref[4] - ref[1], 300.0)
+    tras = {}
+    x_der = ref[0] - HUECO_CASTILLO if hay_castillo else 0.0   # borde derecho de la columna
+    y, ancho_col = ref[1], 0.0
+    for elemento, n in pedido:
+        b = cajas[elemento]
+        if elemento == "castillo":
+            for copia in range(1, n + 1):   # más castillos: detrás del primero
+                tras[(elemento, copia)] = (0.0, (ref[4] - ref[1] + 2 * HUECO_CASTILLO) * (copia - 1), 0.0)
+            continue
+        w, d = b[3] - b[0], b[4] - b[1]
+        for copia in range(1, n + 1):
+            if y + d > ref[1] + alto_columna and y > ref[1]:
+                x_der -= ancho_col + HUECO_ELEMENTOS
+                y, ancho_col = ref[1], 0.0
+            tras[(elemento, copia)] = (x_der - b[3], y - b[1], ref[2] - b[2])
+            y += d + HUECO_ELEMENTOS
+            ancho_col = max(ancho_col, w)
+    return tras
+
+
+def mover_matriz(m, t):
+    m = [list(f) for f in m]
+    for i in range(3):
+        m[i][3] += t[i]
+    return m
+
+
+def mover_junta(j, t, mapa):
+    j = copy.deepcopy(j)
+    j["A"], j["B"] = mapa[j["A"]], mapa[j["B"]]
+    if "plano" in j:
+        def pt(v):
+            return sum(a * b for a, b in zip(t, v))
+        j["plano"] += pt(j["m"])
+        j["s0"] += pt(j["d"])
+        j["s1"] += pt(j["d"])
+        for k in ("u0", "u1", "u_borde", "u_interior"):
+            if j.get(k) is not None:
+                j[k] += pt(j["u"])
+    return j
+
+
+def enlazar(origen, destino):
+    # copia, no enlace: si luego se rehace un despiece, out/piezas no cambia sin el manifiesto
+    shutil.copyfile(origen, destino)
+
+
+def componer(pedido, despieces, piezas, ids, hojas, unidades, p, avisos, resumen_grabado, instrucciones):
+    """out/manifest.json, out/piezas y out/grabado/atlas.png del pedido, para la documentación."""
+    import grabado
+    tras = disposicion(pedido, despieces)
+    for d in (comun.DIR_PIEZAS,):
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
+    por_id = {pz["id"]: pz for pz in piezas}
+    comprados, juntas, a_tope, pegadas = [], [], [], []
+    avisos_j, errores, avisos_svg = [], [], []
+    for elemento, n in pedido:
+        man = despieces[elemento]
+        d = comun.dir_elemento(elemento)
+        for copia in range(1, n + 1):
+            t = tras[(elemento, copia)]
+            mapa = {pz["id"]: ids[(elemento, copia, pz["id"])] for pz in man["piezas"]}
+            for pz in man["piezas"]:
+                g = por_id[mapa[pz["id"]]]
+                g["colocacion"] = mover_matriz(pz["colocacion"], t)
+                g["despues_de"] = [mapa[i] for i in pz.get("despues_de", [])]
+                g.pop("corte_comun", None)
+                for ext in (".brep", ".stl"):
+                    enlazar(os.path.join(d, "piezas", pz["id"] + ext), os.path.join(comun.DIR_PIEZAS, g["id"] + ext))
+            for c in man.get("comprados", []):
+                cid = f"C{len(comprados) + 1:03d}"
+                nuevo = copy.deepcopy(c)
+                nuevo.pop("paso", None)
+                nuevo.update(id=cid, elemento=elemento, copia=copia,
+                             nombre=c["nombre"] + (f"#{copia}" if n > 1 else ""),
+                             anfitriones=[mapa[a] for a in c["anfitriones"]],
+                             centro=[a + b for a, b in zip(c["centro"], t)],
+                             colocacion=mover_matriz(c["colocacion"], t))
+                enlazar(os.path.join(d, "piezas", c["id"] + ".stl"), os.path.join(comun.DIR_PIEZAS, cid + ".stl"))
+                comprados.append(nuevo)
+            juntas += [mover_junta(j, t, mapa) for j in man.get("juntas", [])]
+            a_tope += [dict(j, A=mapa[j["A"]], B=mapa[j["B"]]) for j in man.get("juntas_a_tope", [])]
+            pegadas += [[mapa[a], mapa[b]] for a, b in man.get("pegadas", [])]
+        etiqueta = comun.ELEMENTOS[elemento]["titulo"].lower()
+        avisos_j += [f"{etiqueta}: {a}" for a in man.get("avisos", [])]
+        errores += [f"{etiqueta}: {a}" for a in man.get("errores", [])]
+        avisos_svg += [f"{etiqueta}: {a}" for a in man.get("avisos_svg", [])]
+
+    cajas = []
+    for pz in piezas:
+        bl = pz["bbox_local"]
+        esquinas = [comun.mat_aplicar(pz["colocacion"], (x, y, z)) for x in (bl[0], bl[3])
+                    for y in (bl[1], bl[4]) for z in (bl[2], bl[5])]
+        cajas.append([min(e[i] for e in esquinas) for i in range(3)] + [max(e[i] for e in esquinas) for i in range(3)])
+    bbox = [min(c[i] for c in cajas) for i in range(3)] + [max(c[i] for c in cajas) for i in range(3, 6)]
+
+    grupos = {}
+    for pz in piezas:
+        grupos.setdefault((pz["elemento"], pz["numero"]), []).append(pz["id"])
+    base = despieces["castillo"] if "castillo" in despieces else despieces[pedido[0][0]]
+    sil = base.get("silleria") or {k: v for k, (v, _, _) in comun.PARAMETROS_SILLERIA.items()}
+    resumen = {"dibujos": base.get("grabado", {}).get("dibujos", {}), "avisos": []}
+    for elemento, n in pedido:
+        gr = {k: v for k, v in despieces[elemento].get("grabado", {}).items()
+              if k not in ("dibujos", "avisos", "contornos", "atlas")}
+        for copia in range(1, n + 1):
+            sumar_resumen(resumen, gr, lambda pid: ids[(elemento, copia, pid)])
+        resumen["avisos"] += [f"{elemento}: {a}" for a in despieces[elemento].get("grabado", {}).get("avisos", [])]
+    resumen.update(resumen_grabado)
+    atlas = grabado.poner_atlas(piezas, sil["Resolucion"], os.path.join(comun.OUT, "grabado", "atlas.png"))
+    if atlas:
+        resumen["atlas"] = atlas
+
+    man = {
+        "version": 2,
+        "fcstd": os.path.relpath(comun.fcstd_elemento("castillo"), comun.RAIZ),
+        "pedido": [{"elemento": e, "cantidad": n} for e, n in pedido],
+        "escena": [{"elemento": e, "copia": c, "traslacion": list(t)} for (e, c), t in tras.items()],
+        "parametros": p,
+        "silleria": base.get("silleria"), "tablazon": base.get("tablazon"), "suelos": base.get("suelos"),
+        "castillo": {"bbox": bbox, "centro": [(bbox[i] + bbox[i + 3]) / 2 for i in range(3)]},
+        "piezas": piezas, "comprados": comprados, "juntas": juntas, "juntas_a_tope": a_tope,
+        "pegadas": pegadas, "avisos": avisos_j, "errores": errores,
+        "hojas": hojas,
+        "corte_comun": [[u["piezas"][0][0], u["piezas"][1][0]] for u in unidades if u["pareja"]],
+        "grupos": [{"numero": num, "elemento": e, "piezas": gids, "grosor": por_id[gids[0]]["grosor"],
+                    "nombre": por_id[gids[0]]["label"]}
+                   for (e, num), gids in sorted(grupos.items(), key=lambda kv: (
+                       [x for x, _ in pedido].index(kv[0][0]), comun.clave_numero(kv[0][1])))],
+        "avisos_svg": avisos_svg + avisos,
+        "grabado": resumen,
+        "instrucciones": instrucciones,
+    }
+    comun.escribir_manifiesto(man)
+    print(f"Escena para la documentación: {len(piezas)} piezas, {len(comprados)} comprados, "
+          f"{len(juntas)} juntas → {os.path.relpath(comun.MANIFIESTO, comun.RAIZ)}", flush=True)
+
+
+def sumar_resumen(acc, d, mapa):
+    """Suma en `acc` el resumen de grabado `d` de una copia: cuentas sumadas, listas
+    añadidas (con `pieza` cambiada al id del pedido con `mapa`)."""
+    for k, v in d.items():
+        if isinstance(v, bool) or isinstance(v, str):
+            acc.setdefault(k, v)
+        elif isinstance(v, (int, float)):
+            acc[k] = acc.get(k, 0) + v
+        elif isinstance(v, list):
+            acc.setdefault(k, []).extend(dict(x, pieza=mapa(x["pieza"])) if isinstance(x, dict) and "pieza" in x
+                                         else x for x in v)
+        elif isinstance(v, dict):
+            sumar_resumen(acc.setdefault(k, {}), v, mapa)
+
+
+# --- main ---------------------------------------------------------------------------------
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("elementos", nargs="*", help="elemento[=cantidad] … (p. ej. castillo silla=2)")
+    ap.add_argument("--pedido", help="fichero con una línea «elemento cantidad» por elemento")
+    ap.add_argument("--hoja", help="tamaño del tablero ANCHOxALTO en mm (por defecto el del VarSet Laser)")
+    ap.add_argument("--margen", type=float, help="margen libre en el borde del tablero (mm)")
+    ap.add_argument("--separacion", type=float, help=f"separación entre piezas (mm, mínimo {comun.SEPARACION_MINIMA:g})")
+    ap.add_argument("--nombre", help="carpeta de salida dentro de out/corte/ (por defecto, el pedido)")
+    ap.add_argument("--salida", help="carpeta de salida (en lugar de out/corte/<nombre>)")
+    ap.add_argument("--sin-actualizar", action="store_true",
+                    help="no rehace los despieces pendientes: falla si alguno no está al día")
+    ap.add_argument("--documentacion", action="store_true", help=argparse.SUPPRESS)
+    op = ap.parse_args()
+    inicio = time.time()
+    try:
+        pedido = leer_pedido_args(op)
+    except ValueError as e:
+        ap.error(str(e))
+    if op.documentacion:
+        salida = comun.OUT_RAIZ
+    else:
+        salida = op.salida or os.path.join(comun.DIR_CORTES, op.nombre or nombre_pedido(pedido))
+    dir_svg, dir_vec = os.path.join(salida, "svg"), os.path.join(salida, "svg_vectorial")
+    print(f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}", flush=True)
+
+    asegurar_despieces([e for e, _ in pedido], not op.sin_actualizar)
+    despieces = {e: cargar_despiece(e) for e, _ in pedido}
+    avisos = []
+    p = parametros(despieces, op, avisos)
+    piezas, ids = instancias(pedido, despieces)
+    unidades = unidades_pedido(pedido, despieces, ids, p, avisos)
+
+    grandes = sorted({(u["nombre"].rsplit(" (", 1)[0], u["elemento"], round(u["w"], 1), round(u["h"], 1))
+                      for u in unidades if not nesting.cabe(u, p)})
+    if grandes:
+        raise SystemExit(f"✗ No caben en el tablero útil de {p['AnchoHoja']:g} × {p['AltoHoja']:g} mm "
+                         f"(margen {p['MargenHoja']:g} mm):\n  "
+                         + "\n  ".join(f"{n} ({e}): {w:g} × {h:g} mm" for n, e, w, h in grandes)
+                         + "\nUsa un tablero más grande (--hoja ANCHOxALTO).")
+    for d in (dir_svg, dir_vec):
+        os.makedirs(d, exist_ok=True)
+        for f in os.listdir(d):
+            if f.endswith(".svg"):
+                os.remove(os.path.join(d, f))
+    titulo = "Castillo Playmobil" + ("" if op.documentacion else f" - {nombre_pedido(pedido)}")
+    hojas = tableros(unidades, piezas, p, dir_svg, titulo)
+    errores = comprobar(piezas, hojas, unidades, p)
+    if errores:
+        raise SystemExit("✗ El corte no es correcto:\n  " + "\n  ".join(errores))
+
+    import grabado
+    trazos = {}
+    for man in despieces.values():
+        trazos.update(man["trazos"])
+    resumen_grabado = grabado.capas_hojas(hojas, piezas, p, dir_svg, dir_vec, trazos, avisos)
+
+    comprados = comprados_pedido(pedido, despieces)
+    if op.documentacion:
+        instrucciones = copiar_instrucciones(pedido, despieces, comun.DIR_PDF, avisos, obligatorio=True)
+        componer(pedido, despieces, piezas, ids, hojas, unidades, p, avisos, resumen_grabado, instrucciones)
+    else:
+        instrucciones = copiar_instrucciones(pedido, despieces, os.path.join(salida, "instrucciones"), avisos)
+        comun.escribir_json(os.path.join(salida, "corte.json"), {
+            "pedido": [{"elemento": e, "cantidad": n} for e, n in pedido], "parametros": p, "hojas": hojas,
+            "piezas": [{k: pz.get(k) for k in ("id", "elemento", "copia", "pieza", "numero", "nombre", "label",
+                                               "grosor", "hoja")} for pz in piezas],
+            "comprados": comprados, "instrucciones": instrucciones, "avisos": avisos})
+        escribir_resumen(os.path.join(salida, "resumen.txt"), pedido, p, hojas, piezas, comprados, avisos,
+                         os.path.relpath(dir_svg, comun.RAIZ), instrucciones)
+    por_grosor = {}
+    for h in hojas:
+        por_grosor[h["grosor"]] = por_grosor.get(h["grosor"], 0) + 1
+    print(f"✓ {len(piezas)} piezas en {len(hojas)} tableros ("
+          + ", ".join(f"{n} de {g:g} mm" for g, n in sorted(por_grosor.items()))
+          + f") en {time.time() - inicio:.0f} s → {os.path.relpath(salida, comun.RAIZ)}/", flush=True)
+    for a in avisos:
+        print("AVISO:", a)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

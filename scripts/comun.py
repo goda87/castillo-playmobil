@@ -11,9 +11,79 @@ import re
 import time
 
 RAIZ = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-FCSTD = os.environ.get(
-    "CASTILLO_FCSTD", os.path.join(RAIZ, "Castillo-playmobil-constraints.FCStd"))
-OUT = os.environ.get("CASTILLO_OUT", os.path.join(RAIZ, "out"))
+DIR_MODELOS = os.path.join(RAIZ, "modelos")
+DIR_PEDIDOS = os.path.join(RAIZ, "pedidos")
+
+# Elementos: cada uno es un modelo de FreeCAD propio (modelos/<nombre>.FCStd) con su
+# despiece (out/elementos/<nombre>/). El castillo lleva puertas, puente y torno; los
+# demás son juguetes sueltos, una unidad por fichero (cuántos se cortan lo dice el
+# pedido, ver cortar.py). `prefijo`: letras delante del número grabado en cada pieza,
+# para no confundir la pieza 3 del castillo con la 3 de la silla (solo A–Z).
+ELEMENTOS = {
+    "castillo": {"prefijo": "", "titulo": "Castillo", "titulo_en": "Castle"},
+    "banco": {"prefijo": "B", "titulo": "Banco", "titulo_en": "Bench"},
+    "mesa": {"prefijo": "M", "titulo": "Mesa", "titulo_en": "Table"},
+    "silla": {"prefijo": "S", "titulo": "Silla", "titulo_en": "Chair"},
+    "abrevadero": {"prefijo": "AB", "titulo": "Abrevadero", "titulo_en": "Water trough"},
+    "parapeto": {"prefijo": "P", "titulo": "Parapeto", "titulo_en": "Mantlet"},
+    "ariete": {"prefijo": "AR", "titulo": "Ariete", "titulo_en": "Battering ram"},
+}
+# VarSets que comparten todos los modelos: se editan en el castillo y `preparar.py`
+# los copia a los demás (añade lo que falte y sobrescribe los valores).
+COMPARTIDOS = ["Madera", "Laser", "Silleria", "Tablazon", "Suelos", "Hembrilla", "Playmobil"]
+# Los que lleva todo modelo aunque no los use su geometría (juntas, corte y tramas).
+COMPARTIDOS_SIEMPRE = ["Madera", "Laser", "Silleria", "Tablazon", "Suelos"]
+PEDIDO_COMPLETO = os.path.join(DIR_PEDIDOS, "completo.txt")
+
+
+def fcstd_elemento(nombre):
+    return os.path.join(DIR_MODELOS, nombre + ".FCStd")
+
+
+# Elemento que procesan los pasos del despiece (los lanza despiece.py con estas variables).
+ELEMENTO = os.environ.get("CASTILLO_ELEMENTO", "castillo")
+FCSTD = os.environ.get("CASTILLO_FCSTD", fcstd_elemento(ELEMENTO))
+# OUT_RAIZ: carpeta de todo lo generado. OUT: la de este proceso (la de un elemento en
+# los pasos del despiece; la raíz en el corte y en la documentación).
+OUT_RAIZ = os.environ.get("CASTILLO_OUT_RAIZ", os.path.join(RAIZ, "out"))
+OUT = os.environ.get("CASTILLO_OUT", OUT_RAIZ)
+DIR_ELEMENTOS = os.path.join(OUT_RAIZ, "elementos")
+DIR_CORTES = os.path.join(OUT_RAIZ, "corte")
+
+
+def dir_elemento(nombre):
+    return os.path.join(DIR_ELEMENTOS, nombre)
+
+
+def clave_numero(n):
+    """Orden natural de los números de pieza ("3" < "12" < "B1" < "B10" < "S2")."""
+    s = str(n)
+    letras = s.rstrip("0123456789")
+    cifras = s[len(letras):]
+    return (letras, int(cifras) if cifras else -1)
+
+
+def leer_pedido(lineas):
+    """[(elemento, cantidad)] de líneas `elemento [cantidad]`, `elemento=cantidad` o
+    `elemento:cantidad` (# empieza un comentario). Un elemento repetido suma."""
+    import re as _re
+    pedido = {}
+    for linea in lineas:
+        linea = linea.split("#", 1)[0].strip()
+        if not linea:
+            continue
+        for trozo in linea.split(","):
+            trozo = trozo.strip()
+            if not trozo:
+                continue
+            m = _re.fullmatch(r"([A-Za-z_]\w*)\s*(?:[=:\s]\s*(\d+))?", trozo)
+            if not m:
+                raise ValueError(f"no entiendo «{trozo}» (usa elemento=cantidad)")
+            nombre, n = m.group(1).lower(), int(m.group(2) or 1)
+            if nombre not in ELEMENTOS:
+                raise ValueError(f"elemento desconocido «{nombre}»; hay: {', '.join(ELEMENTOS)}")
+            pedido[nombre] = pedido.get(nombre, 0) + n
+    return [(k, v) for k, v in pedido.items() if v > 0]
 DIR_PIEZAS = os.path.join(OUT, "piezas")
 DIR_SVG = os.path.join(OUT, "svg")
 DIR_SVG_VECTORIAL = os.path.join(OUT, "svg_vectorial")  # los mismos SVG con el grabado en vectores
@@ -112,7 +182,10 @@ COLOR_GRABADO = "#000000"
 
 
 def asegurar_dirs():
-    for d in (OUT, DIR_PIEZAS, DIR_SVG, DIR_SVG_VECTORIAL, DIR_PDF, DIR_VIDEO, DIR_TMP, DIR_WEB):
+    # en el despiece de un elemento solo hacen falta su carpeta y sus piezas
+    dirs = (OUT, DIR_PIEZAS) if OUT != OUT_RAIZ else \
+        (OUT, DIR_PIEZAS, DIR_SVG, DIR_SVG_VECTORIAL, DIR_PDF, DIR_VIDEO, DIR_TMP, DIR_WEB)
+    for d in dirs:
         os.makedirs(d, exist_ok=True)
 
 
@@ -147,7 +220,7 @@ def mat_mult(a, b):
 
 
 # --- SVG ---------------------------------------------------------------------
-# Los SVG que genera exportar_svg.py usan solo trayectorias "M x,y L x,y ... Z"
+# Los SVG que genera cortar.py (nesting.escribir_svg) usan solo trayectorias "M x,y L x,y ... Z"
 # en mm, con el eje Y hacia abajo (convención SVG). Cada <path> lleva
 # data-orden (orden de corte), data-pieza y data-tipo.
 

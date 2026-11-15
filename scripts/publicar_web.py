@@ -46,7 +46,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import comun  # noqa: E402
 
 ESTADO = os.path.join(comun.DIR_TMP, "web_publicado.json")
-PDFS = {"descargas/instrucciones-montaje.pdf", "descargas/tutorial-freecad.pdf"}
+# PDF que no se suben con --sin-pdf: instrucciones de cada elemento y tutorial
+RE_PDFS = re.compile(r"^descargas/(instrucciones-[\w-]+|tutorial-freecad)\.pdf$")
 MARCAS_PDF = re.compile(rb"<!--pdf-->.*?<!--/pdf-->", re.S)
 SECRETOS = os.path.join(comun.RAIZ, "secrets", "ftp.ini")
 
@@ -114,7 +115,7 @@ def ficheros_locales(con_pdf):
     for raiz, _, nombres in os.walk(comun.DIR_WEB):
         for n in nombres:
             rel = os.path.relpath(os.path.join(raiz, n), comun.DIR_WEB).replace(os.sep, "/")
-            if rel in PDFS and not con_pdf:
+            if RE_PDFS.match(rel) and not con_pdf:
                 continue
             locales[rel] = hashlib.sha256(contenido(rel, con_pdf)).hexdigest()
     return locales

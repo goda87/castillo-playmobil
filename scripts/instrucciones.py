@@ -1,14 +1,17 @@
-"""Paso 4b: instrucciones de montaje en PDF.
+"""Instrucciones de montaje en PDF de un elemento (último paso de su despiece).
 
-Compone páginas A4 en SVG (portada, materiales, mapa de hojas, consejos y
-un paso de montaje por media página) y las convierte a PDF con
+Compone páginas A4 en SVG (portada, materiales, consejos y un paso de montaje
+por media página; con un manifiesto de corte que tenga `hojas`, también el
+mapa de tableros) y las convierte a PDF con
 rsvg-convert + pdfunite. Al final Ghostscript recomprime las imágenes en
 JPEG (el texto y los dibujos siguen siendo vectoriales): ~3 MB en vez de
 ~85 MB, para poder subirlo a la web. Las imágenes vienen de render_pasos.py y los
 mapas de hojas se dibujan con la geometría de los propios SVG de corte.
 
-Salida: out/pdf/instrucciones-montaje.pdf
-Uso: python3 scripts/instrucciones.py
+No depende del pedido: el mapa de tableros de un corte lo da cortar.py
+(SVG con los números y resumen.txt).
+Salida: pdf/instrucciones-<elemento>.pdf en la carpeta del elemento.
+Uso: CASTILLO_ELEMENTO=silla CASTILLO_OUT=out/elementos/silla python3 scripts/instrucciones.py
 """
 
 import base64
@@ -66,7 +69,7 @@ def textos_paso(paso, por_id):
     """(título, piezas, movimiento ES, movimiento EN, notas) de un paso (PDF y web)."""
     if paso["tipo"] == "comprado":
         es, en = DIRECCION[paso["tray"]["salida"]]
-        numeros = sorted({por_id[a]["numero"] for a in paso["anfitriones"]})
+        numeros = sorted({por_id[a]["numero"] for a in paso["anfitriones"]}, key=comun.clave_numero)
         detalle = (f"{len(paso['comprados'])} × {paso['articulo']} · en las piezas nº "
                    + ", ".join(map(str, numeros)))
         return (paso["titulo"], detalle, f"se colocan {es}", f"placed {en}",
@@ -206,12 +209,18 @@ def mapa_hoja(x0, y0, ancho_max, alto_max, hoja, piezas_por_id):
 def main():
     man = comun.leer_manifiesto()
     piezas = man["piezas"]
-    por_id = {p["id"]: p for p in piezas}
+    # en el despiece de un elemento, el número que se ve es la etiqueta (S3…)
+    por_id = {p["id"]: dict(p, numero=p.get("etiqueta", p["numero"])) for p in piezas}
+    grupos = [dict(g, numero=g.get("etiqueta", g["numero"])) for g in man["grupos"]]
+    hojas = man.get("hojas", [])
+    elemento = man.get("elemento", "castillo")
+    info = comun.ELEMENTOS.get(elemento, {"titulo": elemento.capitalize(), "prefijo": ""})
+    titulo = "Castillo gótico" if elemento == "castillo" else info["titulo"]
     dir_pasos = os.path.join(comun.DIR_TMP, "pasos")
     dir_paginas = os.path.join(comun.DIR_TMP, "paginas")
     shutil.rmtree(dir_paginas, ignore_errors=True)
     os.makedirs(dir_paginas)
-    titulo_doc = "Castillo gótico Playmobil · Instrucciones de montaje"
+    titulo_doc = f"{titulo} · Playmobil · Instrucciones de montaje"
     paginas = []
 
     def nueva():
@@ -222,16 +231,17 @@ def main():
     # Portada
     pag = nueva()
     pag.add(f'<rect width="{ANCHO}" height="58" fill="{COLOR_TITULO}"/>')
-    pag.add(texto(ANCHO / 2, 25, "Castillo gótico", 13, "bold", "white", "middle"))
+    pag.add(texto(ANCHO / 2, 25, titulo, 13, "bold", "white", "middle"))
     pag.add(texto(ANCHO / 2, 37, "Escala Playmobil · madera cortada con láser", 5.5, color="#e8d9c4",
                   anclaje="middle"))
     pag.add(texto(ANCHO / 2, 48, "Instrucciones de montaje · Assembly instructions", 4.5,
                   color="#e8d9c4", anclaje="middle", estilo="italic"))
     pag.add(imagen(MARGEN, 66, ANCHO - 2 * MARGEN, 160, os.path.join(dir_pasos, "portada.png")))
-    grosores = sorted({h["grosor"] for h in man["hojas"]})
+    grosores = sorted({p["grosor"] for p in piezas})
     resumen = [
-        f"{len(piezas)} piezas de madera ({len(man['grupos'])} distintas) · {len(man['hojas'])} tableros de "
-        f"{man['parametros']['AnchoHoja']:g} × {man['parametros']['AltoHoja']:g} mm",
+        f"{len(piezas)} piezas de madera ({len(grupos)} distintas)"
+        + (f" · {len(hojas)} tableros de {man['parametros']['AnchoHoja']:g} × "
+           f"{man['parametros']['AltoHoja']:g} mm" if hojas else ""),
         f"{len(man['montaje']['pasos'])} pasos de montaje · grosores: "
         + ", ".join(f"{g:g} mm" for g in grosores),
     ]
@@ -248,10 +258,16 @@ def main():
     pag.add(texto(MARGEN, y, "Tableros de madera · Wooden boards", 4.6, "bold", COLOR_TITULO))
     y += 7
     for g in grosores:
-        n = sum(1 for h in man["hojas"] if h["grosor"] == g)
+        n = sum(1 for h in hojas if h["grosor"] == g)
         np_ = sum(1 for p in piezas if p["grosor"] == g)
-        pag.add(texto(MARGEN + 4, y, f"• {n} tablero(s) de {g:g} mm ({man['parametros']['AnchoHoja']:g} × "
-                      f"{man['parametros']['AltoHoja']:g} mm) — {np_} piezas", 3.8))
+        if hojas:
+            linea = (f"• {n} tablero(s) de {g:g} mm ({man['parametros']['AnchoHoja']:g} × "
+                     f"{man['parametros']['AltoHoja']:g} mm) — {np_} piezas")
+        else:
+            area = sum(p.get("area_perfil", 0) for p in piezas if p["grosor"] == g) / 100   # mm² → cm²
+            linea = (f"• Madera de {g:g} mm: {np_} piezas (≈ {area:.0f} cm² de tablero; cuántos "
+                     f"tableros, según el corte: ver resumen.txt)")
+        pag.add(texto(MARGEN + 4, y, linea, 3.8))
         y += 6
     y += 4
     pag.add(texto(MARGEN, y, "Otros materiales · Other materials", 4.6, "bold", COLOR_TITULO))
@@ -271,9 +287,9 @@ def main():
     y += 3
     # una fila por número de pieza (las piezas iguales comparten número)
     filas = []
-    for g in man["grupos"]:
+    for g in grupos:
         pz = [por_id[i] for i in g["piezas"]]
-        hojas_g = sorted({p["hoja"]["indice"] + 1 for p in pz})
+        hojas_g = sorted({p["hoja"]["indice"] + 1 for p in pz if p.get("hoja")})
         filas.append((g["numero"], g["nombre"], f"×{len(pz)}", f"{g['grosor']:g}",
                       ", ".join(map(str, hojas_g))))
     cols = 2
@@ -287,7 +303,8 @@ def main():
             pag.add(texto(x + 9, y0 + 4, "Pieza", 3, "bold", COLOR_SUAVE))
             pag.add(texto(x + 58, y0 + 4, "Cant.", 3, "bold", COLOR_SUAVE))
             pag.add(texto(x + 68, y0 + 4, "mm", 3, "bold", COLOR_SUAVE))
-            pag.add(texto(x + 76, y0 + 4, "Tablero", 3, "bold", COLOR_SUAVE))
+            if hojas:
+                pag.add(texto(x + 76, y0 + 4, "Tablero", 3, "bold", COLOR_SUAVE))
             for k, f in enumerate(filas[c * por_col:(c + 1) * por_col]):
                 yy = y0 + 8.2 + k * 4.1
                 if k % 2 == 0:
@@ -305,8 +322,7 @@ def main():
         cabecera(pag, "Lista de materiales (cont.)", "Bill of materials (cont.)")
         resto = tabla(pag, resto, 38)
 
-    # Mapa de hojas: dos por página
-    hojas = man["hojas"]
+    # Mapa de hojas (solo con un corte): dos por página
     for i in range(0, len(hojas), 2):
         pag = nueva()
         cabecera(pag, "Mapa de tableros", "Board layout — find each part by its number")
@@ -338,21 +354,39 @@ def main():
             "hueco que se desecha: la pieza queda limpia. Al sacarla, apunta el número a lápiz "
             "en su cara interior si te ayuda. Las piezas iguales comparten número.",
         ] + ([
+            f"Los números de {'este' if elemento in ('banco', 'abrevadero', 'parapeto', 'ariete') else 'esta'} "
+            f"{titulo.lower()} llevan delante «{info['prefijo']}» ({info['prefijo']}1, {info['prefijo']}2…): "
+            "así no se confunden con los de otros juguetes cortados en el mismo tablero.",
+        ] if info.get("prefijo") else []) + ([
             "Las piedras de los muros están grabadas en la cara exterior (la que queda hacia "
             "arriba en el tablero): al montar, esa cara mira hacia fuera del castillo. Busca las "
             "piedras sorpresa escondidas en los muros.",
         ] if man.get("grabado", {}).get("piedras") else []) + [
             "Prueba cada encaje en seco antes de encolar. Las lengüetas deben entrar "
             "con una presión suave; si alguna aprieta demasiado, lija un poco.",
+        ] + ([
             "Las piezas cortadas con corte común (bordes compartidos) encajan con algo más "
             "de holgura: pon una gota de cola en esas juntas.",
+        ] if any(p.get("corte_comun") or (p.get("hoja") or {}).get("corte_comun") for p in piezas) else []) + [
             "Sigue los pasos en orden: cada paso indica desde dónde entra la pieza nueva (en "
             "naranja) y, si hace falta, cuántos milímetros deslizarla después para encajar sus "
             "lengüetas (flechas encadenadas).",
         ] + ([f"{n_tope} uniones van a tope, sin lengüetas, para que todo se pueda montar: "
               "cada paso las indica; encólalas con cuidado."] if n_tope else [])),
     ]
-    caras_b = [h for h in man["hojas"] if h.get("cara_b")]
+    caras_b = [h for h in hojas if h.get("cara_b")]
+    dos_caras = sorted({p["label"] for p in piezas if p.get("grabado_imagen_b")})
+    if dos_caras and not hojas:
+        bloques.append(("Corte por las dos caras · Two-sided engraving", [
+            f"{', '.join(dos_caras)} llevan madera grabada por las dos caras. Los tableros donde vayan "
+            "tienen además un fichero *_caraB.svg y se pasan dos veces por el láser:",
+            "1.ª pasada: pon el tablero BOCA ABAJO contra la esquina de referencia y lanza su "
+            "fichero *_caraB.svg: graba la cara de atrás y corta 3 agujeros pequeños.",
+            "2.ª pasada: dale la vuelta de izquierda a derecha, como una página, contra la misma "
+            "esquina. Comprueba con el puntero que los agujeros caen en los círculos verdes de la "
+            "capa «registro» del SVG normal (esa capa no se corta ni se graba) y lanza el SVG "
+            "normal: graba la cara de arriba y corta.",
+        ]))
     if caras_b:
         bloques.append(("Corte por las dos caras · Two-sided engraving", [
             "Las puertas, las trancas y el puente llevan madera grabada por las dos caras. Sus "
@@ -373,7 +407,8 @@ def main():
             pasos_por_ctx.setdefault(paso["contexto"], []).append(paso["numero"])
         for sub in subs:
             nums = pasos_por_ctx.get(sub["id"], [])
-            destino = "el castillo" if sub["contexto"] is None else f"el subconjunto {sub['contexto']}"
+            destino = (f"{'el' if elemento in ('castillo', 'banco', 'abrevadero', 'parapeto', 'ariete') else 'la'} "
+                       f"{titulo.lower()}" if sub["contexto"] is None else f"el subconjunto {sub['contexto']}")
             lineas.append(f"Subconjunto {sub['id']} ({len(sub['piezas'])} piezas): pasos "
                           f"{min(nums)}–{max(nums)}; se coloca en {destino} en el paso {sub['paso']}.")
         bloques.append(("Plan de montaje · Assembly plan", lineas))
@@ -427,14 +462,17 @@ def main():
         subprocess.run(["rsvg-convert", "-f", "pdf", "-o", ruta_pdf, ruta_svg], check=True)
         pdfs.append(ruta_pdf)
     os.makedirs(comun.DIR_PDF, exist_ok=True)
-    destino = os.path.join(comun.DIR_PDF, "instrucciones-montaje.pdf")
+    destino = os.path.join(comun.DIR_PDF, f"instrucciones-{elemento}.pdf")
     unido = os.path.join(dir_paginas, "unido.pdf")
     subprocess.run(["pdfunite", *pdfs, unido], check=True)
     # (rsvg-convert guarda las imágenes sin pérdida aunque sean JPEG)
     print("Recomprimiendo las imágenes con Ghostscript...", flush=True)
-    subprocess.run(["gs", "-q", "-sDEVICE=pdfwrite", f"-dPDFSETTINGS={PERFIL_GS}",
-                    "-sColorConversionStrategy=RGB", "-dNOPAUSE", "-dBATCH",
-                    f"-sOutputFile={destino}", unido], check=True)
+    # Por la entrada y la salida estándar: en Ubuntu, el perfil AppArmor de gs no le deja
+    # abrir ficheros fuera de las carpetas habituales (p. ej. un disco en /run/media).
+    with open(unido, "rb") as entrada, open(destino, "wb") as salida:
+        subprocess.run(["gs", "-q", "-sDEVICE=pdfwrite", f"-dPDFSETTINGS={PERFIL_GS}",
+                        "-sColorConversionStrategy=RGB", "-dNOPAUSE", "-dBATCH",
+                        "-sOutputFile=-", "-"], stdin=entrada, stdout=salida, check=True)
     man.setdefault("salidas", {})["pdf"] = {"archivo": destino, "paginas": len(paginas)}
     comun.escribir_manifiesto(man)
     print(f"{destino}: {len(paginas)} páginas, {os.path.getsize(destino) / 1e6:.1f} MB")

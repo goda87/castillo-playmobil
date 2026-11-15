@@ -1,26 +1,30 @@
-"""Paso 2: plot de corte en SVG.
+"""Paso 2 del despiece: piezas en 2D, listas para colocarlas en cualquier tablero.
 
-Lee out/manifest.json y las piezas con juntas (out/piezas/*.brep) y genera
-un SVG por tablero en out/svg/<grosor>mm_hoja<N>.svg:
+Lee el manifiesto del elemento y sus piezas con juntas (piezas/*.brep) y
+prepara, sin saber aún en qué tablero irán:
 
 - Perfil 2D de cada pieza (corte por su plano medio).
 - Compensación de kerf (el contorno crece kerf/2, los huecos encogen).
-- Número de pieza (marcado vectorial, azul) fuera del material de la pieza:
-  dentro de un hueco que se desecha o junto a ella en el tablero. Las
-  piezas iguales (mismo perfil, girado o volteado) comparten número.
+- Número de pieza: las piezas iguales (mismo perfil, girado o volteado)
+  comparten número; delante va el prefijo del elemento (S3 = pieza 3 de la
+  silla; el castillo no lleva prefijo).
 - Corte común: las parejas unidas por peine de esquina con el mismo grosor
   se colocan encajadas y su borde compartido se corta una sola vez (esas
   piezas no llevan compensación de kerf; la junta queda floja en kerf).
-- Nesting por rectángulos (MaxRects, giros de 90°) en tableros de
-  AnchoHoja x AltoHoja con MargenHoja libre en el perímetro.
-- Orden de corte: marcado → huecos interiores → bordes compartidos →
-  contornos exteriores.
+  Cada pieza de una pareja tiene además su unidad suelta de reserva, por si
+  la pareja no cabe en el tablero que se pida.
+- Unidades de nesting: una pieza suelta o una pareja, con sus trayectorias
+  (huecos, compartido, contorno) y el número de cada pieza (marcado
+  vectorial) ya colocado fuera del material: dentro de un hueco que se
+  desecha o junto a la pieza, dentro de la caja de la unidad.
 - Zona de trama de las piezas con `Grabado` (`zona_grabado` en el
   manifiesto, y `zona_grabado_b` para la cara de abajo si `DosCaras`): la
   trama la dibuja después el paso `grabado`.
 
-Actualiza el manifiesto con la colocación de cada pieza en su hoja.
-Uso: freecadcmd scripts/exportar_svg.py
+Salida: unidades.json (las unidades, en mm, coordenadas de la unidad) y el
+manifiesto con `numero`, `etiqueta` y las zonas de grabado de cada pieza y
+`grupos`. El nesting y los SVG los hace cortar.py.
+Uso: CASTILLO_ELEMENTO=silla CASTILLO_OUT=out/elementos/silla freecadcmd scripts/despiece_2d.py
 """
 
 import math
@@ -35,57 +39,11 @@ import Part  # noqa: E402
 import comun  # noqa: E402
 import fc_comun  # noqa: E402
 from fc_comun import V  # noqa: E402
+from nesting import T2, rotacion, traslacion, trazos_texto  # noqa: E402,F401
 
 TOL = 1e-4
 
-# Fuente de trazo simple para los números (celda 0.6 x 1, avance 0.9).
-DIGITOS = {
-    "0": [[(0, 0), (0.6, 0), (0.6, 1), (0, 1), (0, 0)], [(0, 0), (0.6, 1)]],
-    "1": [[(0.15, 0.8), (0.35, 1), (0.35, 0)], [(0.1, 0), (0.6, 0)]],
-    "2": [[(0, 1), (0.6, 1), (0.6, 0.5), (0, 0.5), (0, 0), (0.6, 0)]],
-    "3": [[(0, 1), (0.6, 1), (0.6, 0), (0, 0)], [(0.1, 0.5), (0.6, 0.5)]],
-    "4": [[(0, 1), (0, 0.5), (0.6, 0.5)], [(0.6, 1), (0.6, 0)]],
-    "5": [[(0.6, 1), (0, 1), (0, 0.5), (0.6, 0.5), (0.6, 0), (0, 0)]],
-    "6": [[(0.6, 1), (0, 1), (0, 0), (0.6, 0), (0.6, 0.5), (0, 0.5)]],
-    "7": [[(0, 1), (0.6, 1), (0.2, 0)]],
-    "8": [[(0, 0), (0.6, 0), (0.6, 1), (0, 1), (0, 0)], [(0, 0.5), (0.6, 0.5)]],
-    "9": [[(0.6, 0.5), (0, 0.5), (0, 1), (0.6, 1), (0.6, 0), (0, 0)]],
-}
-AVANCE = 0.9
-
-
 # --- Geometría 2D -------------------------------------------------------------
-
-class T2:
-    """Transformación rígida 2D: p' = R p + t."""
-
-    def __init__(self, r=((1, 0), (0, 1)), t=(0, 0)):
-        self.r, self.t = r, t
-
-    def __call__(self, p):
-        (a, b), (c, d) = self.r
-        return (a * p[0] + b * p[1] + self.t[0], c * p[0] + d * p[1] + self.t[1])
-
-    def compose(self, otra):
-        """self ∘ otra."""
-        (a, b), (c, d) = self.r
-        (e, f), (g, h) = otra.r
-        r = ((a * e + b * g, a * f + b * h), (c * e + d * g, c * f + d * h))
-        return T2(r, self(otra.t))
-
-    def matriz4(self):
-        (a, b), (c, d) = self.r
-        return [[a, b, 0, self.t[0]], [c, d, 0, self.t[1]], [0, 0, 1, 0], [0, 0, 0, 1]]
-
-
-def rotacion(grados):
-    c, s = math.cos(math.radians(grados)), math.sin(math.radians(grados))
-    return T2(((round(c, 12), -round(s, 12)), (round(s, 12), round(c, 12))))
-
-
-def traslacion(dx, dy):
-    return T2(t=(dx, dy))
-
 
 def puntos_hilo(hilo):
     pts = [(v.x, v.y) for v in hilo.discretize(Deflection=0.01)]
@@ -135,29 +93,46 @@ def compensar_kerf(cara, kerf, pid, avisos):
     """Contorno hacia fuera kerf/2 (huecos hacia dentro).
 
     Primero con esquinas vivas; si OCC falla, con esquinas redondeadas
-    (radio kerf/2, despreciable); si también falla, sin compensar.
+    (radio kerf/2, despreciable). Cada una, con la cara tal cual y dada la vuelta, y
+    con el offset en los dos sentidos: según cómo estén orientados los contornos, OCC
+    encoge con un offset positivo (p. ej. en las piezas volteadas en su marco local) o
+    solo funciona en un sentido. Vale el primer resultado que crece. Si todo falla, sin
+    compensar.
     """
+    invertida = cara.copy()
+    invertida.reverse()
     for union in (2, 0):
-        try:
-            resultado = cara.makeOffset2D(kerf / 2, join=union)
-            if len(resultado.Faces) == 1:
-                return resultado.Faces[0]
-        except Exception:
-            pass
+        for c, d in ((cara, kerf / 2), (cara, -kerf / 2), (invertida, kerf / 2), (invertida, -kerf / 2)):
+            try:
+                resultado = c.makeOffset2D(d, join=union)
+            except Exception:
+                continue
+            if len(resultado.Faces) != 1 or resultado.Faces[0].Area <= cara.Area:
+                continue      # tiene que crecer
+            f = resultado.Faces[0]
+            if f.normalAt(0, 0).z < 0:
+                f.reverse()
+            return f
+    # Último recurso: el polígono discretizado (el mismo que va al SVG) con shapely, esquinas
+    # en inglete. Hace falta, p. ej., en las ruedas volteadas del ariete: OCC las encoge
+    # con un offset de cualquier signo.
+    from shapely.geometry import Polygon
+    ext, huecos = poligonos(cara)
+    poly = Polygon(ext, huecos).buffer(kerf / 2, join_style=2, mitre_limit=10)
+    if poly.geom_type == "Polygon" and poly.area > cara.Area:
+        f = cara_desde_puntos(list(poly.exterior.coords)[:-1])
+        for h in poly.interiors:
+            f = f.cut(cara_desde_puntos(list(h.coords)[:-1]))
+        if len(f.Faces) == 1:
+            f = f.Faces[0]
+            if f.normalAt(0, 0).z < 0:
+                f.reverse()
+            return f
     avisos.append(f"{pid}: sin compensación de kerf (falló el offset)")
     return cara
 
 
 # --- Número de pieza -----------------------------------------------------------
-
-def trazos_numero(numero, altura):
-    trazos, x = [], 0.0
-    for ch in str(numero):
-        for linea in DIGITOS[ch]:
-            trazos.append([(x + px * altura, py * altura) for px, py in linea])
-        x += AVANCE * altura
-    return trazos, x - (AVANCE - 0.6) * altura
-
 
 def colocar_numero(cara, numero, altura_max, cerca=None):
     """Busca dónde cabe el número dentro de la cara (lejos de sus bordes).
@@ -168,7 +143,7 @@ def colocar_numero(cara, numero, altura_max, cerca=None):
     bb = cara.BoundBox
     c = cerca if cerca is not None else cara.CenterOfMass
     for altura in (altura_max, altura_max * 0.75, altura_max * 0.5):
-        trazos, ancho = trazos_numero(numero, altura)
+        trazos, ancho = trazos_texto(numero, altura)
         for giro in (0, 90):
             w, h = (ancho, altura) if giro == 0 else (altura, ancho)
             margen = max(1.0, altura * 0.3)
@@ -435,11 +410,7 @@ def buscar_parejas(manifiesto, caras, p):
             caras[b["id"]].BoundBox.XLength * caras[b["id"]].BoundBox.YLength
         if comp.XLength * comp.YLength > 1.3 * suma:
             continue
-        util_w = p["AnchoHoja"] - 2 * p["MargenHoja"]
-        util_h = p["AltoHoja"] - 2 * p["MargenHoja"]
-        lados = sorted((comp.XLength, comp.YLength))
-        if lados[0] > min(util_w, util_h) or lados[1] > max(util_w, util_h):
-            continue
+        # (si la pareja no cabe en el tablero, cortar.py usa las piezas sueltas de reserva)
         usadas.update((a["id"], b["id"]))
         parejas.append({"A": a["id"], "B": b["id"], "tB": t, "cara_a": cara_a, "cara_b": cara_b})
     return parejas
@@ -520,138 +491,69 @@ def trayectorias_pareja(ext_a, ext_b):
     return encadenar(compartidos), encadenar(solo_a), encadenar(solo_b)
 
 
-# --- Nesting (MaxRects, mejor ajuste por lado corto) ------------------------------
+# --- Unidades de nesting --------------------------------------------------------------
 
-class Hoja:
-    def __init__(self, ancho, alto):
-        self.libres = [(0.0, 0.0, ancho, alto)]
-        self.usados = []
-
-    def mejor(self, w, h):
-        mejor = None
-        for fx, fy, fw, fh in self.libres:
-            for rw, rh, giro in ((w, h, False), (h, w, True)):
-                if rw <= fw + 1e-9 and rh <= fh + 1e-9:
-                    corto = min(fw - rw, fh - rh)
-                    largo = max(fw - rw, fh - rh)
-                    cand = (corto, largo, fy, fx, rw, rh, giro)
-                    if mejor is None or cand < mejor:
-                        mejor = cand
-        return mejor
-
-    def colocar(self, x, y, w, h):
-        nuevos = []
-        for fx, fy, fw, fh in self.libres:
-            if x >= fx + fw or x + w <= fx or y >= fy + fh or y + h <= fy:
-                nuevos.append((fx, fy, fw, fh))
-                continue
-            if x > fx:
-                nuevos.append((fx, fy, x - fx, fh))
-            if x + w < fx + fw:
-                nuevos.append((x + w, fy, fx + fw - x - w, fh))
-            if y > fy:
-                nuevos.append((fx, fy, fw, y - fy))
-            if y + h < fy + fh:
-                nuevos.append((fx, y + h, fw, fy + fh - y - h))
-        self.libres = [r for r in nuevos if not any(
-            o is not r and r[0] >= o[0] - 1e-9 and r[1] >= o[1] - 1e-9 and
-            r[0] + r[2] <= o[0] + o[2] + 1e-9 and r[1] + r[3] <= o[1] + o[3] + 1e-9
-            for o in nuevos)]
-        # quitar duplicados exactos
-        self.libres = list(dict.fromkeys(self.libres))
-        self.usados.append((x, y, w, h))
+def redondear(pts):
+    return [[round(x, 4), round(y, 4)] for x, y in pts]
 
 
-ORDENES = (
-    lambda u: (-max(u["w"], u["h"]), -u["w"] * u["h"]),
-    lambda u: (-u["w"] * u["h"],),
-    lambda u: (-u["h"], -u["w"]),
-    lambda u: (-u["w"], -u["h"]),
-    lambda u: (-(u["w"] + u["h"]),),
-)
+def trayectorias_unidad(u):
+    """Trayectorias de corte y marcado de la unidad, en sus coordenadas, en orden de corte
+    (números → huecos → compartido → contornos)."""
+    tr = {"numero": [], "hueco": [], "compartido": [], "exterior": []}
+    exteriores = []
+    for pid, _, cara in u["piezas"]:
+        ext, huecos = poligonos(cara)
+        exteriores.append((pid, ext))
+        tr["hueco"] += [{"pieza": pid, "cerrada": True, "puntos": h} for h in huecos]
+    for pid, trazos in u["etiquetas"]:
+        tr["numero"] += [{"pieza": pid, "cerrada": False, "puntos": t} for t in trazos]
+    if u["pareja"]:
+        (ida, ea), (idb, eb) = exteriores
+        comp, solo_a, solo_b = trayectorias_pareja(ea, eb)
+        tr["compartido"] += [{"pieza": f"{ida}+{idb}", "cerrada": False, "puntos": c} for c in comp]
+        for pid, cadenas in ((ida, solo_a), (idb, solo_b)):
+            for c in cadenas:
+                cerrada = math.dist(c[0], c[-1]) < 1e-3
+                tr["exterior"].append({"pieza": pid, "cerrada": cerrada,
+                                       "puntos": c[:-1] if cerrada else c})
+    else:
+        tr["exterior"] += [{"pieza": pid, "cerrada": True, "puntos": ext} for pid, ext in exteriores]
+    salida = []
+    for tipo in ("numero", "hueco", "compartido", "exterior"):
+        for t in tr[tipo]:
+            salida.append({"tipo": tipo, "pieza": t["pieza"], "cerrada": t["cerrada"],
+                           "puntos": redondear(t["puntos"])})
+    return salida
 
 
-def anidar_con_orden(unidades, p, orden):
-    sep, margen = p["SeparacionPiezas"], p["MargenHoja"]
-    ancho = p["AnchoHoja"] - 2 * margen + sep
-    alto = p["AltoHoja"] - 2 * margen + sep
-    hojas, colocacion = [], {}
-    for k, u in sorted(enumerate(unidades), key=lambda ku: orden(ku[1])):
-        w, h = u["w"] + sep, u["h"] + sep
-        if (w > ancho or h > alto) and (h > ancho or w > alto):
-            raise RuntimeError(f"La pieza {u['nombre']} ({u['w']:.1f} x {u['h']:.1f} mm) "
-                               f"no cabe en el tablero útil")
-        eleccion = None
-        for i, hoja in enumerate(hojas):
-            m = hoja.mejor(w, h)
-            if m and (eleccion is None or m[:2] < eleccion[1][:2]):
-                eleccion = (i, m)
-        if eleccion is None:
-            hojas.append(Hoja(ancho, alto))
-            eleccion = (len(hojas) - 1, hojas[-1].mejor(w, h))
-        i, (_, _, fy, fx, rw, rh, giro) = eleccion
-        hojas[i].colocar(fx, fy, rw, rh)
-        colocacion[k] = (i, fx + margen, fy + margen, giro)
-    ocupacion = [sum(w * h for _, _, w, h in hoja.usados) for hoja in hojas]
-    # menos hojas y, a igualdad, la última hoja lo más vacía posible
-    return (len(hojas), min(ocupacion)), colocacion
+def unidad_json(ident, u, piezas, extra=None):
+    bb = u["bb"]
+    d = {"id": ident, "nombre": u["nombre"], "grosor": piezas[u["piezas"][0][0]]["grosor"],
+         "pareja": u["pareja"], "piezas": [{"id": pid, "t": t.lista()} for pid, t, _ in u["piezas"]],
+         "caja": [round(bb.XMin, 4), round(bb.YMin, 4), round(bb.XMax, 4), round(bb.YMax, 4)],
+         "trayectorias": trayectorias_unidad(u)}
+    d.update(extra or {})
+    return d
 
 
-def anidar(unidades, p):
-    """Prueba varios órdenes de colocación y se queda con el mejor."""
-    mejor = min((anidar_con_orden(unidades, p, o) for o in comun.progreso(ORDENES, "Nesting (órdenes)")),
-                key=lambda r: r[0])
-    (n_hojas, _), colocacion = mejor
-    for k, u in enumerate(unidades):
-        u["hoja"], u["x"], u["y"], u["giro"] = colocacion[k]
-    return n_hojas
-
-
-# --- SVG ---------------------------------------------------------------------------
-
-def d_path(pts, alto, cerrada):
-    partes = [f"{x:.4f},{alto - y:.4f}" for x, y in pts]
-    return "M " + " L ".join(partes) + (" Z" if cerrada else "")
-
-
-def escribir_svg(ruta, ancho, alto, titulo, trayectorias):
-    lineas = [
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        f'<svg xmlns="http://www.w3.org/2000/svg" '
-        f'xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" '
-        f'width="{ancho:g}mm" height="{alto:g}mm" viewBox="0 0 {ancho:g} {alto:g}">',
-        f"<title>{titulo}</title>",
-    ]
-    capas = (("marcado", comun.COLOR_MARCADO), ("corte", comun.COLOR_CORTE))
-    for capa, color in capas:
-        lineas.append(f'<g id="{capa}" inkscape:label="{capa}" inkscape:groupmode="layer" '
-                      f'fill="none" stroke="{color}" stroke-width="0.1">')
-        for t in trayectorias:
-            if t["capa"] != capa:
-                continue
-            lineas.append(
-                f'<path data-capa="{capa}" data-orden="{t["orden"]}" data-pieza="{t["pieza"]}" '
-                f'data-tipo="{t["tipo"]}" d="{d_path(t["puntos"], alto, t["cerrada"])}"/>')
-        lineas.append("</g>")
-    lineas.append("</svg>")
-    with open(ruta, "w", encoding="utf-8") as f:
-        f.write("\n".join(lineas) + "\n")
+def preparar_unidad(u, numeros, p):
+    u["etiquetas"] = etiquetar_unidad(u, numeros, p)
+    bb = Part.makeCompound([c for _, _, c in u["piezas"]]).BoundBox
+    for _, trazos in u["etiquetas"]:
+        for x, y in (q for tr in trazos for q in tr):
+            bb.add(V(x, y, 0))
+    u["bb"] = bb
 
 
 def main():
     comun.asegurar_dirs()
-    for f in os.listdir(comun.DIR_SVG):
-        if f.endswith(".svg"):
-            os.remove(os.path.join(comun.DIR_SVG, f))
     man = comun.leer_manifiesto()
     p = man["parametros"]
     avisos = []
-    if p["SeparacionPiezas"] < comun.SEPARACION_MINIMA:
-        avisos.append(f"SeparacionPiezas = {p['SeparacionPiezas']:g} mm en el modelo; "
-                      f"se usa el mínimo de {comun.SEPARACION_MINIMA:g} mm")
-        p["SeparacionPiezas"] = comun.SEPARACION_MINIMA
     formas = fc_comun.cargar_piezas_locales(man)
     piezas = {x["id"]: x for x in man["piezas"]}
+    prefijo = comun.ELEMENTOS.get(man.get("elemento", "castillo"), {}).get("prefijo", "")
 
     caras = {pid: cara_perfil(formas[pid], piezas[pid]["grosor"])
              for pid in comun.progreso(list(piezas), "Perfiles 2D")}
@@ -672,114 +574,49 @@ def main():
                 avisos.append(f"{pid} ({piezas[pid]['nombre']}): Grabado, pero no queda cara "
                               f"libre para la trama")
 
+    numeros, grupos = agrupar_iguales(man["piezas"], caras)
+    etiquetas = {pid: f"{prefijo}{n}" for pid, n in numeros.items()}
     parejas = buscar_parejas(man, caras, p) if p.get("CorteComun") else []
     en_pareja = {x["A"] for x in parejas} | {x["B"] for x in parejas}
 
-    # Unidades de nesting: geometría en coordenadas de unidad.
-    unidades = []
-    for par in parejas:
-        unidades.append({"nombre": f"{piezas[par['A']]['nombre']}+{piezas[par['B']]['nombre']}",
-                         "piezas": [(par["A"], T2(), par["cara_a"]),
-                                    (par["B"], par["tB"], par["cara_b"])],
-                         "pareja": True})
+    # Unidades: parejas de corte común y piezas sueltas (compensadas). Las piezas de una
+    # pareja tienen también su unidad suelta, de reserva.
+    sueltas = {}
     for pid in comun.progreso(list(piezas), "Compensando el kerf"):
-        if pid in en_pareja:
-            continue
         cara = caras[pid]
         if p["Kerf"] > 0:
             cara = compensar_kerf(cara, p["Kerf"], pid, avisos)
-        unidades.append({"nombre": piezas[pid]["nombre"], "piezas": [(pid, T2(), cara)],
-                         "pareja": False})
+        sueltas[pid] = {"nombre": piezas[pid]["nombre"], "piezas": [(pid, T2(), cara)], "pareja": False}
+    unidades = []
+    todas = [(par, {"nombre": f"{piezas[par['A']]['nombre']}+{piezas[par['B']]['nombre']}",
+                    "piezas": [(par["A"], T2(), par["cara_a"]), (par["B"], par["tB"], par["cara_b"])],
+                    "pareja": True}) for par in parejas] + [(None, u) for u in sueltas.values()]
+    ids_pareja = {}
+    for par, u in comun.progreso(todas, "Números de pieza", detalle=lambda x: x[1]["nombre"]):
+        preparar_unidad(u, etiquetas, p)
+        ident = f"U{len(unidades) + 1:03d}"
+        if par is not None:
+            ids_pareja[par["A"]] = ids_pareja[par["B"]] = ident
+            unidades.append(unidad_json(ident, u, piezas))
+        else:
+            pid = u["piezas"][0][0]
+            extra = {"reserva_de": ids_pareja[pid]} if pid in en_pareja else {}
+            unidades.append(unidad_json(ident, u, piezas, extra))
 
-    numeros, grupos = agrupar_iguales(man["piezas"], caras)
-    for u in comun.progreso(unidades, "Números de pieza", detalle=lambda u: u["nombre"]):
-        u["etiquetas"] = etiquetar_unidad(u, numeros, p)
-        bb = Part.makeCompound([c for _, _, c in u["piezas"]]).BoundBox
-        for _, trazos in u["etiquetas"]:
-            for x, y in (q for tr in trazos for q in tr):
-                bb.add(V(x, y, 0))
-        u["bb"] = bb
-        u["w"], u["h"] = bb.XLength, bb.YLength
-
-    hojas_manifiesto, colocaciones = [], {}
-    for grosor in sorted({x["grosor"] for x in piezas.values()}):
-        grupo = [u for u in unidades if piezas[u["piezas"][0][0]]["grosor"] == grosor]
-        n_hojas = anidar(grupo, p)
-        for h in range(n_hojas):
-            nombre = f"{grosor:g}mm_hoja{h + 1}.svg"
-            trayectorias = {"marcado": [], "huecos": [], "compartido": [], "exterior": []}
-            ids_hoja = []
-            for u in (u for u in grupo if u["hoja"] == h):
-                # unidad → hoja: bb.min al origen, giro, y posición
-                t_u = traslacion(-u["bb"].XMin, -u["bb"].YMin)
-                if u["giro"]:
-                    t_u = traslacion(u["h"], 0).compose(rotacion(90)).compose(t_u)
-                t_u = traslacion(u["x"], u["y"]).compose(t_u)
-                exteriores = []
-                for pid, t_p, cara in u["piezas"]:
-                    ids_hoja.append(pid)
-                    t_total = t_u.compose(t_p)
-                    colocaciones[pid] = (nombre, h, t_total)
-                    cara_hoja = transformar_cara(cara, t_u)
-                    ext, huecos = poligonos(cara_hoja)
-                    exteriores.append((pid, ext))
-                    for hueco in huecos:
-                        trayectorias["huecos"].append((pid, "hueco", hueco, True))
-                for pid, trazos in u["etiquetas"]:
-                    for tr in trazos:
-                        trayectorias["marcado"].append((pid, "numero", [t_u(q) for q in tr], False))
-                if u["pareja"]:
-                    (ida, ea), (idb, eb) = exteriores
-                    comp, solo_a, solo_b = trayectorias_pareja(ea, eb)
-                    for c in comp:
-                        trayectorias["compartido"].append((f"{ida}+{idb}", "compartido", c, False))
-                    for pid, cadenas in ((ida, solo_a), (idb, solo_b)):
-                        for c in cadenas:
-                            cerrada = math.dist(c[0], c[-1]) < 1e-3
-                            trayectorias["exterior"].append(
-                                (pid, "exterior", c[:-1] if cerrada else c, cerrada))
-                else:
-                    for pid, ext in exteriores:
-                        trayectorias["exterior"].append((pid, "exterior", ext, True))
-
-            lista, orden = [], 0
-            for tipo in ("marcado", "huecos", "compartido", "exterior"):
-                for pid, clase, pts, cerrada in trayectorias[tipo]:
-                    orden += 1
-                    lista.append({"capa": "marcado" if tipo == "marcado" else "corte",
-                                  "orden": orden, "pieza": pid, "tipo": clase,
-                                  "cerrada": cerrada, "puntos": pts})
-            for t in lista:
-                for x, y in t["puntos"]:
-                    if not (p["MargenHoja"] - 1e-6 <= x <= p["AnchoHoja"] - p["MargenHoja"] + 1e-6
-                            and p["MargenHoja"] - 1e-6 <= y <= p["AltoHoja"] - p["MargenHoja"] + 1e-6):
-                        raise RuntimeError(f"{nombre}: geometría fuera del área útil ({x:.2f}, {y:.2f})")
-            escribir_svg(os.path.join(comun.DIR_SVG, nombre), p["AnchoHoja"], p["AltoHoja"],
-                         f"Castillo Playmobil - {grosor:g} mm - hoja {h + 1}", lista)
-            corte = sum(comun.longitud(t["puntos"], t["cerrada"]) for t in lista if t["capa"] == "corte")
-            marcado = sum(comun.longitud(t["puntos"], t["cerrada"]) for t in lista if t["capa"] == "marcado")
-            hojas_manifiesto.append({
-                "archivo": nombre, "grosor": grosor, "indice": len(hojas_manifiesto),
-                "piezas": ids_hoja, "trayectorias": len(lista),
-                "longitud_corte": corte, "longitud_marcado": marcado,
-            })
-            print(f"{nombre}: {len(ids_hoja)} piezas, {len(lista)} trayectorias, "
-                  f"{corte / 1000:.2f} m de corte")
-
-    indice_hoja = {h["archivo"]: h["indice"] for h in hojas_manifiesto}
     for x in man["piezas"]:
         x["numero"] = numeros[x["id"]]
-        nombre, _, t = colocaciones[x["id"]]
-        x["hoja"] = {"archivo": nombre, "indice": indice_hoja[nombre], "matriz": t.matriz4(),
-                     "corte_comun": x["id"] in en_pareja}
-    man["hojas"] = hojas_manifiesto
+        x["etiqueta"] = etiquetas[x["id"]]
+        x["corte_comun"] = x["id"] in en_pareja
+        x["area_perfil"] = round(caras[x["id"]].Area, 3)
+    man["grupos"] = [{"numero": numeros[ids[0]], "etiqueta": etiquetas[ids[0]], "piezas": ids,
+                      "grosor": piezas[ids[0]]["grosor"], "nombre": piezas[ids[0]]["label"]}
+                     for ids in grupos]
     man["corte_comun"] = [[par["A"], par["B"]] for par in parejas]
-    man["grupos"] = [{"numero": numeros[ids[0]], "piezas": ids, "grosor": piezas[ids[0]]["grosor"],
-                      "nombre": piezas[ids[0]]["label"]} for ids in grupos]
     man["avisos_svg"] = avisos
+    comun.escribir_json(os.path.join(comun.OUT, "unidades.json"), {"unidades": unidades})
     comun.escribir_manifiesto(man)
-    print(f"{len(hojas_manifiesto)} hojas, {len(parejas)} parejas con corte común, "
-          f"{len(grupos)} piezas distintas (numeradas 1–{len(grupos)}).")
+    print(f"{len(unidades)} unidades de nesting ({len(parejas)} parejas con corte común), "
+          f"{len(grupos)} piezas distintas (números {etiquetas[grupos[0][0]]}–{etiquetas[grupos[-1][0]]}).")
     for a in avisos:
         print("AVISO:", a)
 

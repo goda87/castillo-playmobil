@@ -87,7 +87,7 @@ INTERIOR_MIN = 0.25    # fracción de la caja del contorno que debe quedar dentr
 GRUPOS_MAX = 30        # grupos de 4 manchas que se prueban como marcas de esquina
 GRUPOS_GRANDES = 10    # si ninguno vale, los más grandes (muchos clavos rellenos tapan las marcas)
 MARGEN_BITS = 30       # contraste mínimo (0–127) de los cuadraditos del código
-DIR_PIEDRAS = os.path.join(comun.OUT, "piedras")
+DIR_PIEDRAS = os.path.join(comun.OUT_RAIZ, "piedras")   # comunes a todos los elementos
 EXTENSIONES = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".heic", ".heif")
 
 

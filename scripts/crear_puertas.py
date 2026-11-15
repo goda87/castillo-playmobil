@@ -441,14 +441,21 @@ def anadir_propiedades(obj, parte, direccion, p, puerta):
     valores = {"Fabricacion": fabricacion, "Desmontable": desmontable,
                "NotaMontaje": NOTAS.get(parte, ""),
                "MontarDespues": [f"Puerta{puerta}{d}" for d in DESPUES.get(parte, [])]}
+    props = list(PROPIEDADES)
     if fabricacion == "Laser":
         trama, dos = TRAMAS.get(parte, ("Silleria", False))
         valores.update(Grabado=parte in TRAMAS, Trama=trama, DosCaras=dos)
-    props = PROPIEDADES
+    if parte == "Marco":
+        # La cara vista del marco es la de fuera (hacia donde abre la puerta); por detrás va
+        # pegado al contramarco. Los rayos de juntas.py no lo distinguen (el marco está
+        # rodeado de piezas a ras), así que se dice aquí.
+        valores["CarasGrabado"] = [direccion] * len(obj.Shape.Solids)
+        props.append(("App::PropertyVectorList", "CarasGrabado",
+                      "Normal de la cara que se graba, una por pieza (vacío: la elige juntas.py)"))
     if fabricacion == "Comprado":
         tipo, texto = articulo(parte, p)
         valores.update(Tipo=tipo, Articulo=texto, Direccion=direccion)
-        props = PROPIEDADES + PROPIEDADES_COMPRADO
+        props += PROPIEDADES_COMPRADO
     for tipo_prop, nombre, ayuda in props:
         if nombre not in obj.PropertiesList:
             obj.addProperty(tipo_prop, nombre, "Fabricacion", ayuda)

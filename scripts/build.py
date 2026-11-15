@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Build completo: del modelo de FreeCAD a SVG, PDF y vídeo, con validación.
+"""Build completo: de los modelos de FreeCAD a SVG, PDF y vídeo, con validación.
 
 Pasos (cada uno es un script independiente que se puede lanzar suelto):
-  preparar     freecadcmd  etiqueta piezas nuevas y crea el VarSet `Laser`
-  juntas       freecadcmd  juntas de peine → out/piezas, out/manifest.json
-  svg          freecadcmd  nesting y plot de corte → out/svg/*.svg
-  grabado      python3     sillería con las piedras dibujadas → capa de grabado de los SVG
-                           (bitmap en out/svg, trazada en vectores en out/svg_vectorial)
-  montaje      freecadcmd  orden de montaje y direcciones de inserción
-  pasos        blender     imágenes de los pasos → out/tmp/pasos
-  pdf          python3     instrucciones → out/pdf/instrucciones-montaje.pdf
+  despiece     despiece.py de cada elemento (modelos/*.FCStd → out/elementos/*): prepara
+               el modelo, juntas de peine, perfiles 2D, trama grabada y sus instrucciones
+               de montaje (orden, renders y PDF). Con caché: solo rehace los elementos (y
+               pasos) cuyo modelo o scripts han cambiado
+  corte        python3     cortar.py del pedido completo (pedidos/completo.txt): nesting y
+                           SVG → out/svg (grabado en bitmap) y out/svg_vectorial (en
+                           vectores); copia las instrucciones de cada elemento a out/pdf;
+                           compone out/manifest.json y out/piezas con la escena
+                           (castillo y, a su izquierda, los demás elementos)
+  montaje      freecadcmd  orden de montaje de la escena (para la animación)
   tutorial     python3     tutorial para rehacer el modelo en FreeCAD → out/pdf/tutorial-freecad.pdf
                            (llama a freecadcmd e imprime con Chromium)
   animacion    blender     vídeo → out/video/castillo.mp4
@@ -20,8 +22,12 @@ Uso:
   python3 scripts/build.py                 todo, calidad final
   python3 scripts/build.py --preview       renders rápidos (baja resolución)
   python3 scripts/build.py --sin-video     todo menos renderizar el vídeo
-  python3 scripts/build.py --desde svg     continúa desde un paso
+  python3 scripts/build.py --desde corte   continúa desde un paso
   python3 scripts/build.py --solo validar  solo un paso
+  python3 scripts/build.py --pedido pedidos/otro.txt   documenta otro pedido
+
+Para cortar solo unos elementos (sin documentación ni validación completa):
+  python3 scripts/cortar.py castillo silla=2 ariete=3 --hoja 900x600
 
 Cada paso deja su registro en out/logs/<paso>.log. El build se detiene en
 el primer paso que falla y termina con código != 0 si la validación
@@ -49,7 +55,7 @@ DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, DIR)
 import comun  # noqa: E402
 
-PASOS = ["preparar", "juntas", "svg", "grabado", "montaje", "pasos", "pdf", "tutorial", "animacion", "web", "validar"]
+PASOS = ["despiece", "corte", "montaje", "tutorial", "animacion", "web", "validar"]
 RUIDO = re.compile(r"^\s*$|^(Importing project files|Postprocessing|Recompute|saving)\.*$|"
                    r"^FreeCAD (1|is free)|^\(C\) 20|^Blender |^Read blend|^Fra:|^Saved|"
                    r"^Time:|^Timer |^Blender quit|^\d\d:\d\d\.\d+ ")
@@ -64,15 +70,11 @@ GIRO = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 def comando(paso, op):
     fc = ["freecadcmd"]
     bl = ["blender", "-b", "-P"]
-    extra_bl = ["--", "--preview"] if op.preview else []
     return {
-        "preparar": fc + [os.path.join(DIR, "preparar.py")],
-        "juntas": fc + [os.path.join(DIR, "juntas.py")],
-        "svg": fc + [os.path.join(DIR, "exportar_svg.py")],
-        "grabado": [sys.executable, os.path.join(DIR, "grabado.py")],
+        "despiece": [sys.executable, os.path.join(DIR, "despiece.py")],
+        "corte": [sys.executable, os.path.join(DIR, "cortar.py"), "--documentacion", "--sin-actualizar",
+                  "--pedido", op.pedido],
         "montaje": fc + [os.path.join(DIR, "secuencia_montaje.py")],
-        "pasos": bl + [os.path.join(DIR, "render_pasos.py")] + extra_bl,
-        "pdf": [sys.executable, os.path.join(DIR, "instrucciones.py")],
         "tutorial": [sys.executable, os.path.join(DIR, "tutorial.py")],
         "animacion": bl + [os.path.join(DIR, "animacion.py"), "--"]
         + (["--preview"] if op.preview else []) + (["--sin-render"] if op.sin_video else []),
@@ -86,16 +88,16 @@ def comando(paso, op):
 # "a|b" = vale cualquiera de los dos.
 DEPENDENCIAS = [
     ("freecadcmd", ["numpy", "matplotlib", "shapely"],
-     {"preparar", "juntas", "svg", "montaje", "tutorial", "validar"},
+     {"despiece", "montaje", "tutorial", "validar"},
      "sudo pacman -S freecad python-numpy python-matplotlib python-shapely"),
-    ("python3", ["PIL"], {"grabado"}, "sudo pacman -S python-pillow"),
-    ("potrace", [], {"grabado"}, "sudo pacman -S potrace"),
-    ("blender", [], {"pasos", "animacion"}, "sudo pacman -S blender"),
-    ("rsvg-convert", [], {"pdf"}, "sudo pacman -S librsvg"),
-    ("pdfunite", [], {"pdf", "tutorial"}, "sudo pacman -S poppler"),
+    ("python3", ["PIL"], {"despiece", "corte"}, "sudo pacman -S python-pillow"),
+    ("potrace", [], {"despiece"}, "sudo pacman -S potrace"),
+    ("blender", [], {"despiece", "animacion"}, "sudo pacman -S blender"),
+    ("rsvg-convert", [], {"despiece"}, "sudo pacman -S librsvg"),
+    ("pdfunite", [], {"despiece", "tutorial"}, "sudo pacman -S poppler"),
     ("chromium|google-chrome-stable|google-chrome", [], {"tutorial"}, "sudo pacman -S chromium"),
-    ("gs", [], {"pdf"}, "sudo pacman -S ghostscript"),
-    ("ffmpeg", [], {"pdf", "animacion", "web"}, "sudo pacman -S ffmpeg"),
+    ("gs", [], {"despiece"}, "sudo pacman -S ghostscript"),
+    ("ffmpeg", [], {"despiece", "animacion", "web"}, "sudo pacman -S ffmpeg"),
 ]
 
 
@@ -275,6 +277,8 @@ def main():
     ap.add_argument("--desde", choices=PASOS, help="empieza en este paso")
     ap.add_argument("--solo", choices=PASOS, help="ejecuta solo este paso")
     ap.add_argument("--verbose", action="store_true", help="muestra toda la salida")
+    ap.add_argument("--pedido", default=comun.PEDIDO_COMPLETO,
+                    help="pedido que se corta y documenta (por defecto pedidos/completo.txt)")
     op = ap.parse_args()
 
     pasos = [op.solo] if op.solo else PASOS[PASOS.index(op.desde):] if op.desde else PASOS

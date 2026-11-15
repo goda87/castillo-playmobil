@@ -4,18 +4,22 @@ La figura se modela con primitivas (cajas y cilindros) a partir de las
 medidas del VarSet `Playmobil`, aproximadas para la figura adulta estándar
 de 75 mm. Conviene medir una figura real y corregirlas.
 
-Se crean dos figuras que comparten las mismas piezas:
-  - `PlaymobilDePie`: de pie sobre la mesa, entre los accesorios.
-  - `PlaymobilSentado`: sentado en la primera silla (sigue al VarSet
-    `Silla`). Las piernas de un Playmobil no doblan la rodilla: al sentarse
-    giran 90° en la cadera y quedan horizontales.
+Hay dos figuras:
+  - `PlaymobilDePie`, en el castillo (modelos/castillo.FCStd): de pie sobre
+    la mesa, a la izquierda del castillo.
+  - `PlaymobilSentado`, en la silla (modelos/silla.FCStd): sentado en ella
+    (sigue al VarSet `Silla`). Las piernas de un Playmobil no doblan la
+    rodilla: al sentarse giran 90° en la cadera y quedan horizontales.
 
-Ambas llevan `Fabricacion = Referencia`: los scripts de build las ignoran.
-Idempotente: si ya existe el VarSet `Playmobil` no hace nada.
-Uso (después de crear_accesorios.py):
+Llevan `Fabricacion = Referencia`: los scripts de build las ignoran. Las
+medidas (VarSet `Playmobil`) se editan en el castillo; `preparar.py` las
+copia a la silla.
+Idempotente: si la figura ya existe no hace nada. Lo llama `preparar.py`.
+Uso:
   - Sin GUI (abre, crea y guarda): freecadcmd scripts/crear_playmobil.py
+    (CASTILLO_ELEMENTO=silla para la figura sentada)
   - Desde la GUI con el documento abierto: Macro > Macros... > ejecutar este
-    fichero. Crea las figuras en el documento activo y NO guarda.
+    fichero. Crea la figura que toque en el documento activo y NO guarda.
 """
 
 import os
@@ -27,7 +31,7 @@ import FreeCAD as App  # noqa: E402
 
 import comun  # noqa: E402
 import fc_comun  # noqa: E402
-from crear_accesorios import MESA_Z, asegurar_varset  # noqa: E402
+from crear_accesorios import asegurar_varset  # noqa: E402
 
 V = App.Vector
 P = "<<Playmobil>>"
@@ -91,7 +95,8 @@ def etiquetar_referencia(obj):
     obj.Fabricacion = "Referencia"
 
 
-def crear(doc):
+def crear(doc, sentado):
+    """Figura de pie (castillo) o sentada en la silla. Devuelve los objetos creados."""
     # Coordenadas locales: origen en el suelo, centrado en las piernas; la
     # figura mira hacia −Y.
     cintura = f"{P}.AltoPiernas"
@@ -115,58 +120,71 @@ def crear(doc):
         cilindro(doc, "PlaymobilCabeza", f"{P}.DiametroCabeza / 2",
                  f"{P}.AltoTotal - ({cuello})", cuello),
     ]
-    piernas_pie = compuesto(doc, "PlaymobilPiernasDePie", piernas)
+    cuerpo_c = compuesto(doc, "PlaymobilCuerpo", cuerpo)
+    if not sentado:
+        piernas_pie = compuesto(doc, "PlaymobilPiernasDePie", piernas)
+        figura = compuesto(doc, "PlaymobilDePie", [piernas_pie, cuerpo_c], True)
+        figura.setExpression(".Placement.Base.x", f"{P}.PosX")
+        figura.setExpression(".Placement.Base.y", f"{P}.PosY")
+        figura.setExpression(".Placement.Base.z", MESA_CASTILLO)
+        etiquetar_referencia(figura)
+        return piernas + cuerpo + [piernas_pie, cuerpo_c, figura]
     # Sentado: las piernas giran −90° alrededor del eje X por la cadera
     # (Base = C − R·C con C = (0, 0, AltoCadera)).
     piernas_sentado = compuesto(doc, "PlaymobilPiernasSentado", piernas)
     piernas_sentado.Placement.Rotation = App.Rotation(V(1, 0, 0), -90)
     piernas_sentado.setExpression(".Placement.Base.y", f"-{P}.AltoCadera")
     piernas_sentado.setExpression(".Placement.Base.z", f"{P}.AltoCadera")
-    cuerpo_c = compuesto(doc, "PlaymobilCuerpo", cuerpo)
-
-    de_pie = compuesto(doc, "PlaymobilDePie", [piernas_pie, cuerpo_c], True)
-    de_pie.setExpression(".Placement.Base.x", f"{P}.PosX")
-    de_pie.setExpression(".Placement.Base.y", f"{P}.PosY")
-    de_pie.setExpression(".Placement.Base.z", MESA_Z)
-
-    # En la primera silla: espalda contra el respaldo y la parte baja de las
-    # piernas (ya horizontales) apoyada en el asiento.
+    # Espalda contra el respaldo y la parte baja de las piernas (ya
+    # horizontales) apoyada en el asiento. La silla está en el origen, sobre z = 0.
     S = "<<Silla>>"
-    sentado = compuesto(doc, "PlaymobilSentado", [piernas_sentado, cuerpo_c], True)
-    sentado.setExpression(".Placement.Base.x", f"{S}.PosX + {S}.Largo / 2")
-    sentado.setExpression(".Placement.Base.y", f"{S}.PosY + {S}.Fondo - {P}.FondoTorso / 2")
-    sentado.setExpression(".Placement.Base.z",
-                          f"{MESA_Z} + {S}.Alto - ({P}.AltoCadera - {P}.FondoPiernas / 2)")
-    for o in (de_pie, sentado):
-        etiquetar_referencia(o)
-    return piernas + cuerpo + [piernas_pie, piernas_sentado, cuerpo_c, de_pie, sentado]
+    figura = compuesto(doc, "PlaymobilSentado", [piernas_sentado, cuerpo_c], True)
+    figura.setExpression(".Placement.Base.x", f"{S}.Largo / 2")
+    figura.setExpression(".Placement.Base.y", f"{S}.Fondo - {P}.FondoTorso / 2")
+    figura.setExpression(".Placement.Base.z", f"{S}.Alto - ({P}.AltoCadera - {P}.FondoPiernas / 2)")
+    etiquetar_referencia(figura)
+    return piernas + cuerpo + [piernas_sentado, cuerpo_c, figura]
 
 
-def main():
-    gui = App.GuiUp and App.ActiveDocument is not None
-    doc = App.ActiveDocument if gui else fc_comun.abrir_documento()
-    if fc_comun.varset(doc, "Playmobil") is not None:
-        print("Playmobil: ya existe, sin cambios.")
-        return
-    if fc_comun.varset(doc, "Silla") is None:
-        raise RuntimeError("Falta el VarSet Silla: ejecuta antes crear_accesorios.py")
+MESA_CASTILLO = "-<<Madera>>.GrosorBase"   # en el castillo, la mesa es la cara de abajo de la base
+
+
+def actualizar(doc, elemento, log=print):
+    """Crea la figura del elemento (de pie en el castillo, sentada en la silla) si falta."""
+    sentado = elemento == "silla"
+    nombre = "PlaymobilSentado" if sentado else "PlaymobilDePie"
+    if doc.getObject(nombre) is not None:
+        return 0
+    if sentado and fc_comun.varset(doc, "Silla") is None:
+        raise RuntimeError("Falta el VarSet Silla: crea antes la silla (crear_accesorios.py)")
     asegurar_varset(doc, "Playmobil", PLAYMOBIL)
     doc.recompute()
-    objs = crear(doc)
-    grupo = doc.addObject("App::DocumentObjectGroup", "Referencias")
+    objs = crear(doc, sentado)
+    grupo = doc.getObject("Referencias") or doc.addObject("App::DocumentObjectGroup", "Referencias")
     for o in objs:
         grupo.addObject(o)
     doc.recompute()
     invalidos = [o.Label for o in objs if not o.isValid() or o.Shape.isNull()]
     if invalidos:
         raise RuntimeError(f"Objetos inválidos: {invalidos}")
+    if App.GuiUp:
+        objs[-1].ViewObject.ShapeColor = COLOR_GUI
+    log(f"  {nombre}: figura de referencia creada.")
+    return len(objs)
+
+
+def main():
+    gui = App.GuiUp and App.ActiveDocument is not None
+    doc = App.ActiveDocument if gui else fc_comun.abrir_documento()
+    elemento = "silla" if fc_comun.varset(doc, "Silla") is not None else "castillo"
+    if not actualizar(doc, elemento):
+        print("Playmobil: ya existe, sin cambios.")
+        return
     if gui:
-        for o in objs[-2:]:
-            o.ViewObject.ShapeColor = COLOR_GUI
-        print("Figuras de referencia creadas; recuerda guardar el documento.")
+        print("Figura de referencia creada; recuerda guardar el documento.")
         return
     fc_comun.guardar_conservando_gui(doc, comun.FCSTD)
-    print(f"Creadas las figuras de referencia ({len(objs)} objetos); guardado {comun.FCSTD}.")
+    print(f"Figura de referencia creada; guardado {comun.FCSTD}.")
 
 
 if App.GuiUp:

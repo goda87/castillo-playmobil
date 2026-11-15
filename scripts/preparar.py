@@ -1,13 +1,21 @@
-"""Paso 0: prepara el modelo para el build.
+"""Paso 0 del despiece: prepara el modelo de un elemento.
 
+Elemento = CASTILLO_ELEMENTO (por defecto `castillo`), fichero modelos/<elemento>.FCStd.
+
+- Si el fichero no existe (todos menos el castillo), lo crea desde cero.
+- Copia los VarSets compartidos (`comun.COMPARTIDOS`: Madera, Laser, tramas…)
+  desde el castillo: se editan allí. Añade lo que falte y sobrescribe los
+  valores distintos (avisando).
 - Etiqueta las piezas nuevas (ver etiquetar.py).
-- Crea los VarSets `Laser` (parámetros de corte) y `Silleria` (trama de
-  piedra) si no existen, o añade los parámetros que falten.
-- Regenera las puertas a partir de los huecos actuales (crear_puertas.py).
-- Regenera el puente levadizo y su torno (crear_puente.py).
-- Regenera las máquinas de asedio: parapetos y ariete (crear_asedio.py).
+- Castillo: crea los VarSets `Laser`, `Silleria`, `Tablazon` y `Suelos` si no
+  existen (o les añade los parámetros que falten), regenera las puertas a partir
+  de los huecos actuales (crear_puertas.py) y el puente levadizo con su torno
+  (crear_puente.py).
+- Banco, mesa, silla y abrevadero: crea sus piezas si faltan (crear_accesorios.py);
+  la silla lleva una figura Playmobil sentada de referencia.
+- Parapeto y ariete: los regenera (crear_asedio.py).
 
-Solo guarda el .FCStd si ha cambiado algo. Uso: freecadcmd scripts/preparar.py
+Solo guarda el .FCStd si ha cambiado algo. Uso: [CASTILLO_ELEMENTO=silla] freecadcmd scripts/preparar.py
 """
 
 import os
@@ -15,12 +23,17 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import FreeCAD as App  # noqa: E402
+
 import comun  # noqa: E402
+import crear_accesorios  # noqa: E402
 import crear_asedio  # noqa: E402
-import crear_puente  # noqa: E402
-import crear_puertas  # noqa: E402
+import crear_playmobil  # noqa: E402
 import etiquetar  # noqa: E402
 import fc_comun  # noqa: E402
+
+# VarSets compartidos que necesita un elemento además de comun.COMPARTIDOS_SIEMPRE
+EXTRA_COMPARTIDOS = {"silla": ["Playmobil"], "ariete": ["Hembrilla"]}
 
 
 def asegurar_varset_laser(doc):
@@ -59,16 +72,94 @@ def asegurar_varset(doc, nombre_vs, parametros):
     return cambios
 
 
+def propiedades_propias(doc):
+    """Propiedades que tiene todo VarSet (Label, Placement…): no se copian."""
+    tmp = doc.addObject("App::VarSet", "VarSetTemporal")
+    propias = set(tmp.PropertiesList)
+    doc.removeObject(tmp.Name)
+    return propias
+
+
+def sincronizar_compartidos(doc, elemento, log=print):
+    """Copia del castillo los VarSets compartidos que use este elemento."""
+    if not os.path.exists(comun.fcstd_elemento("castillo")):
+        raise RuntimeError(f"falta {comun.fcstd_elemento('castillo')}: los VarSets compartidos se leen de él")
+    castillo = App.openDocument(comun.fcstd_elemento("castillo"), hidden=True)
+    try:
+        propias = propiedades_propias(doc)
+        quiere = comun.COMPARTIDOS_SIEMPRE + EXTRA_COMPARTIDOS.get(elemento, [])
+        cambios = 0
+        for nombre in comun.COMPARTIDOS:
+            src = fc_comun.varset(castillo, nombre)
+            dst = fc_comun.varset(doc, nombre)
+            if src is None or (dst is None and nombre not in quiere):
+                continue
+            if dst is None:
+                dst = doc.addObject("App::VarSet", src.Name)
+                dst.Label = nombre
+                cambios += 1
+            for prop in src.PropertiesList:
+                if prop in propias:
+                    continue
+                valor = getattr(src, prop)
+                if prop not in dst.PropertiesList:
+                    dst.addProperty(src.getTypeIdOfProperty(prop), prop, src.getGroupOfProperty(prop),
+                                    src.getDocumentationOfProperty(prop))
+                    setattr(dst, prop, valor)
+                    cambios += 1
+                    continue
+                actual = getattr(dst, prop)
+                if str(actual) != str(valor):
+                    log(f"  {nombre}.{prop}: {actual} → {valor} (se edita en castillo.FCStd)")
+                    setattr(dst, prop, valor)
+                    cambios += 1
+        return cambios
+    finally:
+        App.closeDocument(castillo.Name)
+
+
 def main():
-    doc = fc_comun.abrir_documento()
-    cambios = etiquetar.etiquetar(doc) + asegurar_varset_laser(doc)
-    cambios += asegurar_varset(doc, "Silleria", comun.PARAMETROS_SILLERIA)
-    cambios += asegurar_varset(doc, "Tablazon", comun.PARAMETROS_TABLAZON)
-    cambios += asegurar_varset(doc, "Suelos", comun.PARAMETROS_SUELOS)
-    cambios += crear_puertas.actualizar(doc)
-    cambios += crear_puente.actualizar(doc)
-    cambios += crear_asedio.actualizar(doc)
-    if cambios:
+    elemento = comun.ELEMENTO
+    if elemento not in comun.ELEMENTOS:
+        raise SystemExit(f"elemento desconocido «{elemento}»; hay: {', '.join(comun.ELEMENTOS)}")
+    nuevo = not os.path.exists(comun.FCSTD)
+    if nuevo and elemento == "castillo":
+        raise SystemExit(f"falta el modelo del castillo: {comun.FCSTD}")
+    if nuevo:
+        print(f"Creando {os.path.relpath(comun.FCSTD, comun.RAIZ)}...")
+        os.makedirs(os.path.dirname(comun.FCSTD), exist_ok=True)
+        doc = App.newDocument(elemento)
+    else:
+        doc = fc_comun.abrir_documento()
+    cambios = 0
+    if elemento == "castillo":
+        import crear_puente
+        import crear_puertas
+        cambios += etiquetar.etiquetar(doc) + asegurar_varset_laser(doc)
+        cambios += asegurar_varset(doc, "Silleria", comun.PARAMETROS_SILLERIA)
+        cambios += asegurar_varset(doc, "Tablazon", comun.PARAMETROS_TABLAZON)
+        cambios += asegurar_varset(doc, "Suelos", comun.PARAMETROS_SUELOS)
+        cambios += crear_puertas.actualizar(doc)
+        cambios += crear_puente.actualizar(doc)
+        cambios += crear_playmobil.actualizar(doc, elemento)
+    else:
+        cambios += sincronizar_compartidos(doc, elemento)
+        doc.recompute()
+        if elemento in crear_accesorios.ACCESORIOS:
+            cambios += crear_accesorios.actualizar(doc, elemento)
+        elif elemento in crear_asedio.VARSET:
+            cambios += crear_asedio.actualizar(doc, elemento)
+        elif nuevo:
+            raise SystemExit(f"no sé crear el modelo de «{elemento}»: dibújalo en FreeCAD y guárdalo "
+                             f"como {os.path.relpath(comun.FCSTD, comun.RAIZ)}")
+        if elemento == "silla":
+            cambios += crear_playmobil.actualizar(doc, elemento)
+        cambios += etiquetar.etiquetar(doc)
+    if nuevo:
+        doc.recompute()
+        doc.saveAs(comun.FCSTD)
+        print(f"Modelo creado: {os.path.relpath(comun.FCSTD, comun.RAIZ)}.")
+    elif cambios:
         doc.recompute()
         fc_comun.guardar_conservando_gui(doc, comun.FCSTD)
         print(f"Modelo actualizado ({cambios} cambios) y guardado.")

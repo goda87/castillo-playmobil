@@ -4,12 +4,14 @@ Cuatro páginas con enlaces relativos (funciona en cualquier carpeta del
 servidor y abriendo index.html en local):
 
   index.html          imagen fija del castillo montado (el render de la
-                      portada del PDF; el vídeo de la animación no se sube,
-                      ocupa demasiado), descripción (web/inicio.html) y
-                      cifras del manifiesto
-  instrucciones.html  descargas (PDF, SVG sueltos y en .zip), mapa de
-                      tableros, lista de piezas y los pasos de montaje con
-                      las mismas imágenes y textos que el PDF
+                      portada de sus instrucciones; el vídeo de la animación
+                      no se sube, ocupa demasiado), descripción
+                      (web/inicio.html) y cifras del manifiesto
+  instrucciones.html  descargas (un PDF de instrucciones por elemento, SVG del
+                      pedido completo sueltos y en .zip), mapa de tableros,
+                      lista de piezas y los pasos de montaje de cada elemento
+                      con las mismas imágenes y textos que su PDF (salen de su
+                      despiece, out/elementos/<elemento>/)
   tutorial.html       tutorial para rehacer el modelo en FreeCAD: descarga
                       del PDF, capítulos con su isométrica y los parámetros
                       (sale del paso `tutorial`)
@@ -154,11 +156,17 @@ def encabezado(es, en, ancla=""):
 # --- Contenidos --------------------------------------------------------------
 
 def preparar_descargas(man):
-    """PDF de instrucciones y del tutorial, SVG de corte y un .zip con todos los SVG."""
-    pdf = os.path.join(comun.DIR_PDF, "instrucciones-montaje.pdf")
-    if not os.path.exists(pdf):
-        raise SystemExit("Falta el PDF de instrucciones: ejecuta antes el paso 'pdf'.")
-    copiar(pdf, "descargas/instrucciones-montaje.pdf")
+    """PDF de instrucciones de cada elemento y del tutorial, SVG de corte y un .zip con todos
+    los SVG. Devuelve ([(elemento, ruta del PDF, páginas)], zip)."""
+    pdfs = []
+    for i in man.get("instrucciones", []):
+        pdf = os.path.join(comun.DIR_PDF, i["archivo"])
+        if not os.path.exists(pdf):
+            raise SystemExit(f"Falta {pdf}: ejecuta antes los pasos 'despiece' y 'corte'.")
+        copiar(pdf, f"descargas/{i['archivo']}")
+        pdfs.append((i["elemento"], pdf, i.get("paginas")))
+    if not pdfs:
+        raise SystemExit("El manifiesto no tiene instrucciones: ejecuta antes el paso 'corte'.")
     tutorial = os.path.join(comun.DIR_PDF, "tutorial-freecad.pdf")
     if not os.path.exists(tutorial) or "tutorial" not in man.get("salidas", {}):
         raise SystemExit("Falta el tutorial de FreeCAD: ejecuta antes el paso 'tutorial'.")
@@ -172,7 +180,15 @@ def preparar_descargas(man):
         with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED) as z:
             for s in svgs:
                 z.write(s, os.path.basename(s))
-    return pdf, zip_rel
+    return pdfs, zip_rel
+
+
+def pasos_elemento(elemento):
+    """(manifiesto del despiece del elemento, {id: pieza con el número visible}, carpeta de renders)."""
+    d = comun.dir_elemento(elemento)
+    man = comun.leer_json(os.path.join(d, "manifest.json"))
+    por_id = {p["id"]: dict(p, numero=p.get("etiqueta", p["numero"])) for p in man["piezas"]}
+    return man, por_id, os.path.join(d, "tmp", "pasos")
 
 
 def mapas_tableros(man, por_id):
@@ -333,7 +349,6 @@ def main():
     piezas = man["piezas"]
     por_id = {p["id"]: p for p in piezas}
     pasos = man["montaje"]["pasos"]
-    dir_pasos = os.path.join(comun.DIR_TMP, "pasos")
     os.makedirs(comun.DIR_WEB, exist_ok=True)
     fecha = datetime.date.today().isoformat()
     version = instrucciones.version_git()
@@ -341,9 +356,11 @@ def main():
            f"versión {escape(version)} · {fecha}")
 
     copiar(os.path.join(comun.FUENTE_WEB, "estilo.css"), "estilo.css")
-    pdf, zip_rel = preparar_descargas(man)
+    pdfs, zip_rel = preparar_descargas(man)
     mapas_tableros(man, por_id)
-    portada = imagen_webp(os.path.join(dir_pasos, "portada.png"), "media/portada.webp", 1400)
+    elementos = [e for e, _, _ in pdfs]
+    portada_el = "castillo" if "castillo" in elementos else elementos[0]
+    portada = imagen_webp(os.path.join(pasos_elemento(portada_el)[2], "portada.png"), "media/portada.webp", 1400)
     fotos = galeria()
 
     # --- Inicio ---
@@ -401,27 +418,42 @@ def main():
         filas_piezas.append(f"<tr><td class=\"num\">{g['numero']}</td><td>{escape(g['nombre'])}</td>"
                             f"<td>×{len(g['piezas'])}</td><td>{g['grosor']:g} mm</td>"
                             f"<td>{', '.join(map(str, hojas_g))}</td></tr>")
-    bloques_pasos = []
-    for paso in pasos:
-        titulo, detalle, es, en, notas = instrucciones.textos_paso(paso, por_id)
-        img = imagen_webp(os.path.join(dir_pasos, f"paso_{paso['numero']:03d}.png"),
-                          f"media/pasos/paso_{paso['numero']:03d}.webp", ANCHO_PASO, 78)
-        sub = (f'<span class="etiqueta">Subconjunto {escape(str(paso["contexto"]))} · se monta aparte</span>'
-               if paso["contexto"] is not None else "")
-        bloques_pasos.append(
-            f'<article class="paso" id="paso-{paso["numero"]}"><header>'
-            f'<span class="circulo">{paso["numero"]}</span><div>{sub}<h3>{escape(titulo)}</h3>'
-            f'<p class="detalle">{escape(detalle)} · {escape(es)}</p>'
-            f'<p class="en">{escape(en[0].upper() + en[1:])}</p></div></header>'
-            f'<img src="{img}" alt="Paso {paso["numero"]}: {escape(titulo)}" loading="lazy">'
-            + ("<ul>" + "".join(f"<li>{escape(n)}</li>" for n in notas) + "</ul>" if notas else "")
-            + "</article>")
-    indice = "".join(f'<a href="#paso-{p["numero"]}">{p["numero"]}</a>' for p in pasos)
+    # Pasos de montaje de cada elemento, de su despiece (los mismos que su PDF)
+    secciones_pasos, indice_elementos = [], []
+    for elemento in elementos:
+        info = comun.ELEMENTOS[elemento]
+        man_e, por_id_e, dir_pasos_e = pasos_elemento(elemento)
+        bloques = []
+        for paso in man_e["montaje"]["pasos"]:
+            titulo, detalle, es, en, notas = instrucciones.textos_paso(paso, por_id_e)
+            n = paso["numero"]
+            img = imagen_webp(os.path.join(dir_pasos_e, f"paso_{n:03d}.png"),
+                              f"media/pasos/{elemento}/paso_{n:03d}.webp", ANCHO_PASO, 78)
+            sub = (f'<span class="etiqueta">Subconjunto {escape(str(paso["contexto"]))} · se monta aparte</span>'
+                   if paso["contexto"] is not None else "")
+            bloques.append(
+                f'<article class="paso" id="paso-{elemento}-{n}"><header>'
+                f'<span class="circulo">{n}</span><div>{sub}<h3>{escape(titulo)}</h3>'
+                f'<p class="detalle">{escape(detalle)} · {escape(es)}</p>'
+                f'<p class="en">{escape(en[0].upper() + en[1:])}</p></div></header>'
+                f'<img src="{img}" alt="{escape(info["titulo"])}, paso {n}: {escape(titulo)}" loading="lazy">'
+                + ("<ul>" + "".join(f"<li>{escape(x)}</li>" for x in notas) + "</ul>" if notas else "")
+                + "</article>")
+        indice = "".join(f'<a href="#paso-{elemento}-{p["numero"]}">{p["numero"]}</a>'
+                         for p in man_e["montaje"]["pasos"])
+        indice_elementos.append(f'<a href="#montaje-{elemento}">{escape(info["titulo"])}</a>')
+        secciones_pasos.append(
+            encabezado(info["titulo"], info["titulo_en"], f"montaje-{elemento}")
+            + f'<nav class="indice-pasos" aria-label="Pasos de {escape(info["titulo"])}">{indice}</nav>'
+            + f'<div class="pasos">{"".join(bloques)}</div>')
+    botones_pdf = "".join(
+        f'<a class="boton" href="descargas/{os.path.basename(pdf)}" download>{escape(comun.ELEMENTOS[e]["titulo"])} '
+        f"(PDF, {paginas} págs., {tam_legible(pdf)})</a>" for e, pdf, paginas in pdfs)
     cuerpo = (
         encabezado("Descargas", "Downloads", "descargas")
+        + '<p>Instrucciones de montaje de cada juguete · <i>Assembly instructions for each toy</i>:</p>'
+        + f'<!--pdf--><div class="botones">{botones_pdf}</div><!--/pdf-->'
         + '<div class="botones">'
-        f'<!--pdf--><a class="boton" href="descargas/instrucciones-montaje.pdf" download>Instrucciones en PDF '
-        f"({man['salidas']['pdf']['paginas']} págs., {tam_legible(pdf)})</a><!--/pdf-->"
         f'<a class="boton secundario" href="{zip_rel}" download>Todos los planos de corte (.zip, '
         f"{tam_legible(os.path.join(comun.DIR_WEB, zip_rel))})</a></div>"
         f"<p>Un SVG por tablero de {man['parametros']['AnchoHoja']:g} × {man['parametros']['AltoHoja']:g} mm "
@@ -440,12 +472,13 @@ def main():
         "<li>El montaje lo hace un adulto. Hay piezas pequeñas: no apto para menores de 3 años.</li>"
         "<li>Lija los cantos quemados por el láser para evitar astillas.</li>"
         "<li>Cada pieza tiene su número grabado junto a ella en el tablero (las piezas iguales "
-        "comparten número).</li>"
+        "comparten número). Los de los juguetes sueltos llevan delante una letra (S = silla, "
+        "B = banco, M = mesa, AB = abrevadero, P = parapeto, AR = ariete).</li>"
         "<li>Prueba cada encaje en seco antes de encolar; las piezas nuevas de cada paso salen en "
         "naranja con la dirección en la que entran.</li></ul>"
         + encabezado("Montaje paso a paso", "Step-by-step assembly", "pasos")
-        + f'<nav class="indice-pasos" aria-label="Pasos">{indice}</nav>'
-        + f'<div class="pasos">{"".join(bloques_pasos)}</div>')
+        + f'<nav class="indice-pasos" aria-label="Elementos">{"".join(indice_elementos)}</nav>'
+        + "".join(secciones_pasos))
     escribir("instrucciones.html", pagina("instrucciones.html", f"Instrucciones · {TITULO}", cuerpo, pie))
 
     # --- Tutorial de FreeCAD ---

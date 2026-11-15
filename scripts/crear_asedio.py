@@ -1,11 +1,12 @@
 """Máquinas de asedio sueltas, en madera de 3 mm: parapetos y ariete.
 
-Son juguetes sueltos, como los accesorios: están sobre la mesa, a la
-izquierda del castillo y sin tocarlo, así que solo llevan juntas entre sus
-propias piezas. Se generan a partir de los VarSets `Parapeto` y `Ariete`
-(más `Madera`, `Tablazon`, `Hembrilla` y `PuenteLevadizo.GrosorCadena`);
-`preparar.py` los regenera en cada build. No editar a mano los objetos del
-grupo `Asedio`: se sobrescriben.
+Son juguetes sueltos, como los accesorios: cada uno es un modelo propio
+(modelos/parapeto.FCStd y modelos/ariete.FCStd) con una sola unidad sobre la
+mesa (z = 0), en el origen; cuántos se cortan lo dice el pedido (cortar.py).
+Se generan a partir de los VarSets `Parapeto` y `Ariete` (más `Madera`,
+`Tablazon` y `Hembrilla`, que se editan en el castillo); `preparar.py` los
+regenera en cada build. No editar a mano los objetos del grupo `Asedio`: se
+sobrescriben.
 
 Parapeto (mantelete), visto por detrás y de lado:
 
@@ -17,8 +18,8 @@ Parapeto (mantelete), visto por detrás y de lado:
 
 - Panel vertical de `Tablones` tablones de `Tablazon.AnchoTablon`: los
   escalones de arriba caen justo en las juntas de los tablones grabados
-  (trama `Tablones`, por las dos caras). Cada copia tiene su propia silueta
-  (`Semilla`). La tronera queda a la altura de los brazos de una figura y
+  (trama `Tablones`, por las dos caras). La silueta sale de `Semilla`
+  (todas las copias de un pedido son iguales). La tronera queda a la altura de los brazos de una figura y
   el panel le tapa la cabeza.
 - Dos jabalcones triangulares por detrás, con lengüetas que atraviesan el
   panel.
@@ -43,7 +44,7 @@ Ariete, visto de frente y de lado:
 - El tronco es un palo redondo comprado: cuelga de la cumbrera con dos
   cadenas enganchadas a dos hembrillas, así que se balancea de verdad.
 
-Uso: freecadcmd scripts/crear_asedio.py   (o desde preparar.py)
+Uso: CASTILLO_ELEMENTO=ariete freecadcmd scripts/crear_asedio.py   (o desde preparar.py)
 """
 
 import math
@@ -64,12 +65,11 @@ import fc_comun  # noqa: E402
 V = App.Vector
 X, Y, Z = V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)
 GRUPO = "Asedio"
-ENTEROS = {"Copias", "Tablones", "VentanaTablones", "Semilla", "RuedasPorLado", "DiscosPorRueda"}
-DISTANCIAS = {"PosX", "PosY"}      # pueden ser negativas
+ENTEROS = {"Tablones", "VentanaTablones", "Semilla", "RuedasPorLado", "DiscosPorRueda"}
+DISTANCIAS = set()      # pueden ser negativas
 
 PARAMETROS = {
     "Parapeto": {
-        "Copias": (4, "Número de parapetos"),
         "Tablones": (10, "Tablones de cada parapeto (su ancho es Tablones × Tablazon.AnchoTablon)"),
         "Alto": (92, "Altura del tablón más alto (una figura mide 75)"),
         "VariacionAlto": (12, "Cuánto puede bajar como mucho cada tablón respecto de Alto"),
@@ -81,10 +81,6 @@ PARAMETROS = {
         "AltoJabalcon": (60, "Altura del jabalcón"),
         "AnchoJabalcon": (8, "Ancho de las barras del jabalcón"),
         "RecesoJabalcon": (10, "Distancia del lado del panel a cada jabalcón"),
-        "PosX": (-250, "X del lado izquierdo del primer parapeto"),
-        "PosY": (480, "Y de la cara delantera del primer parapeto"),
-        "SeparacionX": (100, "Distancia entre las dos columnas de parapetos"),
-        "SeparacionY": (55, "Distancia entre filas de parapetos"),
     },
     "Ariete": {
         "Largo": (200, "Largo del suelo"),
@@ -110,16 +106,26 @@ PARAMETROS = {
         "VueloTronco": (10, "Cuánto asoma el tronco por detrás del suelo"),
         "AlturaTronco": (40, "Altura del centro del tronco sobre el suelo (manos de la figura)"),
         "SeparacionCadenas": (100, "Distancia entre las dos cadenas de las que cuelga el tronco"),
-        "PosX": (-270, "X del extremo trasero del suelo (el tronco apunta a +X)"),
-        "PosY": (-153, "Y del lado más cercano del suelo"),
+        "GrosorCadena": (2, "Grosor de la cadena de la que cuelga el tronco (agujeros de la cumbrera)"),
     },
 }
 
 
-def asegurar_parametros(doc):
-    """Crea los VarSets, añade los parámetros que falten y quita los que ya no se usan."""
+VARSET = {"parapeto": "Parapeto", "ariete": "Ariete"}
+
+
+def asegurar_parametros(doc, que):
+    """Crea el VarSet del elemento, añade los parámetros que falten y quita los que ya
+    no se usan. El ariete lleva además `Hembrilla` (se edita en el castillo)."""
     cambios = 0
-    for nombre, params in PARAMETROS.items():
+    if que == "ariete" and fc_comun.varset(doc, "Hembrilla") is None:
+        vs = doc.addObject("App::VarSet", "VarSetHembrilla")
+        vs.Label = "Hembrilla"
+        for prop, (valor, ayuda) in crear_puente.PARAMETROS["Hembrilla"].items():
+            vs.addProperty("App::PropertyLength", prop, "Base", ayuda)
+            setattr(vs, prop, valor)
+        cambios += 1
+    for nombre, params in [(VARSET[que], PARAMETROS[VARSET[que]])]:
         vs = fc_comun.varset(doc, nombre)
         if vs is None:
             vs = doc.addObject("App::VarSet", "VarSet" + nombre)
@@ -140,19 +146,20 @@ def asegurar_parametros(doc):
     return cambios
 
 
-def leer(doc):
+def leer(doc, que):
     p = {}
-    for nombre, params in PARAMETROS.items():
-        vs = fc_comun.varset(doc, nombre)
-        p[nombre] = {k: (getattr(vs, k) if k in ENTEROS else float(getattr(vs, k).Value))
-                     for k in params}
+    nombre = VARSET[que]
+    vs = fc_comun.varset(doc, nombre)
+    p[nombre] = {k: (getattr(vs, k) if k in ENTEROS else float(getattr(vs, k).Value))
+                 for k in PARAMETROS[nombre]}
     madera = fc_comun.varset(doc, "Madera")
     p["G"] = float(madera.GrosorNormal.Value)
-    p["mesa"] = -float(madera.GrosorBase.Value)          # la mesa de juego
+    p["mesa"] = 0.0          # la mesa de juego
     p["tablon"] = fc_comun.parametros_tablazon(doc)["AnchoTablon"]
-    hembrilla = fc_comun.varset(doc, "Hembrilla")
-    p["Hembrilla"] = {k: float(getattr(hembrilla, k).Value) for k in crear_puente.PARAMETROS["Hembrilla"]}
-    p["cadena"] = float(fc_comun.varset(doc, "PuenteLevadizo").GrosorCadena.Value)
+    if que == "ariete":
+        hembrilla = fc_comun.varset(doc, "Hembrilla")
+        p["Hembrilla"] = {k: float(getattr(hembrilla, k).Value) for k in crear_puente.PARAMETROS["Hembrilla"]}
+        p["cadena"] = p["Ariete"]["GrosorCadena"]
     return p
 
 
@@ -214,8 +221,7 @@ def parapeto(p, i):
     P, G, zm, a = p["Parapeto"], p["G"], p["mesa"], p["tablon"]
     n, nv = P["Tablones"], P["VentanaTablones"]
     ancho = n * a
-    x0 = P["PosX"] + (i % 2) * P["SeparacionX"]
-    y0 = P["PosY"] + (i // 2) * P["SeparacionY"]
+    x0 = y0 = 0.0
     k0 = (n - nv) // 2                                   # primer tablón de la tronera
     z_ventana = P["AlturaVentana"] + P["AltoVentana"]
     if P["Alto"] - P["VariacionAlto"] < z_ventana + a:
@@ -256,8 +262,8 @@ def disco_y(x, z, r, y0, t, agujeros=()):
 def ariete(p):
     """({parte: [sólidos]}, extra) del ariete."""
     A, G, zm, H = p["Ariete"], p["G"], p["mesa"], p["Hembrilla"]
-    x0, x1 = A["PosX"], A["PosX"] + A["Largo"]
-    y0, y1 = A["PosY"], A["PosY"] + A["Ancho"]
+    x0, x1 = 0.0, A["Largo"]
+    y0, y1 = 0.0, A["Ancho"]
     xc, yc = (x0 + x1) / 2, (y0 + y1) / 2
     R, re, j = A["RadioRueda"], A["DiametroEje"] / 2, A["Juego"]
     z_eje = zm + R
@@ -459,14 +465,15 @@ def articulo(parte, p, extra):
 def anadir_propiedades(obj, parte, p, extra, partes):
     """Pone las propiedades de fabricación; devuelve True si ha cambiado alguna."""
     _, fabricacion, desmontable, trama = PARTES[parte]
-    nota = NOTAS.get(parte, "").format(discos=p["Ariete"]["DiscosPorRueda"],
-                                       taladro=p["Hembrilla"]["DiametroTaladro"])
+    nota = NOTAS.get(parte, "")
+    if "Ariete" in p:
+        nota = nota.format(discos=p["Ariete"]["DiscosPorRueda"], taladro=p["Hembrilla"]["DiametroTaladro"])
     valores = {"Fabricacion": fabricacion, "Desmontable": desmontable, "NotaMontaje": nota,
                "MontarDespues": [nombre_objeto(d) for d in DESPUES.get(parte, []) if d in partes]}
     if fabricacion == "Laser":
         valores.update(Grabado=trama is not None, Trama=trama[0] if trama else "Silleria",
                        DosCaras=bool(trama and trama[1]),
-                       CarasGrabado=extra["caras"].get(parte, []))
+                       CarasGrabado=extra.get("caras", {}).get(parte, []))
     props = list(crear_puertas.PROPIEDADES)
     if fabricacion == "Laser":
         props.append(("App::PropertyVectorList", "CarasGrabado",
@@ -499,14 +506,12 @@ def anadir_propiedades(obj, parte, p, extra, partes):
     return cambio
 
 
-def disenar(p):
-    formas, extra = ariete(p)
-    paneles, jabalcones = [], []
-    for i in range(p["Parapeto"]["Copias"]):
-        panel, jj = parapeto(p, i)
-        paneles.append(panel)
-        jabalcones += jj
-    formas.update(Panel=paneles, Jabalcones=jabalcones)
+def disenar(p, que):
+    if que == "ariete":
+        formas, extra = ariete(p)
+    else:
+        panel, jabalcones = parapeto(p, 0)
+        formas, extra = {"Panel": [panel], "Jabalcones": jabalcones}, {}
     return {k: v for k, v in formas.items() if v}, extra
 
 
@@ -529,24 +534,24 @@ def comprobar(doc, formas, extra, propios, log):
             continue
         for parte, s in nuevos:
             if choca(s, o.Shape):
-                raise RuntimeError(f"{nombre_objeto(parte)} choca con {o.Label}: muévelo con "
-                                   f"PosX/PosY de su VarSet")
+                raise RuntimeError(f"{nombre_objeto(parte)} choca con {o.Label}")
             if s.BoundBox.intersect(o.Shape.BoundBox) and s.distToShape(o.Shape)[0] < 1e-3:
-                raise RuntimeError(f"{nombre_objeto(parte)} toca {o.Label}: las máquinas de asedio "
-                                   f"van sueltas (sepáralas con PosX/PosY de su VarSet)")
-    log(f"  ariete: {extra['alto_total']:.0f} mm de alto, suelo a {extra['alto_suelo']:.1f} mm de la "
-        f"mesa, {extra['paso_libre']:.0f} mm libres bajo las correas; ejes de "
-        f"{extra['largo_eje']:.0f} mm, cadenas de {extra['largo_cadena']:.0f} mm")
+                raise RuntimeError(f"{nombre_objeto(parte)} toca {o.Label}: este modelo solo "
+                                   f"debe tener la máquina de asedio")
+    if "alto_total" in extra:
+        log(f"  ariete: {extra['alto_total']:.0f} mm de alto, suelo a {extra['alto_suelo']:.1f} mm de la "
+            f"mesa, {extra['paso_libre']:.0f} mm libres bajo las correas; ejes de "
+            f"{extra['largo_eje']:.0f} mm, cadenas de {extra['largo_cadena']:.0f} mm")
 
 
-def actualizar(doc, log=print):
-    """Crea o regenera parapetos y ariete. Devuelve el nº de objetos cambiados."""
-    cambios = asegurar_parametros(doc) + crear_puente.asegurar_parametros(doc)
+def actualizar(doc, que, log=print):
+    """Crea o regenera el parapeto o el ariete (`que`). Devuelve el nº de objetos cambiados."""
+    cambios = asegurar_parametros(doc, que)
     doc.recompute()
-    p = leer(doc)
+    p = leer(doc, que)
     grupo = doc.getObject(GRUPO) or doc.addObject("App::DocumentObjectGroup", GRUPO)
     propios = {o.Name for o in grupo.Group} | {nombre_objeto(k) for k in PARTES}
-    formas, extra = disenar(p)
+    formas, extra = disenar(p, que)
     comprobar(doc, formas, extra, propios, log)
     vistos = set()
     for parte, solidos in formas.items():
@@ -576,8 +581,10 @@ def actualizar(doc, log=print):
 
 
 def main():
+    if comun.ELEMENTO not in VARSET:
+        raise SystemExit("CASTILLO_ELEMENTO debe ser parapeto o ariete")
     doc = fc_comun.abrir_documento()
-    cambios = actualizar(doc)
+    cambios = actualizar(doc, comun.ELEMENTO)
     if not cambios:
         print("Máquinas de asedio al día; sin cambios.")
         return

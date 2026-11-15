@@ -11,12 +11,13 @@ peine de esquina; si está en medio, es una unión en T (tab-and-slot).
 Cuando dos placas entran en A por caras opuestas en el mismo sitio, cada
 lengüeta ocupa la mitad del grosor de A.
 
-Salida:
-  out/piezas/<id>.brep y .stl  pieza final en coordenadas locales (tumbada,
-                               z en [0, grosor], cara interior en z = grosor)
-  out/manifest.json            piezas, colocación, juntas y avisos
+Paso 1 del despiece de un elemento (ver despiece.py). Salida, en la carpeta
+del elemento (out/elementos/<elemento>/):
+  piezas/<id>.brep y .stl  pieza final en coordenadas locales (tumbada,
+                           z en [0, grosor], cara interior en z = grosor)
+  manifest.json            piezas, colocación, juntas y avisos
 
-Uso: freecadcmd scripts/juntas.py
+Uso: CASTILLO_ELEMENTO=silla CASTILLO_OUT=out/elementos/silla freecadcmd scripts/juntas.py
 """
 
 import os
@@ -527,7 +528,8 @@ def main():
 
     manifiesto = {
         "version": 1,
-        "fcstd": os.path.basename(comun.FCSTD),
+        "elemento": comun.ELEMENTO,
+        "fcstd": os.path.relpath(comun.FCSTD, comun.RAIZ),
         "parametros": p,
         "silleria": fc_comun.parametros_silleria(doc),
         "tablazon": fc_comun.parametros_tablazon(doc),

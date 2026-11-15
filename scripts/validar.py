@@ -20,9 +20,11 @@ Comprueba (errores → el build falla; avisos → se informan):
              misma área grabada que el bitmap (± `TOLERANCIA_AREA_VECTOR`).
   Montaje    todas las piezas tienen paso y dirección; las forzadas se
              listan como aviso.
-  PDF        existe y tiene el número de páginas esperado.
+  PDF        las instrucciones de cada elemento del pedido están en out/pdf, son
+             las de su despiece (al día), tienen sus páginas y sus pasos colocan
+             cada pieza y cada comprado una vez.
   Tutorial   el PDF de FreeCAD existe, tiene las páginas del manifiesto, es
-             posterior al .FCStd y nombra cada objeto de diseño del modelo.
+             posterior a los modelos y nombra cada objeto de diseño.
   Animación  mismas piezas y trayectorias que el manifiesto y los SVG, la
              sillería de cada pieza con grabado en su tablero, poses clave
              exactas (≤ 0,01 mm) y vídeo con la duración prevista.
@@ -31,6 +33,8 @@ Comprueba (errores → el build falla; avisos → se informan):
              portada lleva la imagen fija y no se sube el vídeo (solo hay
              MP4 en la galería).
 
+Valida el pedido que documenta el build (out/manifest.json, ver cortar.py
+--documentacion), que por defecto tiene todos los elementos.
 Escribe out/informe_validacion.json. Uso: freecadcmd scripts/validar.py
 """
 
@@ -45,7 +49,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import comun  # noqa: E402
-import exportar_svg  # noqa: E402
+import despiece_2d  # noqa: E402
 import fc_comun  # noqa: E402
 
 RANGO_TIPO = {"numero": 0, "hueco": 1, "compartido": 2, "exterior": 3}
@@ -112,7 +116,7 @@ def validar_piezas(inf, man, formas):
     inf.check(not malos, f"{len(piezas)} piezas son sólidos válidos", f"piezas no válidas: {malos}")
     no_prisma = []
     for p in piezas:
-        cara = exportar_svg.cara_perfil(formas[p["id"]], p["grosor"])
+        cara = despiece_2d.cara_perfil(formas[p["id"]], p["grosor"])
         if abs(cara.Area * p["grosor"] - formas[p["id"]].Volume) > 0.5:
             no_prisma.append(p["nombre"])
     inf.check(not no_prisma, "todas las piezas son placas prismáticas (cortables)",
@@ -173,9 +177,9 @@ def validar_svg(inf, man, formas):
         for pid in h["piezas"]:
             pz = por_id[pid]
             m = pz["hoja"]["matriz"]
-            t2 = exportar_svg.T2(((m[0][0], m[0][1]), (m[1][0], m[1][1])), (m[0][3], m[1][3]))
-            colocadas[pid] = exportar_svg.transformar_cara(
-                exportar_svg.cara_perfil(formas[pid], pz["grosor"]), t2)
+            t2 = despiece_2d.T2(((m[0][0], m[0][1]), (m[1][0], m[1][1])), (m[0][3], m[1][3]))
+            colocadas[pid] = despiece_2d.transformar_cara(
+                despiece_2d.cara_perfil(formas[pid], pz["grosor"]), t2)
         con_numero = {}
         sobre_pieza = []
         for t in tr:
@@ -207,11 +211,11 @@ def validar_svg(inf, man, formas):
             pz = por_id[t["pieza"]]
             if pz["hoja"]["corte_comun"]:
                 continue
-            cara = exportar_svg.cara_perfil(formas[pz["id"]], pz["grosor"])
-            cara = exportar_svg.compensar_kerf(cara, p["Kerf"], pz["id"], []) if p["Kerf"] > 0 else cara
+            cara = despiece_2d.cara_perfil(formas[pz["id"]], pz["grosor"])
+            cara = despiece_2d.compensar_kerf(cara, p["Kerf"], pz["id"], []) if p["Kerf"] > 0 else cara
             m = pz["hoja"]["matriz"]
-            t2 = exportar_svg.T2(((m[0][0], m[0][1]), (m[1][0], m[1][1])), (m[0][3], m[1][3]))
-            colocada = exportar_svg.transformar_cara(cara, t2)
+            t2 = despiece_2d.T2(((m[0][0], m[0][1]), (m[1][0], m[1][1])), (m[0][3], m[1][3]))
+            colocada = despiece_2d.transformar_cara(cara, t2)
             cx, cy, a = centroide_poligono(t["puntos"])
             ext = exterior_cara(colocada)
             err_c = math.hypot(cx - ext[0], cy - ext[1])
@@ -291,7 +295,7 @@ def validar_grabado(inf, man, formas):
             # píxeles grabados fuera de la pieza (con su margen, menos 2 px de tolerancia)
             im = Image.open(os.path.join(comun.OUT, gi["archivo"])).convert("L")
             res = gi["px_mm"]
-            ext, huecos = exportar_svg.poligonos(exportar_svg.cara_perfil(formas[x["id"]], x["grosor"]))
+            ext, huecos = despiece_2d.poligonos(despiece_2d.cara_perfil(formas[x["id"]], x["grosor"]))
             zona = Polygon(ext, huecos).buffer(0).buffer(-(sil.get("MargenBorde", 0) - 2 / res))
             permitido = Image.new("L", im.size, 0)
             d = ImageDraw.Draw(permitido)
@@ -605,14 +609,39 @@ def validar_montaje(inf, man):
 
 
 def validar_pdf(inf, man):
-    ruta = os.path.join(comun.DIR_PDF, "instrucciones-montaje.pdf")
-    if not inf.check(os.path.exists(ruta), "PDF de instrucciones generado", "falta el PDF de instrucciones"):
-        return
-    salida = subprocess.run(["pdfinfo", ruta], capture_output=True, text=True).stdout
-    paginas = int(next(l.split()[-1] for l in salida.splitlines() if l.startswith("Pages:")))
-    minimo = 1 + math.ceil(len(man["montaje"]["pasos"]) / 2) + math.ceil(len(man["hojas"]) / 2)
-    inf.check(paginas == man.get("salidas", {}).get("pdf", {}).get("paginas") and paginas >= minimo,
-              f"PDF con {paginas} páginas", f"PDF con {paginas} páginas (se esperaban ≥ {minimo})")
+    """Instrucciones de cada elemento del pedido: están en out/pdf, son las de su despiece, al
+    día, con todas sus páginas, y su montaje coloca cada pieza y cada comprado una vez."""
+    import despiece
+    instrucciones = {i["elemento"]: i for i in man.get("instrucciones", [])}
+    for pedido in man.get("pedido", []):
+        e = pedido["elemento"]
+        i = instrucciones.get(e)
+        ruta = os.path.join(comun.DIR_PDF, i["archivo"]) if i else None
+        if not inf.check(ruta and os.path.exists(ruta), f"{e}: PDF de instrucciones en out/pdf",
+                         f"{e}: falta el PDF de instrucciones (pasos despiece y corte)"):
+            continue
+        original = despiece.pdf_instrucciones(e)
+        inf.check(os.path.exists(original) and filecmp.cmp(ruta, original, shallow=False),
+                  f"{e}: PDF igual al de su despiece", f"{e}: el PDF de out/pdf no es el de su despiece")
+        viejos = despiece.desfasados(e)
+        inf.check(not viejos, f"{e}: despiece e instrucciones al día",
+                  f"{e}: despiece desactualizado ({', '.join(viejos)}): python3 scripts/despiece.py {e}")
+        man_e = comun.leer_json(os.path.join(comun.dir_elemento(e), "manifest.json"))
+        pasos = man_e.get("montaje", {}).get("pasos", [])
+        salida = subprocess.run(["pdfinfo", ruta], capture_output=True, text=True).stdout
+        paginas = int(next(l.split()[-1] for l in salida.splitlines() if l.startswith("Pages:")))
+        minimo = 1 + math.ceil(len(pasos) / 2)
+        inf.check(paginas == man_e.get("salidas", {}).get("pdf", {}).get("paginas") and paginas >= minimo,
+                  f"{e}: PDF con {paginas} páginas ({len(pasos)} pasos)",
+                  f"{e}: PDF con {paginas} páginas (se esperaban ≥ {minimo})")
+        en_pasos = sorted(x for paso in pasos if paso.get("tipo", "pieza") == "pieza" for x in paso["piezas"])
+        inf.check(en_pasos == sorted(p["id"] for p in man_e["piezas"]),
+                  f"{e}: cada pieza en un único paso de sus instrucciones",
+                  f"{e}: piezas repetidas o ausentes en los pasos de sus instrucciones")
+        en_pasos_c = sorted(c for paso in pasos for c in paso.get("comprados", []))
+        inf.check(en_pasos_c == sorted(c["id"] for c in man_e.get("comprados", [])),
+                  f"{e}: cada comprado en un único paso de sus instrucciones",
+                  f"{e}: comprados repetidos o sin paso en sus instrucciones")
 
 
 def validar_tutorial(inf, man):
@@ -625,8 +654,9 @@ def validar_tutorial(inf, man):
     paginas = int(next(l.split()[-1] for l in salida.splitlines() if l.startswith("Pages:")))
     inf.check(paginas == man.get("salidas", {}).get("tutorial", {}).get("paginas"),
               f"tutorial con {paginas} páginas", f"tutorial con {paginas} páginas ≠ manifiesto")
-    inf.check(os.path.getmtime(ruta) >= os.path.getmtime(comun.FCSTD), "tutorial al día con el modelo",
-              "el tutorial es anterior al .FCStd: vuelve a lanzar el paso tutorial")
+    modelos = [comun.fcstd_elemento(e) for e in comun.ELEMENTOS if os.path.exists(comun.fcstd_elemento(e))]
+    inf.check(os.path.getmtime(ruta) >= max(map(os.path.getmtime, modelos)), "tutorial al día con los modelos",
+              "el tutorial es anterior a algún .FCStd de modelos/: vuelve a lanzar el paso tutorial")
     texto = subprocess.run(["pdftotext", ruta, "-"], capture_output=True, text=True).stdout
     objetos = [o["label"] for c in comun.leer_json(datos)["capitulos"] for o in c["objetos"]]
     faltan = [o for o in objetos if o not in texto]
@@ -688,10 +718,10 @@ def validar_web(inf, man):
                 rotos.add(f"{p} → {enlace}")
     inf.check(not rotos, "web: todos los enlaces locales existen",
               f"web: {len(rotos)} enlaces rotos: {', '.join(sorted(rotos)[:5])}")
-    copias = [(os.path.join(comun.DIR_PDF, "instrucciones-montaje.pdf"),
-               os.path.join(web, "descargas", "instrucciones-montaje.pdf")),
-              (os.path.join(comun.DIR_PDF, "tutorial-freecad.pdf"),
-               os.path.join(web, "descargas", "tutorial-freecad.pdf"))]
+    copias = [(os.path.join(comun.DIR_PDF, i["archivo"]), os.path.join(web, "descargas", i["archivo"]))
+              for i in man.get("instrucciones", [])]
+    copias.append((os.path.join(comun.DIR_PDF, "tutorial-freecad.pdf"),
+                   os.path.join(web, "descargas", "tutorial-freecad.pdf")))
     copias += [(os.path.join(comun.DIR_SVG, a), os.path.join(web, "descargas", "svg", a))
                for a in comun.archivos_svg(man)]
     distintas = [os.path.basename(a) for a, b in copias

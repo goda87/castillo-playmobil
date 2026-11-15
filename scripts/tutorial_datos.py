@@ -67,9 +67,12 @@ CAPITULOS = [
 ]
 # Capítulos que salen del contenido de un grupo del modelo.
 CAPITULOS_GRUPO = [
-    ("accesorios", "Accesorios: bancos, abrevaderos, mesas y sillas", "Accesorios"),
-    ("playmobil", "Figuras Playmobil de referencia", "Referencias"),
+    ("playmobil", "Figura Playmobil de referencia", "Referencias"),
 ]
+# Elementos sueltos con modelo propio dibujado a mano (un capítulo cada uno, después del
+# castillo); parapeto y ariete los genera un script (capítulo «asedio»).
+ELEMENTOS_DIBUJADOS = ["banco", "mesa", "silla", "abrevadero"]
+ELEMENTOS_GENERADOS = ["parapeto", "ariete"]
 GRUPO_PUERTAS = "Puertas"
 GRUPO_PUENTE = "PuenteLevadizo"
 GRUPO_ASEDIO = "Asedio"
@@ -77,7 +80,7 @@ TIPOS_DISENO = ("Part::Extrusion", "Part::Mirroring", "Part::FeaturePython", "Pa
                 "Part::Cylinder", "Part::Compound", "Part::Feature")
 SKETCH_VENTANA = "SketchVentanaGotica"
 # Capítulos de cosas sueltas, fuera del castillo: su isométrica va aparte.
-SUELTOS = ("accesorios", "playmobil", "asedio")
+SUELTOS = ("playmobil", "asedio", *ELEMENTOS_DIBUJADOS)
 
 
 def r(x, n=3):
@@ -592,12 +595,12 @@ def iso(nombre, previas, nuevas, marco=None):
 
 
 # ---------------------------------------------------------------- VarSets
-def datos_varsets(doc):
+def datos_varsets(doc, modelo="castillo", omitir=()):
     varsets = []
     for o in doc.Objects:
-        if o.TypeId != "App::VarSet":
+        if o.TypeId != "App::VarSet" or o.Label in omitir:
             continue
-        vs = {"label": o.Label, "name": o.Name, "vars": []}
+        vs = {"label": o.Label, "name": o.Name, "modelo": modelo, "vars": []}
         for p in o.PropertiesList:
             if p in ("Label", "Label2", "Visibility", "ExpressionEngine", "ExposedVars", "Placement", "Group"):
                 continue
@@ -626,8 +629,10 @@ def de_diseno(objs):
     return [o for o in objs if o.TypeId in TIPOS_DISENO]
 
 
-def repartir(doc):
-    """[(clave, título, [objetos])] y la lista de objetos sin capítulo."""
+def repartir(doc, elementos):
+    """[(clave, título, [objetos])] y la lista de objetos sin capítulo.
+
+    `elementos`: {elemento: documento} de los modelos sueltos (banco, silla…)."""
     caps = [(c, t, [doc.getObject(n) for n in ns if doc.getObject(n)]) for c, t, ns in CAPITULOS]
     for c, t, label in CAPITULOS_GRUPO:
         g = grupo(doc, label)
@@ -636,15 +641,22 @@ def repartir(doc):
     puertas = de_diseno(g.Group) if g else []
     g = grupo(doc, GRUPO_PUENTE)
     puente = de_diseno(g.Group) if g else []
-    g = grupo(doc, GRUPO_ASEDIO)
-    asedio = de_diseno(g.Group) if g else []
-    vistos = {o.Name for _, _, os_ in caps for o in os_} | {o.Name for o in puertas + puente + asedio}
+    vistos = {o.Name for _, _, os_ in caps for o in os_} | {o.Name for o in puertas + puente}
     otras = [o for o in de_diseno(doc.Objects) if o.Name not in vistos]
     if otras:
         caps.append(("otras", "Otras piezas", otras))
+    for e in ELEMENTOS_DIBUJADOS:
+        if e in elementos:
+            caps.append((e, f"{comun.ELEMENTOS[e]['titulo']} (modelos/{e}.FCStd)",
+                         de_diseno(elementos[e].Objects)))
+    asedio = []
+    for e in ELEMENTOS_GENERADOS:
+        if e in elementos:
+            g = grupo(elementos[e], GRUPO_ASEDIO)
+            asedio += de_diseno(g.Group) if g else []
     caps.append(("puertas", "Puertas practicables (generadas por script)", puertas))
     caps.append(("puente", "Puente levadizo y torno (generados por script)", puente))
-    caps.append(("asedio", "Máquinas de asedio: parapetos y ariete (generados por script)", asedio))
+    caps.append(("asedio", "Máquinas de asedio: parapeto y ariete (modelos generados por script)", asedio))
     return [c for c in caps if c[2]], [o.Label for o in otras]
 
 
@@ -652,16 +664,22 @@ def main():
     os.makedirs(FIG, exist_ok=True)
     for f in os.listdir(FIG):
         os.remove(os.path.join(FIG, f))
-    doc = fc_comun.abrir_documento()
+    doc = fc_comun.abrir_documento(comun.fcstd_elemento("castillo"))
     doc.recompute()
-    caps, sin_capitulo = repartir(doc)
+    elementos = {}
+    for e in ELEMENTOS_DIBUJADOS + ELEMENTOS_GENERADOS:
+        if os.path.exists(comun.fcstd_elemento(e)):
+            elementos[e] = fc_comun.abrir_documento(comun.fcstd_elemento(e))
+            elementos[e].recompute()
+    caps, sin_capitulo = repartir(doc, elementos)
     castillo = [o for c, _, objs in caps if c not in SUELTOS for o in objs]
     todo_castillo = visibles_en_iso(castillo)
     lineas = edges_2d(Part.makeCompound([o.Shape for o in todo_castillo]))
     xs = [p[0] for l in lineas for p in l]
     ys = [p[1] for l in lineas for p in l]
     marco = (min(xs), min(ys), max(xs), max(ys))
-    iso("final_todo", [o for _, _, objs in caps for o in visibles_en_iso(objs)], [])
+    iso("final_todo", [o for c, _, objs in caps if c not in SUELTOS or c == "playmobil"
+                       for o in visibles_en_iso(objs)], [])
 
     capitulos, previas = [], []
     for clave, titulo, objs in comun.progreso(caps, "Capítulos del tutorial", detalle=lambda c: c[1]):
@@ -676,8 +694,12 @@ def main():
     ventana = next((o for o in doc.Objects if o.Label == SKETCH_VENTANA), None)
     if sin_capitulo:
         print(f"AVISO: {len(sin_capitulo)} objetos sin capítulo (van a «Otras piezas»): {', '.join(sin_capitulo)}")
+    varsets = datos_varsets(doc)
+    for e, d in elementos.items():
+        varsets += datos_varsets(d, e, comun.COMPARTIDOS)   # los compartidos ya salen con el castillo
     comun.escribir_json(os.path.join(DIR_TUTORIAL, "datos.json"), {
-        "varsets": datos_varsets(doc), "capitulos": capitulos,
+        "varsets": varsets, "capitulos": capitulos,
+        "modelos": ["castillo"] + list(elementos),
         "extra": {"ventana": datos_sketch(ventana)} if ventana else {},
         "sin_capitulo": sin_capitulo, "version": list(App.Version()[:3]),
     })

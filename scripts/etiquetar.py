@@ -9,7 +9,7 @@ el diseño.
 Uso:
   - Sin GUI (abre, etiqueta y guarda el fichero):
         freecadcmd scripts/etiquetar.py
-    Otro fichero: variable de entorno CASTILLO_FCSTD=/ruta/al.FCStd
+    Otro modelo: CASTILLO_ELEMENTO=silla o CASTILLO_FCSTD=/ruta/al.FCStd
   - Desde la GUI con el documento abierto: Macro > Macros... > ejecutar
     este fichero. Etiqueta el documento activo y NO guarda; guarda tú.
 """
@@ -28,11 +28,7 @@ TIPOS = ["Laser", "Impresion3D", "Comprado", "Referencia"]
 TIPO_POR_DEFECTO = "Laser"
 DESMONTABLES = {"FachadaIzquierda"}
 
-RUTA_POR_DEFECTO = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "..",
-    "Castillo-playmobil-constraints.FCStd",
-)
+RUTA_POR_DEFECTO = comun.FCSTD   # modelos/castillo.FCStd (o CASTILLO_ELEMENTO / CASTILLO_FCSTD)
 
 
 def es_array(obj):
@@ -129,7 +125,7 @@ def main():
         etiquetar(App.ActiveDocument)
         print("Documento etiquetado; recuerda guardarlo.")
         return
-    ruta = os.path.abspath(os.environ.get("CASTILLO_FCSTD", RUTA_POR_DEFECTO))
+    ruta = os.path.abspath(RUTA_POR_DEFECTO)
     doc = App.openDocument(ruta)
     etiquetar(doc)
     guardar_conservando_gui(doc, ruta)

@@ -4,9 +4,10 @@ Sillería en muros y torres (abajo), madera en puertas, puente y trancas y
 losas o tarima en los suelos (por la cara de arriba, en hiladas por el
 plano del suelo, como la sillería; las losas especiales son las sorpresas).
 
-Lee el manifiesto (`zona_grabado` de cada pieza con `Grabado`, que calcula
-exportar_svg.py) y las piedras de `out/piedras/` (leer_piedras.py; si las
-fotos son más nuevas, las vuelve a leer) y monta la sillería:
+Paso 3 del despiece de un elemento. Lee su manifiesto (`zona_grabado` de cada
+pieza con `Grabado`, que calcula despiece_2d.py) y las piedras de
+`out/piedras/` (leer_piedras.py; si las fotos son más nuevas, las vuelve a
+leer) y monta la sillería:
 
 - Hiladas de `AltoHilada` alineadas con la altura real del castillo (Z = 0
   en la cara de arriba de la base), así que siguen de una pieza a otra.
@@ -21,14 +22,19 @@ fotos son más nuevas, las vuelve a leer) y monta la sillería:
 - Se graba (negro) lo que no es el interior blanco de una piedra: el dibujo
   y la junta. Todo es determinista (`Semilla`).
 
-Salida: out/grabado/<id>.png (1 bit, negro = grabar, en coordenadas locales
-de la pieza: cara de arriba en el tablero) y una capa `grabado` en cada SVG
-de corte con esas imágenes colocadas. Además, out/svg_vectorial/ con los
-mismos SVG pero con el grabado trazado en vectores (potrace): un trazado
-cerrado y relleno por pieza, en coordenadas absolutas de la hoja, para
-programas que no importan imágenes (Rhino). Actualiza el manifiesto
-(`grabado_imagen` por pieza y `grabado` con el resumen y las sorpresas).
-Uso: python3 scripts/grabado.py
+Salida (en la carpeta del elemento): grabado/<id>.png (1 bit, negro =
+grabar, en coordenadas locales de la pieza: cara de arriba en el tablero) y
+grabado/trazos.json, las mismas imágenes trazadas en vectores (potrace).
+Actualiza el manifiesto (`grabado_imagen` por pieza y `grabado` con el
+resumen y las sorpresas).
+
+Las capas de los SVG las pone cortar.py con `capas_hojas`: la capa `grabado`
+con las imágenes colocadas, la primera pasada (cara B) con sus agujeros de
+registro y la copia en svg_vectorial/ con el grabado como trazados rellenos
+(un trazado cerrado por pieza, en coordenadas absolutas de la hoja, para
+programas que no importan imágenes, como Rhino). También `atlas` (todas las
+imágenes juntas para los renders de Blender).
+Uso: CASTILLO_ELEMENTO=silla CASTILLO_OUT=out/elementos/silla python3 scripts/grabado.py
 """
 
 import base64
@@ -631,8 +637,10 @@ def capa_svg(hoja, piezas, alto, clave="grabado_imagen", espejo=None):
     lineas = ['<g id="grabado" inkscape:label="grabado" inkscape:groupmode="layer">']
     for pz, gi in imagenes_hoja(hoja, piezas, clave):
         a, b, c, d, e, f = matriz_imagen(pz, gi, alto)
-        with open(os.path.join(comun.OUT, gi["archivo"]), "rb") as fh:
-            datos = base64.b64encode(fh.read()).decode("ascii")
+        if gi["archivo"] not in _BASE64:
+            with open(os.path.join(comun.OUT, gi["archivo"]), "rb") as fh:
+                _BASE64[gi["archivo"]] = base64.b64encode(fh.read()).decode("ascii")
+        datos = _BASE64[gi["archivo"]]
         volteo = f"matrix(-1 0 0 1 {espejo:g} 0) " if espejo is not None else ""
         lineas.append(
             f'<image data-capa="grabado" data-pieza="{pz["id"]}" x="0" y="0" '
@@ -642,6 +650,9 @@ def capa_svg(hoja, piezas, alto, clave="grabado_imagen", espejo=None):
             f'xlink:href="data:image/png;base64,{datos}"/>')
     lineas.append("</g>")
     return "\n".join(lineas)
+
+
+_BASE64 = {}   # imagen → PNG en base64 (las copias de una pieza comparten imagen)
 
 
 def imagenes_hoja(hoja, piezas, clave):
@@ -769,14 +780,14 @@ def capa_svg_vectorial(hoja, piezas, alto, trazos, clave="grabado_imagen", espej
     return "\n".join(lineas)
 
 
-def escribir_vectorial(archivo, capa):
-    """Copia `archivo` de out/svg a out/svg_vectorial cambiando la capa `grabado` por `capa`."""
-    with open(os.path.join(comun.DIR_SVG, archivo), encoding="utf-8") as f:
+def escribir_vectorial(archivo, capa, dir_svg, dir_vectorial):
+    """Copia `archivo` de dir_svg a dir_vectorial cambiando la capa `grabado` por `capa`."""
+    with open(os.path.join(dir_svg, archivo), encoding="utf-8") as f:
         svg = f.read()
     svg, n = re.subn(r'<g id="grabado".*?</g>\n', lambda _: capa + "\n", svg, count=1, flags=re.S)
     if n != 1:
         raise SystemExit(f"{archivo}: no tiene capa de grabado")
-    with open(os.path.join(comun.DIR_SVG_VECTORIAL, archivo), "w", encoding="utf-8") as f:
+    with open(os.path.join(dir_vectorial, archivo), "w", encoding="utf-8") as f:
         f.write(svg)
 
 
@@ -934,27 +945,17 @@ def madera(piezas, dibujos, tab, res, centro):
     return {"piezas": len(piezas), "dos_caras": caras_b, "dibujos": dibujados}, imagenes
 
 
-def main():
-    man = comun.leer_manifiesto()
+def generar(man):
+    """Despiece: imágenes de grabado de cada pieza y sus trazos vectoriales. Devuelve el resumen."""
     sil = man.get("silleria") or {k: v for k, (v, _, _) in comun.PARAMETROS_SILLERIA.items()}
     tab = man.get("tablazon") or {k: v for k, (v, _, _) in comun.PARAMETROS_TABLAZON.items()}
     sue = man.get("suelos") or {k: v for k, (v, _, _) in comun.PARAMETROS_SUELOS.items()}
-    p = man["parametros"]
     os.makedirs(DIR_GRABADO, exist_ok=True)
     for f in os.listdir(DIR_GRABADO):
         os.remove(os.path.join(DIR_GRABADO, f))
-    for f in os.listdir(comun.DIR_SVG):
-        if f.endswith(SUFIJO_CARA_B):
-            os.remove(os.path.join(comun.DIR_SVG, f))
-    os.makedirs(comun.DIR_SVG_VECTORIAL, exist_ok=True)
-    for f in os.listdir(comun.DIR_SVG_VECTORIAL):
-        os.remove(os.path.join(comun.DIR_SVG_VECTORIAL, f))
     for pz in man["piezas"]:
         pz.pop("grabado_imagen", None)
         pz.pop("grabado_imagen_b", None)
-    for h in man["hojas"]:
-        h.pop("cara_b", None)
-        h.pop("registro", None)
 
     avisos = []
     grabadas, de_madera, de_suelo = [], [], []
@@ -975,41 +976,87 @@ def main():
 
     indice = piedras_al_dia()
     dibujos = dibujos_de(indice) if indice else {t: [] for t in plantilla_piedras.HOJAS}
-    imagenes = {}
     resumen = {"piezas": 0, "piedras": 0, "sorpresas": []}
     if grabadas and dibujos["piedras"]:
-        resumen, imagenes = silleria(grabadas, dibujos, sil, avisos)
+        resumen, _ = silleria(grabadas, dibujos, sil, avisos)
     elif grabadas:
         avisos.append("no hay piedras dibujadas (out/piedras): los SVG salen sin sillería")
     resumen["dibujos"] = {t: len(v) for t, v in dibujos.items()}
     if de_madera and dibujos["tablones"]:
-        resumen["madera"], im_madera = madera(de_madera, dibujos, tab, sil["Resolucion"], man["castillo"]["centro"])
-        imagenes.update(im_madera)
+        resumen["madera"], _ = madera(de_madera, dibujos, tab, sil["Resolucion"], man["castillo"]["centro"])
     elif de_madera:
         avisos.append(f"no hay tablones dibujados (out/piedras): {len(de_madera)} piezas de madera "
                       f"salen sin trama")
-
     if de_suelo:
-        resumen["suelos"], im_suelos = suelos(de_suelo, dibujos, sil, sue, avisos)
-        imagenes.update(im_suelos)
+        resumen["suelos"], _ = suelos(de_suelo, dibujos, sil, sue, avisos)
 
-    por_id = {pz["id"]: pz for pz in man["piezas"]}
-    if imagenes:
-        im_atlas, entradas = atlas(imagenes, sil["Resolucion"])
-        im_atlas.save(os.path.join(DIR_GRABADO, "atlas.png"), optimize=True)
-        for clave, e in entradas.items():
-            pid, b = (clave[:-2], True) if clave.endswith("_b") else (clave, False)
-            por_id[pid]["grabado_imagen_b" if b else "grabado_imagen"]["atlas"] = [round(v, 6) for v in e]
-        resumen["atlas"] = {"archivo": os.path.join("grabado", "atlas.png"), "px_mm": ATLAS_PX_MM,
-                            "ancho": im_atlas.width, "alto": im_atlas.height}
+    trazos = trazar_todo(man["piezas"])
+    comun.escribir_json(os.path.join(DIR_GRABADO, "trazos.json"),
+                        {k: [[[s[0]] + [list(q) for q in s[1:]] for s in sub] for sub in v]
+                         for k, v in trazos.items()})
+    resumen["contornos"] = sum(len(t) for t in trazos.values())
+    resumen["avisos"] = avisos
+    return resumen
 
+
+def leer_trazos(ruta, prefijo=""):
+    """{prefijo + archivo de imagen: subtrayectorias} de un grabado/trazos.json."""
+    if not os.path.exists(ruta):
+        return {}
+    return {prefijo + k: [[(s[0],) + tuple(tuple(q) for q in s[1:]) for s in sub] for sub in v]
+            for k, v in comun.leer_json(ruta).items()}
+
+
+def imagenes_atlas(piezas):
+    """{clave: imagen} de las imágenes de grabado de las piezas (clave = id, o id_b para la
+    cara B), sin repetir las copias de una misma pieza (las que comparten archivo)."""
+    imagenes, vistas = {}, {}
+    for pz in piezas:
+        for c, suf in (("grabado_imagen", ""), ("grabado_imagen_b", "_b")):
+            gi = pz.get(c)
+            if not gi:
+                continue
+            if gi["archivo"] not in vistas:
+                vistas[gi["archivo"]] = pz["id"] + suf
+                imagenes[pz["id"] + suf] = Image.open(os.path.join(comun.OUT, gi["archivo"])).convert("L")
+    return imagenes, vistas
+
+
+def poner_atlas(piezas, res, ruta):
+    """Hace el atlas de todas las imágenes, lo guarda en `ruta` y anota en cada imagen su
+    sitio (`atlas`). Devuelve el resumen para el manifiesto, o None si no hay imágenes."""
+    imagenes, vistas = imagenes_atlas(piezas)
+    if not imagenes:
+        return None
+    im_atlas, entradas = atlas(imagenes, res)
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    im_atlas.save(ruta, optimize=True)
+    for pz in piezas:
+        for c in ("grabado_imagen", "grabado_imagen_b"):
+            gi = pz.get(c)
+            if gi:
+                gi["atlas"] = [round(v, 6) for v in entradas[vistas[gi["archivo"]]]]
+    return {"archivo": os.path.relpath(ruta, comun.OUT), "px_mm": ATLAS_PX_MM,
+            "ancho": im_atlas.width, "alto": im_atlas.height}
+
+
+def capas_hojas(hojas, piezas, p, dir_svg, dir_vectorial, trazos, avisos):
+    """Pone el grabado en los SVG de corte ya escritos en dir_svg (piezas con `hoja`).
+
+    Capa `grabado` con las imágenes; primera pasada (cara B) con sus agujeros de registro
+    si alguna pieza de la hoja se graba por las dos caras (anota `cara_b` y `registro` en
+    la hoja); y la copia de cada SVG en dir_vectorial con el grabado en vectores (`trazos`:
+    {archivo de imagen: subtrayectorias}). Devuelve el resumen.
+    """
+    os.makedirs(dir_vectorial, exist_ok=True)
     caras_b = []
-    for h in man["hojas"]:
-        ruta = os.path.join(comun.DIR_SVG, h["archivo"])
-        insertar_capa(ruta, capa_svg(h["archivo"], man["piezas"], p["AltoHoja"]))
+    for h in hojas:
+        h.pop("cara_b", None)
+        h.pop("registro", None)
+        ruta = os.path.join(dir_svg, h["archivo"])
+        insertar_capa(ruta, capa_svg(h["archivo"], piezas, p["AltoHoja"]))
         insertar_capa(ruta, "", "registro")
-        if not any(pz.get("grabado_imagen_b") and pz["hoja"]["archivo"] == h["archivo"]
-                   for pz in man["piezas"]):
+        if not any(pz.get("grabado_imagen_b") and pz["hoja"]["archivo"] == h["archivo"] for pz in piezas):
             continue
         puntos = puntos_registro(ruta, p)
         if puntos is None:
@@ -1018,30 +1065,40 @@ def main():
         insertar_capa(ruta, capa_registro(puntos, p["AltoHoja"]), "registro")
         h["cara_b"] = h["archivo"][:-4] + SUFIJO_CARA_B
         h["registro"] = puntos
-        with open(os.path.join(comun.DIR_SVG, h["cara_b"]), "w", encoding="utf-8") as f:
-            f.write(svg_cara_b(h, man["piezas"], p, puntos))
+        with open(os.path.join(dir_svg, h["cara_b"]), "w", encoding="utf-8") as f:
+            f.write(svg_cara_b(h, piezas, p, puntos))
         caras_b.append(h["cara_b"])
-    resumen["caras_b"] = caras_b
-
-    trazos = trazar_todo(man["piezas"])
-    for h in man["hojas"]:
-        escribir_vectorial(h["archivo"], capa_svg_vectorial(h["archivo"], man["piezas"], p["AltoHoja"], trazos))
+    sin_trazo = sorted({gi["archivo"] for pz in piezas for c in ("grabado_imagen", "grabado_imagen_b")
+                        for gi in [pz.get(c)] if gi and gi["archivo"] not in trazos})
+    if sin_trazo:
+        raise SystemExit(f"faltan los trazos vectoriales de {len(sin_trazo)} imágenes de grabado "
+                         f"(p. ej. {sin_trazo[0]}): vuelve a hacer el despiece")
+    for h in hojas:
+        escribir_vectorial(h["archivo"], capa_svg_vectorial(h["archivo"], piezas, p["AltoHoja"], trazos),
+                           dir_svg, dir_vectorial)
         if h.get("cara_b"):
-            escribir_vectorial(h["cara_b"], capa_svg_vectorial(h["archivo"], man["piezas"], p["AltoHoja"],
-                                                               trazos, "grabado_imagen_b", p["AnchoHoja"]))
-    archivos = comun.archivos_svg(man)
-    mb = sum(os.path.getsize(os.path.join(comun.DIR_SVG_VECTORIAL, a)) for a in archivos) / 1e6
-    resumen["vectorial"] = {"carpeta": os.path.relpath(comun.DIR_SVG_VECTORIAL, comun.OUT),
-                            "archivos": len(archivos), "contornos": sum(len(t) for t in trazos.values()),
-                            "mb": round(mb, 1)}
-    print(f"Vectorial: {len(archivos)} SVG en out/svg_vectorial ({resumen['vectorial']['contornos']} "
-          f"contornos, {mb:.1f} MB).")
-    resumen["avisos"] = avisos
-    man["grabado"] = resumen
+            escribir_vectorial(h["cara_b"], capa_svg_vectorial(h["archivo"], piezas, p["AltoHoja"], trazos,
+                                                               "grabado_imagen_b", p["AnchoHoja"]),
+                               dir_svg, dir_vectorial)
+    archivos = [a for h in hojas for a in (h["archivo"], h.get("cara_b")) if a]
+    mb = sum(os.path.getsize(os.path.join(dir_vectorial, a)) for a in archivos) / 1e6
+    usadas = {gi["archivo"] for pz in piezas for c in ("grabado_imagen", "grabado_imagen_b")
+              for gi in [pz.get(c)] if gi}
+    return {"caras_b": caras_b,
+            "vectorial": {"carpeta": os.path.relpath(dir_vectorial, comun.OUT), "archivos": len(archivos),
+                          "contornos": sum(len(trazos[a]) for a in usadas), "mb": round(mb, 1)}}
+
+
+def main():
+    man = comun.leer_manifiesto()
+    man["grabado"] = resumen = generar(man)
+    sil = man.get("silleria") or {k: v for k, (v, _, _) in comun.PARAMETROS_SILLERIA.items()}
+    atlas_ = poner_atlas(man["piezas"], sil["Resolucion"], os.path.join(DIR_GRABADO, "atlas.png"))
+    if atlas_:
+        resumen["atlas"] = atlas_      # para los renders de las instrucciones del elemento
     comun.escribir_manifiesto(man)
-    if caras_b:
-        print(f"Cara B: {len(caras_b)} tableros con primera pasada ({', '.join(caras_b)}).")
-    for a in avisos:
+    print(f"Trazos vectoriales: {resumen['contornos']} contornos.")
+    for a in resumen["avisos"]:
         print("AVISO:", a)
 
 
