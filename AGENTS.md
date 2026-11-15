@@ -48,7 +48,7 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 | `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
 | `referencias/` | Imágenes de estilo (ver arriba) y fotos de las plantillas dibujadas a mano (`piedras*/`, `madera*/`, `suelos*/`, tarea 8). |
 | `scripts/` | Build automático (ver «Build»). |
-| `web/` | Fuentes de la web que no genera el build: `inicio.html` (descripción del proyecto), `web.ini` (enlace de YouTube del vídeo), `estilo.css` y `galeria/` (fotos y vídeos del montaje real; solo se versiona su `LEEME.md`). Ver tarea 11. |
+| `web/` | Fuentes de la web que no genera el build: `inicio.html` (descripción del proyecto), `estilo.css` y `galeria/` (fotos y vídeos del montaje real; solo se versiona su `LEEME.md`). Ver tarea 11. |
 | `in/` | Generados a mano que sí se versionan: las plantillas para dibujar piedras, madera y suelos (`plantilla_piedras.py`). |
 | `out/` | Todo lo generado por el build. **No** se versiona (`.gitignore`); se regenera. |
 
@@ -880,17 +880,11 @@ carpeta del servidor y abriendo `out/web/index.html` en local
 Secciones (cabecera común con navegación; textos en español con
 subtítulos en inglés, como el PDF):
 
-- **Inicio** (`index.html`): vídeo de la animación. Por defecto,
-  `out/video/castillo.mp4` en un `<video>` propio (`media/castillo.mp4`,
-  con `faststart`): se sube con la web y se actualiza solo en cada build.
-  El hosting admite 50 MB en total, así que si pesa más de `[video]
-  max_mb` (`web/web.ini`, 20) se recomprime en dos pasadas a ese tamaño;
-  `validar.py` lo comprueba. Si no hay vídeo, la portada del PDF.
-  Opcional: con enlace de YouTube (`[video] youtube = …`) se incrusta
-  desde `youtube-nocookie.com` y el MP4 no se sube, pero entonces **no se
-  actualiza solo** (hay que subirlo a mano y cambiar el enlace). YouTube
-  exige `Referer`: en `file://` sale «Error 153», hay que probarlo con
-  `python3 -m http.server -d out/web`. Después, la descripción de
+- **Inicio** (`index.html`): **imagen fija** del castillo montado (el
+  render de la portada del PDF, `media/portada.webp`). El vídeo de la
+  animación **no se sube**: el hosting admite 50 MB en total y el MP4
+  ocupa demasiado; `validar.py` falla si hay un `.mp4` en `out/web` fuera
+  de la galería. Después, la descripción de
   `web/inicio.html`, cifras sacadas del manifiesto (piezas, tableros,
   pasos, grosores) y las últimas fotos de la galería.
 - **Instrucciones** (`instrucciones.html`): descarga del PDF, de cada SVG

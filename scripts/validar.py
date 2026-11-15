@@ -27,8 +27,9 @@ Comprueba (errores → el build falla; avisos → se informan):
              sillería de cada pieza con grabado en su tablero, poses clave
              exactas (≤ 0,01 mm) y vídeo con la duración prevista.
   Web        están las cuatro páginas, todos sus enlaces locales existen,
-             las descargas (PDF, SVG) son idénticas a las del build y el
-             vídeo está (de YouTube si hay enlace en web/web.ini).
+             las descargas (PDF, SVG) son idénticas a las del build, la
+             portada lleva la imagen fija y no se sube el vídeo (solo hay
+             MP4 en la galería).
 
 Escribe out/informe_validacion.json. Uso: freecadcmd scripts/validar.py
 """
@@ -697,20 +698,15 @@ def validar_web(inf, man):
                  if not os.path.exists(b) or not filecmp.cmp(a, b, shallow=False)]
     inf.check(not distintas, f"web: descargas al día ({len(copias)} ficheros)",
               f"web: descargas desactualizadas: {', '.join(distintas)}")
-    video = os.path.join(comun.DIR_VIDEO, "castillo.mp4")
-    youtube = comun.youtube_video()
-    if youtube:
-        with open(os.path.join(web, "index.html"), encoding="utf-8") as f:
-            inf.check(f"/embed/{youtube}" in f.read(), f"web: vídeo de YouTube {youtube} incrustado",
-                      f"web: falta el vídeo de YouTube {youtube} en la portada")
-    elif os.path.exists(video) and not os.path.exists(os.path.join(web, "media", "castillo.mp4")):
-        inf.errores.append("web: falta el vídeo de la animación")
-    elif os.path.exists(video) and os.path.getmtime(os.path.join(web, "media", "castillo.mp4")) < os.path.getmtime(video):
-        inf.errores.append("web: el vídeo de la web es anterior al del build")
-    elif os.path.exists(video):
-        mb = os.path.getsize(os.path.join(web, "media", "castillo.mp4")) / 1e6
-        inf.check(mb <= comun.video_web_max_mb(), f"web: vídeo propio de {mb:.1f} MB",
-                  f"web: el vídeo pesa {mb:.1f} MB (máximo {comun.video_web_max_mb():g} MB en web/web.ini)")
+    with open(os.path.join(web, "index.html"), encoding="utf-8") as f:
+        inf.check('src="media/portada.webp"' in f.read(), "web: portada con la imagen fija",
+                  "web: falta la imagen fija en la portada")
+    # El hosting admite 50 MB: el vídeo de la animación no se sube (sí los de la galería)
+    videos = sorted(os.path.relpath(os.path.join(raiz, f), web)
+                    for raiz, _, ficheros in os.walk(web) for f in ficheros
+                    if f.lower().endswith(".mp4") and not os.path.relpath(raiz, web).startswith("galeria"))
+    inf.check(not videos, "web: sin vídeo de la animación",
+              f"web: no se debe subir el vídeo: {', '.join(videos)}")
 
 
 def main():
