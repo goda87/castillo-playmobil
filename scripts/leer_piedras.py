@@ -85,6 +85,7 @@ CRECE_MIN = 1.2        # … y se cierran si así lo encerrado crece al menos es
 TRAMO_MIN = 1.5        # mm: tramos de envolvente sin tinta que se dibujan al cerrar
 INTERIOR_MIN = 0.25    # fracción de la caja del contorno que debe quedar dentro
 GRUPOS_MAX = 30        # grupos de 4 manchas que se prueban como marcas de esquina
+GRUPOS_GRANDES = 10    # si ninguno vale, los más grandes (muchos clavos rellenos tapan las marcas)
 MARGEN_BITS = 30       # contraste mínimo (0–127) de los cuadraditos del código
 DIR_PIEDRAS = os.path.join(comun.OUT, "piedras")
 EXTENSIONES = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".heic", ".heif")
@@ -446,7 +447,14 @@ def _error_marcas(cuatro):
 
 def _grupos_de_marcas(gris):
     """Grupos de 4 candidatos que pueden ser las marcas, del más al menos
-    parecido a la plantilla (cada uno en orden horario desde arriba a la izq.)."""
+    parecido a la plantilla (cada uno en orden horario desde arriba a la izq.).
+
+    Devuelve (los `GRUPOS_MAX` mejores, los `GRUPOS_GRANDES` de más área entre
+    los demás). Los segundos se prueban solo si no vale ninguno de los
+    primeros: los dibujos con muchas manchas como las marcas (clavos rellenos
+    de las bandas) forman cientos de cuadriláteros pequeños que encajan mejor
+    que las marcas de verdad y las dejan fuera; la hoja, en cambio, ocupa
+    casi toda la foto."""
     cand = _candidatos_marca(gris)
     if len(cand) < 4:
         raise RuntimeError(f"solo se ven {len(cand)} marcas de esquina (hacen falta 4)")
@@ -455,9 +463,12 @@ def _grupos_de_marcas(gris):
     for cuatro in itertools.combinations(cand, 4):
         err = _error_marcas(cuatro)
         if err is not None and err < 1.2:
-            grupos.append((err, [p[:2] for p in _cuadrilatero(cuatro)]))
+            q = [p[:2] for p in _cuadrilatero(cuatro)]
+            area = abs(sum(q[j][0] * q[j - 1][1] - q[j - 1][0] * q[j][1] for j in range(4))) / 2
+            grupos.append((err, area, q))
     grupos.sort(key=lambda g: g[0])
-    return [g[1] for g in grupos[:GRUPOS_MAX]]
+    grandes = sorted(grupos[GRUPOS_MAX:], key=lambda g: -g[1])[:GRUPOS_GRANDES]
+    return [g[2] for g in grupos[:GRUPOS_MAX]], [g[2] for g in grandes]
 
 
 def _enderezada(gris, marcas, giro, caja_mm=None, relleno=255):
@@ -524,17 +535,20 @@ def buscar_hoja(gris):
     xs = [x for x, _, _, _ in pl.bits(next(iter(pl.HOJAS)))]
     caja_bits = (min(xs) - 10, 0.0, max(xs) + pl.LADO_BIT + 10, pl.MARGEN + pl.LADO_MARCA + 10)
     mejor = (None, None, None, -1.0)
-    for marcas in _grupos_de_marcas(gris):
-        # hoja de pie o tumbada en la foto: el lado largo de la plantilla debe
-        # caer en el lado largo del cuadrilátero (si se distingue bien)
-        ancho = math.dist(marcas[0], marcas[1]) + math.dist(marcas[2], marcas[3])
-        alto = math.dist(marcas[1], marcas[2]) + math.dist(marcas[3], marcas[0])
-        giros = (0, 2) if alto > 1.15 * ancho else (1, 3) if ancho > 1.15 * alto else range(4)
-        for giro in giros:
-            norm = _enderezada(gris, marcas, giro, caja_bits)
-            tipo, margen = _lectura_bits(norm, caja_bits[:2])
-            if tipo and margen >= MARGEN_BITS and margen > mejor[3] and _son_marcas(gris, marcas, giro):
-                mejor = (marcas, giro, tipo, margen)
+    for grupos in _grupos_de_marcas(gris):
+        for marcas in grupos:
+            # hoja de pie o tumbada en la foto: el lado largo de la plantilla debe
+            # caer en el lado largo del cuadrilátero (si se distingue bien)
+            ancho = math.dist(marcas[0], marcas[1]) + math.dist(marcas[2], marcas[3])
+            alto = math.dist(marcas[1], marcas[2]) + math.dist(marcas[3], marcas[0])
+            giros = (0, 2) if alto > 1.15 * ancho else (1, 3) if ancho > 1.15 * alto else range(4)
+            for giro in giros:
+                norm = _enderezada(gris, marcas, giro, caja_bits)
+                tipo, margen = _lectura_bits(norm, caja_bits[:2])
+                if tipo and margen >= MARGEN_BITS and margen > mejor[3] and _son_marcas(gris, marcas, giro):
+                    mejor = (marcas, giro, tipo, margen)
+        if mejor[0] is not None:
+            break
     if mejor[0] is None:
         raise RuntimeError("no se encuentran las 4 marcas de esquina y el código de la hoja")
     return mejor[:3]
@@ -578,7 +592,9 @@ def _fuera_de_la_hoja(gris, marcas, giro):
         hoja[i] = 1
     fuera = _exterior(hoja, pw, ph)            # lo no papel que toca el borde
     im = _imagen(fuera, pw, ph).filter(ImageFilter.MaxFilter(3))
-    return im.resize((int(pl.ANCHO_A4 * PX_MM), int(pl.ALTO_A4 * PX_MM)), Image.NEAREST)
+    # = resize(NEAREST), que en Pillow 12.1.1-2ubuntu1.5 falla (SystemError)
+    w, h = int(pl.ANCHO_A4 * PX_MM), int(pl.ALTO_A4 * PX_MM)
+    return im.transform((w, h), Image.AFFINE, (pw / w, 0, 0, 0, ph / h, 0), Image.NEAREST)
 
 
 def enderezar(foto):

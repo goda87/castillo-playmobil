@@ -542,7 +542,11 @@ Decisiones (en curso):
     enderezado, tiene las marcas sobre papel y un código claro; así no
     confunden pegatinas ni objetos oscuros alrededor de la hoja. Con 7
     tipos de hoja casi todo código de 3 cuadraditos es válido: se elige el
-    giro con más contraste, nunca el primero que encaja.
+    giro con más contraste, nunca el primero que encaja. Se prueban los
+    `GRUPOS_MAX` grupos que mejor encajan y, solo si ninguno vale, los
+    `GRUPOS_GRANDES` de más área: los clavos rellenos de una hoja de bandas
+    forman cientos de cuadriláteros pequeños que encajan mejor que las
+    marcas de verdad.
   - Divide por el fondo del papel y pone blanco lo que en la foto no es
     papel (la mesa). Cada lado de cada casilla se alinea con su línea
     impresa (por lo oscuro y lo azul; la pareja de lados opuestos a la
