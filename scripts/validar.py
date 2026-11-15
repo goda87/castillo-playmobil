@@ -146,6 +146,7 @@ def validar_svg(inf, man, formas):
     por_id = {x["id"]: x for x in man["piezas"]}
     vistos = {}
     total = comparados = 0
+    sin_comprobar = []
     for h in man["hojas"]:
         ruta = os.path.join(comun.DIR_SVG, h["archivo"])
         if not inf.check(os.path.exists(ruta), f"{h['archivo']} existe", f"falta {h['archivo']}"):
@@ -212,8 +213,14 @@ def validar_svg(inf, man, formas):
             if pz["hoja"]["corte_comun"]:
                 continue
             cara = despiece_2d.cara_perfil(formas[pz["id"]], pz["grosor"])
-            k = pz.get("kerf", comun.kerf_de(p, pz["grosor"]))    # el corte lo compensa con kerf.py
-            cara = despiece_2d.compensar_kerf(cara, k, pz["id"], []) if k > 0 else cara
+            # el corte desplaza cada contorno kerf/2 − juego/4 (kerf.py); aquí, lo mismo con OCC
+            k = pz.get("kerf", comun.kerf_de(p, pz["grosor"]))
+            j = pz.get("juego", comun.juego_de(p, pz["grosor"]))
+            ancho = 2 * comun.desplazamiento(k, j)
+            if ancho < -1e-9:
+                sin_comprobar.append(pz["nombre"])     # compensar_kerf solo agranda
+                continue
+            cara = despiece_2d.compensar_kerf(cara, ancho, pz["id"], []) if ancho > 1e-9 else cara
             m = pz["hoja"]["matriz"]
             t2 = despiece_2d.T2(((m[0][0], m[0][1]), (m[1][0], m[1][1])), (m[0][3], m[1][3]))
             colocada = despiece_2d.transformar_cara(cara, t2)
@@ -224,6 +231,9 @@ def validar_svg(inf, man, formas):
             if abs(abs(a) - ext[2]) > max(0.5, 0.002 * ext[2]) or err_c > 0.05:
                 inf.errores.append(f"{pz['nombre']}: el contorno del SVG no coincide con la pieza "
                                    f"(área {abs(a):.2f} vs {ext[2]:.2f}, centro a {err_c:.3f} mm)")
+    if sin_comprobar:
+        inf.avisos.append(f"svg: {len(sin_comprobar)} contornos sin comparar con OCC (el juego pasa del "
+                          f"doble del kerf: las piezas encogen)")
     faltan = [por_id[i]["nombre"] for i in por_id if i not in vistos]
     repetidas = [por_id[i]["nombre"] for i, hs in vistos.items() if len(hs) > 1]
     inf.check(not faltan and not repetidas, f"las {len(por_id)} piezas están en exactamente una hoja",

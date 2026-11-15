@@ -54,7 +54,7 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 |---|---|
 | `modelos/` | Modelos de FreeCAD (1.1.x), uno por elemento: `castillo.FCStd` (el principal) y `banco`, `mesa`, `silla`, `abrevadero`, `parapeto`, `ariete`. Binarios (zip); los cambios se versionan con commits pequeños y descriptivos. |
 | `pedidos/` | Pedidos de corte (`elemento cantidad` por línea). `completo.txt` es el que corta y documenta el build. |
-| `laser.ini` | Cortadora y tablero: kerf (general y por grosor), tamaño del tablero, margen y separación. Solo los usa el corte (`cortar.py`): cambiarlos no rehace ningún despiece. |
+| `laser.ini` | Cortadora y tablero: kerf y juego de las juntas (generales y por grosor), tamaño del tablero, margen y separación. Solo los usa el corte (`cortar.py`): cambiarlos no rehace ningún despiece. |
 | `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
 | `referencias/` | Imágenes de estilo (ver arriba) y fotos de las plantillas dibujadas a mano (`piedras*/`, `madera*/`, `suelos*/`, tarea 8). |
 | `scripts/` | Build automático (ver «Build»). |
@@ -75,9 +75,9 @@ scripts/
     secuencia_montaje.py  5. orden de montaje y direcciones de inserción (también para la escena del build)
     render_pasos.py       6. imágenes de los pasos (Blender)
     instrucciones.py      7. PDF de instrucciones del elemento
-  cortar.py             SVG de corte de un pedido (python3, sin FreeCAD): kerf, nesting, capas, resumen,
-                        pruebas de kerf y copia de las instrucciones de cada elemento
-  kerf.py               compensación del kerf en los polígonos de corte (sin FreeCAD)
+  cortar.py             SVG de corte de un pedido (python3, sin FreeCAD): kerf y juego, nesting, capas,
+                        resumen, pruebas de encaje y copia de las instrucciones de cada elemento
+  kerf.py               desplazamiento de los polígonos de corte (kerf y juego; sin FreeCAD)
   nesting.py            MaxRects, texto de trazo de los números y escritura de los SVG (sin FreeCAD)
   crear_accesorios.py   banco, abrevadero, mesa y silla: una unidad por modelo (idempotente)
   crear_playmobil.py    figuras Playmobil de referencia (no se fabrican)
@@ -132,8 +132,9 @@ Cortar solo algunos elementos (sin documentación ni validación completa):
 python3 scripts/cortar.py castillo silla=2 ariete=3          # → out/corte/castillo-silla2-ariete3/
 python3 scripts/cortar.py silla=8 banco=6 --hoja 600x400 --nombre feria
 python3 scripts/cortar.py --pedido pedidos/completo.txt --margen 8 --separacion 6
-python3 scripts/cortar.py silla --kerf 0.12                  # → out/corte/silla-kerf0.12/
-python3 scripts/cortar.py silla --kerf 0.10,0.15,0.20 --hoja 300x200   # prueba de kerf
+python3 scripts/cortar.py silla --juego 0,0.05,0.1,0.15 --hoja 300x200   # prueba de encaje
+python3 scripts/cortar.py silla --kerf 0 --juego 0           # para medir el kerf
+python3 scripts/cortar.py silla --juego 0.05                 # → out/corte/silla-juego0.05/
 python3 scripts/despiece.py --estado                         # qué despieces están al día
 python3 scripts/despiece.py silla                            # rehacer el despiece de un elemento
 ```
@@ -142,24 +143,38 @@ python3 scripts/despiece.py silla                            # rehacer el despie
 modelo ha cambiado, rehace solo ese (con `--sin-actualizar`, falla). Lo
 demás (nesting, SVG con grabado, cara B, versión vectorial, comprobación de
 que cada pieza está una vez y dentro del área útil, `resumen.txt` con
-tableros, piezas y comprados) es Python puro y tarda segundos. Kerf y
-tablero salen de `laser.ini` (no del modelo: son de la máquina, no del
-diseño); `--kerf`, `--hoja`, `--margen` y `--separacion` los cambian para un
-corte. Si una pareja de corte común no cabe en el tablero, sus piezas van
+tableros, piezas y comprados) es Python puro y tarda segundos. Kerf, juego
+y tablero salen de `laser.ini` (no del modelo: son de la máquina y del
+encaje, no del diseño); `--kerf`, `--juego`, `--hoja`, `--margen` y
+`--separacion` los cambian para un corte. Si una pareja de corte común no cabe en el tablero, sus piezas van
 sueltas.
 
-**Pruebas de kerf**: el despiece guarda las piezas a su medida y `cortar.py`
-compensa el kerf al hacer los SVG (`kerf.py`), así que probar otro kerf no
-rehace nada (menos de 1 s). Con varios valores (`--kerf 0.10,0.15,0.20`) el
-pedido se repite con cada uno; cada copia va junta en el tablero (un bloque
-por copia y grosor, lo más cuadrado posible y separado de los demás) con su
-kerf grabado debajo (`K0.15`), y `resumen.txt` lista las piezas con su kerf.
-La silla es buena probeta para 3 mm: 4 piezas pequeñas y 5 juntas, todas
-compensadas (sin corte común). Para medir el kerf real: `--kerf 0`, cortar y
-medir una cota exterior con el calibre (kerf = medida del modelo − medida
-real); el valor bueno se pone en `laser.ini` (`kerf`, o `kerf_<grosor>` si
-cambia con el grosor de la madera). La holgura de las juntas (`Laser.Holgura`)
-sí es del diseño: cambiarla rehace las juntas.
+**Kerf y juego**: el modelo no lleva holgura (`Laser.Holgura` = 0: cada
+mortaja mide lo mismo que su lengüeta) y el despiece guarda las piezas a su
+medida. `cortar.py` desplaza cada contorno `kerf/2 − juego/4` hacia fuera de
+la pieza (`comun.desplazamiento`, `kerf.py`): `kerf` es lo que quema la
+máquina (medido) y `juego`, cuánto más ancha que su lengüeta sale cada
+mortaja o muesca. Todas las piezas salen `juego/4` más pequeñas por lado y
+sus huecos `juego/4` más grandes; a lo ancho de la lengüeta (que también se
+corta) el juego es `juego`; en el grosor de la madera (que no se corta),
+`juego/2` más lo que el tablero sea más fino que el modelo (medir los
+tableros y poner el grosor real en `Madera`). Un error en el kerf cuenta
+doble: juego real = `juego` + 2 × (kerf real − `kerf`). Las parejas de
+corte común no se desplazan: su juego es 2 × kerf real, sea cual sea `juego`.
+Los alojamientos de comprados y las rendijas de puertas y puente llevan sus
+propias holguras en el diseño, y además crecen `juego/2`.
+
+**Pruebas**: probar otro kerf o juego no rehace nada (menos de 1 s). Con
+varios valores (`--juego 0,0.05,0.1,0.15`, o `--kerf …`; uno solo de los
+dos) el pedido se repite con cada uno; cada copia va junta en el tablero (un
+bloque por copia y grosor, lo más cuadrado posible y separado de los demás)
+con su valor grabado debajo (`J0.05`, `K0.15`), y `resumen.txt` lista las
+piezas con su valor. La silla es buena probeta para 3 mm: 4 piezas pequeñas
+y 5 juntas, todas desplazadas (sin corte común). Primero el kerf: `--kerf 0
+--juego 0`, cortar y medir una cota exterior con el calibre (kerf = medida
+del modelo − medida real) y ponerlo en `laser.ini`; después el encaje, con
+una prueba de juego. `kerf_<grosor>` y `juego_<grosor>` para lo que cambie
+con el grosor de la madera.
 
 Build completo (despiece de todo, corte del pedido completo y documentación):
 
@@ -358,7 +373,7 @@ Estado: **implementado** en `scripts/juntas.py`. Cómo funciona:
   cada contacto (cara de A coplanaria y opuesta a un canto de B) se divide
   la zona de contacto en un nº impar de segmentos de ~`AnchoDiente`; los
   impares son lengüetas de B que atraviesan A (mortaja pasante en A con
-  `Holgura`). En el borde de A salen muescas (peine de esquina); en medio,
+  `Holgura`, que es 0: el juego lo pone el corte, ver «Kerf y juego»). En el borde de A salen muescas (peine de esquina); en medio,
   ranuras (tab-and-slot).
 - Solo se usan los tramos donde el contacto cubre todo el grosor de B, para
   que la lengüeta sea un prisma cortable.
@@ -377,9 +392,9 @@ Script `scripts/juntas.py` ejecutable con `freecadcmd`:
   intersección de sólidos) y generar dientes y ranuras alternados a lo largo
   de la arista común.
 - Parámetros en un nuevo VarSet `Laser`: `AnchoDiente`, `DienteMin`,
-  `Holgura`, `AlturaTexto`, `CorteComun` (bool). Los del corte (kerf y
-  tablero: 900 × 600, margen 5, separación 5) están en `laser.ini`, no en el
-  modelo; `preparar.py` quita del VarSet los antiguos `Kerf`, `AnchoHoja`,
+  `Holgura` (0), `AlturaTexto`, `CorteComun` (bool). Los del corte (kerf,
+  juego y tablero: 900 × 600, margen 5, separación 5) están en `laser.ini`, no
+  en el modelo; `preparar.py` quita del VarSet los antiguos `Kerf`, `AnchoHoja`,
   `AltoHoja`, `MargenHoja` y `SeparacionPiezas`.
 - Compensación de kerf y holgura para encaje a presión sin romper la madera.
 - Las placas originales **no se modifican**: se generan objetos derivados
@@ -397,9 +412,10 @@ el nesting y los SVG en `scripts/cortar.py` (Python puro, por pedido):
 
 - Perfil = corte de la pieza por su plano medio; arcos discretizados con
   error ≤ 0,01 mm.
-- Kerf (`laser.ini` o `--kerf`; puede ser distinto por grosor): lo compensa
-  `cortar.py` con `kerf.py` (Python puro): el contorno exterior crece
-  `kerf/2` y los huecos encogen, con esquinas vivas (achaflanadas si el
+- Kerf y juego (`laser.ini`, `--kerf`, `--juego`; pueden ser distintos por
+  grosor): `cortar.py` desplaza cada contorno con `kerf.py` (Python puro)
+  `kerf/2 − juego/4` hacia fuera de la pieza (el exterior crece y los
+  huecos encogen; ver «Kerf y juego» en Build), con esquinas vivas (achaflanadas si el
   inglete pasa de 10 veces el desplazamiento) y quitando las aristas que
   desaparecen. Si al crecer se cierra un paso más estrecho que el kerf (en
   la `Base` hay mortajas que tocan por una esquina, 0,1 × 0,1 mm, una muesca
@@ -409,15 +425,16 @@ el nesting y los SVG en `scripts/cortar.py` (Python puro, por pedido):
   kerf queda en dos. Si aun así no sale (un hueco más estrecho que el kerf),
   ese contorno se corta sin compensar, con aviso. `validar.py`
   compara cada contorno con el mismo desplazamiento hecho con OCC
-  (`despiece_2d.compensar_kerf`). El kerf de cada pieza va en el manifiesto
-  y en `corte.json` (`kerf`).
+  (`despiece_2d.compensar_kerf`). El kerf y el juego de cada pieza van en el
+  manifiesto y en `corte.json` (`kerf`, `juego`).
 - **Corte común**: solo por parejas (sin cadenas A–B–C), en peines de
   esquina entre piezas del mismo grosor, sin necesidad de voltear ninguna
   pieza y si el conjunto no desperdicia mucho tablero. El borde compartido
   es exactamente el contorno de las lengüetas de B (A recupera la franja y
-  la holgura). Esas dos piezas **no llevan compensación de kerf** (las
-  unidades de pareja no se desplazan): la junta
-  queda floja en ~`Kerf` → se encola (lo indica el PDF). Cada pieza de una
+  la holgura). Esas dos piezas **no llevan compensación de kerf ni juego**
+  (las unidades de pareja no se desplazan): la junta queda floja en 2 ×
+  kerf real en total (el láser se come medio kerf de cada lado del borde
+  compartido) → se encola (lo indica el PDF). Cada pieza de una
   pareja tiene también su unidad suelta de reserva: si la pareja no cabe en
   el tablero pedido, `cortar.py` usa las sueltas (con aviso).
 - **Unidad de nesting** = pieza suelta o pareja, con sus trayectorias en orden

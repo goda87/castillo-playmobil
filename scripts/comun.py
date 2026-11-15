@@ -99,9 +99,10 @@ DIR_GALERIA = os.environ.get("CASTILLO_GALERIA", os.path.join(FUENTE_WEB, "galer
 
 # Valores por defecto del VarSet `Laser` (se crean en el modelo si faltan): lo que
 # cambia el diseño de las juntas y de los números. Lo que solo cambia el corte
-# (kerf, tablero) está en laser.ini.
+# (kerf, juego de las juntas, tablero) está en laser.ini.
 PARAMETROS_LASER = {
-    "Holgura": (0.1, "Holgura total de las mortajas respecto a la lengüeta (mm)"),
+    "Holgura": (0.0, "Holgura de las mortajas en el diseño (mm). Normalmente 0: el juego de las "
+                     "juntas lo da `juego` en laser.ini, al cortar"),
     "AnchoDiente": (15.0, "Ancho objetivo de cada diente de la junta (mm)"),
     "DienteMin": (4.0, "Ancho mínimo de diente (mm)"),
     "AlturaTexto": (4.0, "Altura de los números de pieza grabados (mm)"),
@@ -115,6 +116,7 @@ OBSOLETOS_LASER = ["Kerf", "AnchoHoja", "AltoHoja", "MargenHoja", "SeparacionPie
 LASER_INI = os.path.join(RAIZ, "laser.ini")
 PARAMETROS_CORTE = {          # nombre en el manifiesto: (sección, clave, por defecto)
     "Kerf": ("corte", "kerf", 0.15),
+    "Juego": ("corte", "juego", 0.1),
     "AnchoHoja": ("tablero", "ancho", 900.0),
     "AltoHoja": ("tablero", "alto", 600.0),
     "MargenHoja": ("tablero", "margen", 5.0),
@@ -123,35 +125,42 @@ PARAMETROS_CORTE = {          # nombre en el manifiesto: (sección, clave, por d
 # Kerf máximo admitido: los números de pieza se colocan a ≥ 1 mm + KERF_MAX/2 de la
 # pieza a su medida, así quedan a ≥ 1 mm del corte con cualquier kerf hasta este.
 KERF_MAX = 0.5
+JUEGO_MAX = 1.0
 
 
 def leer_laser(ruta=None):
-    """Parámetros del corte de laser.ini: Kerf, AnchoHoja, AltoHoja, MargenHoja,
-    SeparacionPiezas y KerfGrosor ({"4": 0.18}: kerf de un grosor concreto)."""
+    """Parámetros del corte de laser.ini: Kerf, Juego, AnchoHoja, AltoHoja, MargenHoja,
+    SeparacionPiezas, y KerfGrosor y JuegoGrosor ({"4": 0.18}: el de un grosor concreto)."""
     import configparser
     ruta = ruta or LASER_INI
+    nombre_ini = os.path.relpath(ruta, RAIZ)
     ini = configparser.ConfigParser(inline_comment_prefixes=("#", ";"))
     if os.path.exists(ruta):
         ini.read(ruta, encoding="utf-8")
+
+    def numero(seccion, clave, texto):
+        try:
+            return float(texto.replace(",", "."))
+        except ValueError:
+            raise SystemExit(f"{nombre_ini}: [{seccion}] {clave} = {texto} no es un número")
+
     p = {}
     for nombre, (seccion, clave, defecto) in PARAMETROS_CORTE.items():
         texto = ini.get(seccion, clave, fallback=None)
-        try:
-            p[nombre] = float(texto.replace(",", ".")) if texto else defecto
-        except ValueError:
-            raise SystemExit(f"{os.path.relpath(ruta, RAIZ)}: [{seccion}] {clave} = {texto} no es un número")
-    p["KerfGrosor"] = {}
+        p[nombre] = numero(seccion, clave, texto) if texto else defecto
+    p["KerfGrosor"], p["JuegoGrosor"] = {}, {}
     if ini.has_section("corte"):
         for clave, texto in ini.items("corte"):
-            m = re.fullmatch(r"kerf_(\d+(?:[.,]\d+)?)", clave)
+            m = re.fullmatch(r"(kerf|juego)_(\d+(?:[.,]\d+)?)", clave)
             if m:
-                try:
-                    p["KerfGrosor"][f"{float(m.group(1).replace(',', '.')):g}"] = float(texto.replace(",", "."))
-                except ValueError:
-                    raise SystemExit(f"{os.path.relpath(ruta, RAIZ)}: [corte] {clave} = {texto} no es un número")
+                grosor = f"{float(m.group(2).replace(',', '.')):g}"
+                p["KerfGrosor" if m.group(1) == "kerf" else "JuegoGrosor"][grosor] = numero("corte", clave, texto)
     for k in [p["Kerf"]] + list(p["KerfGrosor"].values()):
         if not 0 <= k <= KERF_MAX:
-            raise SystemExit(f"{os.path.relpath(ruta, RAIZ)}: kerf {k:g} fuera de 0–{KERF_MAX:g} mm")
+            raise SystemExit(f"{nombre_ini}: kerf {k:g} fuera de 0–{KERF_MAX:g} mm")
+    for j in [p["Juego"]] + list(p["JuegoGrosor"].values()):
+        if not 0 <= j <= JUEGO_MAX:
+            raise SystemExit(f"{nombre_ini}: juego {j:g} fuera de 0–{JUEGO_MAX:g} mm")
     return p
 
 
@@ -160,11 +169,28 @@ def kerf_de(p, grosor):
     return p.get("KerfGrosor", {}).get(f"{grosor:g}", p["Kerf"])
 
 
-def texto_kerf(p):
-    """«0.15 mm» o «0.15 mm (4 mm: 0.18)», para resúmenes y la web."""
-    extra = ", ".join(f"{g} mm: {k:g}" for g, k in sorted(p.get("KerfGrosor", {}).items(),
-                                                           key=lambda gk: float(gk[0])))
-    return f"{p['Kerf']:g} mm" + (f" ({extra})" if extra else "")
+def juego_de(p, grosor):
+    """Juego de las juntas en la madera de `grosor` mm: el de su grosor o el general."""
+    return p.get("JuegoGrosor", {}).get(f"{grosor:g}", p.get("Juego", 0.0))
+
+
+def desplazamiento(kerf, juego):
+    """Cuánto se desplaza cada contorno al cortar (mm; hacia fuera de la pieza): kerf/2
+    para que salga a su medida, menos juego/4 para que cada lengüeta adelgace juego/4 por
+    lado y cada mortaja engorde otro tanto: juego total = `juego`."""
+    return kerf / 2 - juego / 4
+
+
+def texto_kerf(p, partes=("kerf", "juego")):
+    """«kerf 0.15 mm, juego 0.1 mm» (con lo de cada grosor si lo hay), para resúmenes y la web."""
+    textos = []
+    for que in partes:
+        clave = que.capitalize()
+        extra = ", ".join(f"{g} mm: {v:g}" for g, v in sorted(p.get(clave + "Grosor", {}).items(),
+                                                             key=lambda gv: float(gv[0])))
+        textos.append(f"{que} {p.get(clave, 0):g} mm" + (f" ({extra})" if extra else ""))
+    return ", ".join(textos)
+
 
 # Valores por defecto del VarSet `Silleria` (trama de piedra grabada, tarea 8):
 # nombre: (valor, tipo de propiedad, ayuda).

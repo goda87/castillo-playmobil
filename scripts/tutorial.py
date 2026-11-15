@@ -670,8 +670,9 @@ CASTILLO_ELEMENTO=silla freecadcmd scripts/preparar.py   # un juguete suelto (lo
 extrusión), <code>Grabado</code>, <code>Desmontable</code> (solo <i>FachadaIzquierda</i>), <code>PasoMontaje</code>,
 <code>NotaMontaje</code>. No sobrescribe lo que ya exista. También se puede lanzar desde la GUI:
 <span class="cmd">Macro → Macros…</span> → <code>scripts/etiquetar.py</code> (etiqueta el documento activo; guárdalo tú).</li>
-<li>Crea el VarSet <b>Laser</b> (ancho de diente, holgura, altura de los números…). El kerf y el tamaño
-del tablero no son del diseño: están en <code>laser.ini</code> y los usa el corte.</li>
+<li>Crea el VarSet <b>Laser</b> (ancho de diente, altura de los números…; la holgura queda a 0). El kerf,
+el juego de las juntas y el tamaño del tablero no son del diseño: están en <code>laser.ini</code> y los usa el
+corte.</li>
 <li><b>Genera las puertas practicables</b> a partir de los huecos reales de las paredes (grupo <i>Puertas</i>,
 {len(puertas)} objetos). Si cambias un hueco o los VarSets <i>Puertas</i>, <i>ImanPuerta</i> o <i>Bisagra</i>, basta
 con volver a ejecutarlo. No edites a mano esos objetos: se sobrescriben.</li>
