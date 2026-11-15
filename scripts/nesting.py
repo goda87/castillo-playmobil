@@ -97,12 +97,13 @@ GLIFOS = {
     "X": [[(0, 0), (0.6, 1)], [(0, 1), (0.6, 0)]],
     "Y": [[(0, 1), (0.3, 0.5), (0.6, 1)], [(0.3, 0.5), (0.3, 0)]],
     "Z": [[(0, 1), (0.6, 1), (0, 0), (0.6, 0)], [(0.15, 0.5), (0.45, 0.5)]],
+    ".": [[(0.25, 0), (0.35, 0), (0.35, 0.1), (0.25, 0.1), (0.25, 0)]],
 }
 AVANCE = 0.9
 
 
 def trazos_texto(texto, altura):
-    """Polilíneas del texto (cifras y letras A–Z) con la altura dada; y su ancho."""
+    """Polilíneas del texto (cifras, letras A–Z y punto) con la altura dada; y su ancho."""
     trazos, x = [], 0.0
     for ch in str(texto).upper():
         if ch not in GLIFOS:

@@ -52,7 +52,7 @@ import comun  # noqa: E402
 import despiece_2d  # noqa: E402
 import fc_comun  # noqa: E402
 
-RANGO_TIPO = {"numero": 0, "hueco": 1, "compartido": 2, "exterior": 3}
+RANGO_TIPO = {"rotulo": 0, "numero": 0, "hueco": 1, "compartido": 2, "exterior": 3}
 
 
 class Informe:
@@ -212,7 +212,8 @@ def validar_svg(inf, man, formas):
             if pz["hoja"]["corte_comun"]:
                 continue
             cara = despiece_2d.cara_perfil(formas[pz["id"]], pz["grosor"])
-            cara = despiece_2d.compensar_kerf(cara, p["Kerf"], pz["id"], []) if p["Kerf"] > 0 else cara
+            k = pz.get("kerf", comun.kerf_de(p, pz["grosor"]))    # el corte lo compensa con kerf.py
+            cara = despiece_2d.compensar_kerf(cara, k, pz["id"], []) if k > 0 else cara
             m = pz["hoja"]["matriz"]
             t2 = despiece_2d.T2(((m[0][0], m[0][1]), (m[1][0], m[1][1])), (m[0][3], m[1][3]))
             colocada = despiece_2d.transformar_cara(cara, t2)

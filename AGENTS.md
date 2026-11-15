@@ -54,6 +54,7 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 |---|---|
 | `modelos/` | Modelos de FreeCAD (1.1.x), uno por elemento: `castillo.FCStd` (el principal) y `banco`, `mesa`, `silla`, `abrevadero`, `parapeto`, `ariete`. Binarios (zip); los cambios se versionan con commits pequeños y descriptivos. |
 | `pedidos/` | Pedidos de corte (`elemento cantidad` por línea). `completo.txt` es el que corta y documenta el build. |
+| `laser.ini` | Cortadora y tablero: kerf (general y por grosor), tamaño del tablero, margen y separación. Solo los usa el corte (`cortar.py`): cambiarlos no rehace ningún despiece. |
 | `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
 | `referencias/` | Imágenes de estilo (ver arriba) y fotos de las plantillas dibujadas a mano (`piedras*/`, `madera*/`, `suelos*/`, tarea 8). |
 | `scripts/` | Build automático (ver «Build»). |
@@ -69,13 +70,14 @@ scripts/
   despiece.py           despiece de cada elemento, con caché (lanza los cuatro pasos siguientes)
     preparar.py           1. crea el modelo si falta, copia los VarSets compartidos, etiqueta y regenera
     juntas.py             2. juntas de peine
-    despiece_2d.py        3. perfiles 2D, kerf, números de pieza, corte común, zonas de grabado
+    despiece_2d.py        3. perfiles 2D a su medida, números de pieza, corte común, zonas de grabado
     grabado.py            4. trama grabada con los dibujos hechos a mano (python3 + PIL + potrace)
     secuencia_montaje.py  5. orden de montaje y direcciones de inserción (también para la escena del build)
     render_pasos.py       6. imágenes de los pasos (Blender)
     instrucciones.py      7. PDF de instrucciones del elemento
-  cortar.py             SVG de corte de un pedido (python3, sin FreeCAD): nesting, capas, resumen y
-                        copia de las instrucciones de cada elemento
+  cortar.py             SVG de corte de un pedido (python3, sin FreeCAD): kerf, nesting, capas, resumen,
+                        pruebas de kerf y copia de las instrucciones de cada elemento
+  kerf.py               compensación del kerf en los polígonos de corte (sin FreeCAD)
   nesting.py            MaxRects, texto de trazo de los números y escritura de los SVG (sin FreeCAD)
   crear_accesorios.py   banco, abrevadero, mesa y silla: una unidad por modelo (idempotente)
   crear_playmobil.py    figuras Playmobil de referencia (no se fabrican)
@@ -130,6 +132,8 @@ Cortar solo algunos elementos (sin documentación ni validación completa):
 python3 scripts/cortar.py castillo silla=2 ariete=3          # → out/corte/castillo-silla2-ariete3/
 python3 scripts/cortar.py silla=8 banco=6 --hoja 600x400 --nombre feria
 python3 scripts/cortar.py --pedido pedidos/completo.txt --margen 8 --separacion 6
+python3 scripts/cortar.py silla --kerf 0.12                  # → out/corte/silla-kerf0.12/
+python3 scripts/cortar.py silla --kerf 0.10,0.15,0.20 --hoja 300x200   # prueba de kerf
 python3 scripts/despiece.py --estado                         # qué despieces están al día
 python3 scripts/despiece.py silla                            # rehacer el despiece de un elemento
 ```
@@ -138,10 +142,24 @@ python3 scripts/despiece.py silla                            # rehacer el despie
 modelo ha cambiado, rehace solo ese (con `--sin-actualizar`, falla). Lo
 demás (nesting, SVG con grabado, cara B, versión vectorial, comprobación de
 que cada pieza está una vez y dentro del área útil, `resumen.txt` con
-tableros, piezas y comprados) es Python puro y tarda segundos. El tablero
-por defecto es el del VarSet `Laser` (`AnchoHoja` × `AltoHoja`, `MargenHoja`,
-`SeparacionPiezas`); `--hoja`, `--margen` y `--separacion` lo cambian. Si una
-pareja de corte común no cabe en el tablero, sus piezas van sueltas.
+tableros, piezas y comprados) es Python puro y tarda segundos. Kerf y
+tablero salen de `laser.ini` (no del modelo: son de la máquina, no del
+diseño); `--kerf`, `--hoja`, `--margen` y `--separacion` los cambian para un
+corte. Si una pareja de corte común no cabe en el tablero, sus piezas van
+sueltas.
+
+**Pruebas de kerf**: el despiece guarda las piezas a su medida y `cortar.py`
+compensa el kerf al hacer los SVG (`kerf.py`), así que probar otro kerf no
+rehace nada (menos de 1 s). Con varios valores (`--kerf 0.10,0.15,0.20`) el
+pedido se repite con cada uno; cada copia va junta en el tablero (un bloque
+por copia y grosor, lo más cuadrado posible y separado de los demás) con su
+kerf grabado debajo (`K0.15`), y `resumen.txt` lista las piezas con su kerf.
+La silla es buena probeta para 3 mm: 4 piezas pequeñas y 5 juntas, todas
+compensadas (sin corte común). Para medir el kerf real: `--kerf 0`, cortar y
+medir una cota exterior con el calibre (kerf = medida del modelo − medida
+real); el valor bueno se pone en `laser.ini` (`kerf`, o `kerf_<grosor>` si
+cambia con el grosor de la madera). La holgura de las juntas (`Laser.Holgura`)
+sí es del diseño: cambiarla rehace las juntas.
 
 Build completo (despiece de todo, corte del pedido completo y documentación):
 
@@ -177,6 +195,7 @@ coincide; cada paso se vuelve a mirar después del anterior, así que si
 `preparar` se repite pero no cambia el modelo, las juntas no se rehacen.
 Los cambios en `comun.py` no cuentan: si se toca allí algo que
 cambie el despiece (TRAMAS, parámetros por defecto), `despiece.py --forzar`.
+`laser.ini` tampoco: el despiece no depende del láser ni del tablero.
 El despiece del castillo tarda ~20 min (12 las juntas, 4 el montaje); el
 de los demás, segundos. `despiece.py --sin-instrucciones` hace solo lo que
 necesita el corte.
@@ -357,9 +376,11 @@ Script `scripts/juntas.py` ejecutable con `freecadcmd`:
 - Detectar qué placas `Laser` se tocan (caras coplanares en contacto /
   intersección de sólidos) y generar dientes y ranuras alternados a lo largo
   de la arista común.
-- Parámetros en un nuevo VarSet `Laser`: `Kerf`, `AnchoDiente`,
-  `Holgura`, margen en extremos, `AnchoHoja` (900), `AltoHoja` (600),
-  `MargenHoja` (5), `SeparacionPiezas`, `CorteComun` (bool).
+- Parámetros en un nuevo VarSet `Laser`: `AnchoDiente`, `DienteMin`,
+  `Holgura`, `AlturaTexto`, `CorteComun` (bool). Los del corte (kerf y
+  tablero: 900 × 600, margen 5, separación 5) están en `laser.ini`, no en el
+  modelo; `preparar.py` quita del VarSet los antiguos `Kerf`, `AnchoHoja`,
+  `AltoHoja`, `MargenHoja` y `SeparacionPiezas`.
 - Compensación de kerf y holgura para encaje a presión sin romper la madera.
 - Las placas originales **no se modifican**: se generan objetos derivados
   (p. ej. `<Pieza>_Corte`) para que el diseño siga siendo editable.
@@ -370,19 +391,32 @@ Script `scripts/juntas.py` ejecutable con `freecadcmd`:
 ### 3. Exportación del plot de corte a SVG
 
 Estado: **implementado** en dos partes: lo que no depende del tablero va en
-el despiece de cada elemento (`scripts/despiece_2d.py`: perfiles, kerf,
-números, corte común, zonas de grabado → `unidades.json`) y el nesting y los
-SVG en `scripts/cortar.py` (Python puro, por pedido):
+el despiece de cada elemento (`scripts/despiece_2d.py`: perfiles a su
+medida, números, corte común, zonas de grabado → `unidades.json`) y el kerf,
+el nesting y los SVG en `scripts/cortar.py` (Python puro, por pedido):
 
 - Perfil = corte de la pieza por su plano medio; arcos discretizados con
   error ≤ 0,01 mm.
-- Kerf: el contorno crece `Kerf/2` y los huecos encogen (esquinas vivas;
-  si OCC falla, redondeadas).
+- Kerf (`laser.ini` o `--kerf`; puede ser distinto por grosor): lo compensa
+  `cortar.py` con `kerf.py` (Python puro): el contorno exterior crece
+  `kerf/2` y los huecos encogen, con esquinas vivas (achaflanadas si el
+  inglete pasa de 10 veces el desplazamiento) y quitando las aristas que
+  desaparecen. Si al crecer se cierra un paso más estrecho que el kerf (en
+  la `Base` hay mortajas que tocan por una esquina, 0,1 × 0,1 mm, una muesca
+  del borde: son parte del contorno exterior), el contorno desplazado se
+  cruza consigo mismo: se parte en lazos por los cruces y lo que queda
+  encerrado se corta como hueco; un hueco con un cuello más estrecho que el
+  kerf queda en dos. Si aun así no sale (un hueco más estrecho que el kerf),
+  ese contorno se corta sin compensar, con aviso. `validar.py`
+  compara cada contorno con el mismo desplazamiento hecho con OCC
+  (`despiece_2d.compensar_kerf`). El kerf de cada pieza va en el manifiesto
+  y en `corte.json` (`kerf`).
 - **Corte común**: solo por parejas (sin cadenas A–B–C), en peines de
   esquina entre piezas del mismo grosor, sin necesidad de voltear ninguna
   pieza y si el conjunto no desperdicia mucho tablero. El borde compartido
   es exactamente el contorno de las lengüetas de B (A recupera la franja y
-  la holgura). Esas dos piezas **no llevan compensación de kerf**: la junta
+  la holgura). Esas dos piezas **no llevan compensación de kerf** (las
+  unidades de pareja no se desplazan): la junta
   queda floja en ~`Kerf` → se encola (lo indica el PDF). Cada pieza de una
   pareja tiene también su unidad suelta de reserva: si la pareja no cabe en
   el tablero pedido, `cortar.py` usa las sueltas (con aviso).
@@ -397,7 +431,9 @@ SVG en `scripts/cortar.py` (Python puro, por pedido):
   dentro de un hueco de la propia pieza (ventana, ranura… que se desecha);
   si no cabe, junto a la pieza en un hueco libre de su rectángulo; si
   tampoco, en una franja de ~7 mm reservada debajo de ella. Siempre a
-  ≥ 1 mm del corte. `validar.py` comprueba que ningún trazo cae sobre una
+  ≥ 1 mm del corte: el despiece lo coloca a ≥ 1 mm + `comun.KERF_MAX`/2
+  (0,25 mm) de la pieza a su medida, y el kerf no puede pasar de
+  `KERF_MAX` (0,5 mm). `validar.py` comprueba que ningún trazo cae sobre una
   pieza y que cada pieza tiene su número.
 - **Piezas iguales comparten número**: mismo grosor y mismo perfil 2D (ya
   con juntas), comparando girado y volteado (diferencia de área
@@ -431,8 +467,9 @@ Requisitos originales (exportación a SVG):
 - Distribuir las piezas en hojas (nesting; empezar con rectángulos
   envolventes, permitir giros de 90°); una hoja = un SVG en
   `out/svg/<grosor>mm_hoja<N>.svg`. Entre piezas que no comparten línea
-  de corte, **al menos 5 mm** (`SeparacionPiezas`; si el VarSet tiene un
-  valor menor, los scripts usan `comun.SEPARACION_MINIMA` = 5 mm y avisan).
+  de corte, **al menos 5 mm** (`separacion` de `laser.ini`; si allí o en
+  `--separacion` hay un valor menor, se usa `comun.SEPARACION_MINIMA` = 5 mm
+  con aviso).
   `validar.py` mide la distancia real entre líneas de corte.
 - **Corte común (common-line cutting)**: las piezas unidas por junta de
   peine tienen perfiles complementarios (los dientes de una son las ranuras

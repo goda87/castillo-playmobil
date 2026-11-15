@@ -6,6 +6,9 @@ Elemento = CASTILLO_ELEMENTO (por defecto `castillo`), fichero modelos/<elemento
 - Copia los VarSets compartidos (`comun.COMPARTIDOS`: Madera, Laser, tramas…)
   desde el castillo: se editan allí. Añade lo que falte y sobrescribe los
   valores distintos (avisando).
+- Quita del VarSet `Laser` los parámetros del corte que ahora están en
+  laser.ini (`comun.OBSOLETOS_LASER`: kerf y tablero), avisando si su valor
+  no era el de laser.ini.
 - Etiqueta las piezas nuevas (ver etiquetar.py).
 - Castillo: crea los VarSets `Laser`, `Silleria`, `Tablazon` y `Suelos` si no
   existen (o les añade los parámetros que falten), regenera las puertas a partir
@@ -36,6 +39,25 @@ import fc_comun  # noqa: E402
 EXTRA_COMPARTIDOS = {"silla": ["Playmobil"], "ariete": ["Hembrilla"]}
 
 
+def quitar_obsoletos_laser(vs, log=print):
+    """Quita del VarSet Laser lo que ahora está en laser.ini (no cambia el diseño)."""
+    cambios = 0
+    laser = None
+    for nombre in comun.OBSOLETOS_LASER:
+        if vs is None or nombre not in vs.PropertiesList:
+            continue
+        laser = laser or comun.leer_laser()
+        val = getattr(vs, nombre)
+        val = float(val.Value) if hasattr(val, "Value") else float(val)
+        seccion, clave, _ = comun.PARAMETROS_CORTE[nombre]
+        if abs(val - laser[nombre]) > 1e-9:
+            log(f"  AVISO: Laser.{nombre} = {val:g} ya no se usa: el corte usa [{seccion}] {clave} = "
+                f"{laser[nombre]:g} de laser.ini (cámbialo allí si hace falta)")
+        vs.removeProperty(nombre)
+        cambios += 1
+    return cambios
+
+
 def asegurar_varset_laser(doc):
     cambios = 0
     vs = fc_comun.varset(doc, "Laser")
@@ -53,7 +75,7 @@ def asegurar_varset_laser(doc):
                        "Cortar una sola vez los bordes compartidos por juntas de peine")
         vs.CorteComun = comun.CORTE_COMUN_POR_DEFECTO
         cambios += 1
-    return cambios
+    return cambios + quitar_obsoletos_laser(vs)
 
 
 def asegurar_varset(doc, nombre_vs, parametros):
@@ -99,7 +121,7 @@ def sincronizar_compartidos(doc, elemento, log=print):
                 dst.Label = nombre
                 cambios += 1
             for prop in src.PropertiesList:
-                if prop in propias:
+                if prop in propias or (nombre == "Laser" and prop in comun.OBSOLETOS_LASER):
                     continue
                 valor = getattr(src, prop)
                 if prop not in dst.PropertiesList:
@@ -113,6 +135,7 @@ def sincronizar_compartidos(doc, elemento, log=print):
                     log(f"  {nombre}.{prop}: {actual} → {valor} (se edita en castillo.FCStd)")
                     setattr(dst, prop, valor)
                     cambios += 1
+        cambios += quitar_obsoletos_laser(fc_comun.varset(doc, "Laser"), log)
         return cambios
     finally:
         App.closeDocument(castillo.Name)

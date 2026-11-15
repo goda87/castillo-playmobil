@@ -458,7 +458,7 @@ def main():
         f"{tam_legible(os.path.join(comun.DIR_WEB, zip_rel))})</a></div>"
         f"<p>Un SVG por tablero de {man['parametros']['AnchoHoja']:g} × {man['parametros']['AltoHoja']:g} mm "
         f"(unidades en mm). Rojo: corte · azul: marcado (números de pieza). Kerf "
-        f"{man['parametros']['Kerf']:g} mm. Longitud total de corte: {total_corte:.0f} m.</p>"
+        f"{comun.texto_kerf(man['parametros'])}. Longitud total de corte: {total_corte:.0f} m.</p>"
         '<div class="tabla"><table><tr><th>Tablero</th><th>Grosor</th><th>Piezas</th><th>Corte</th>'
         f"<th>Fichero</th></tr>{filas_hojas}</table></div>"
         + encabezado("Mapa de tableros", "Board layout — find each part by its number", "tableros")

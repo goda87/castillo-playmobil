@@ -97,19 +97,74 @@ MANIFIESTO = os.path.join(OUT, "manifest.json")
 FUENTE_WEB = os.path.join(RAIZ, "web")
 DIR_GALERIA = os.environ.get("CASTILLO_GALERIA", os.path.join(FUENTE_WEB, "galeria"))
 
-# Valores por defecto del VarSet `Laser` (se crean en el modelo si faltan).
+# Valores por defecto del VarSet `Laser` (se crean en el modelo si faltan): lo que
+# cambia el diseño de las juntas y de los números. Lo que solo cambia el corte
+# (kerf, tablero) está en laser.ini.
 PARAMETROS_LASER = {
-    "Kerf": (0.15, "Ancho del corte del láser (mm)"),
     "Holgura": (0.1, "Holgura total de las mortajas respecto a la lengüeta (mm)"),
     "AnchoDiente": (15.0, "Ancho objetivo de cada diente de la junta (mm)"),
     "DienteMin": (4.0, "Ancho mínimo de diente (mm)"),
-    "AnchoHoja": (900.0, "Ancho del tablero (mm)"),
-    "AltoHoja": (600.0, "Alto del tablero (mm)"),
-    "MargenHoja": (5.0, "Margen mínimo al borde del tablero (mm)"),
-    "SeparacionPiezas": (5.0, "Separación mínima entre piezas que no comparten corte (mm)"),
     "AlturaTexto": (4.0, "Altura de los números de pieza grabados (mm)"),
 }
 CORTE_COMUN_POR_DEFECTO = True
+# Parámetros que estaban en el VarSet `Laser` y ahora están en laser.ini: preparar.py
+# los quita de los modelos.
+OBSOLETOS_LASER = ["Kerf", "AnchoHoja", "AltoHoja", "MargenHoja", "SeparacionPiezas"]
+
+# Cortadora y tablero (laser.ini): no cambian ningún despiece, solo los SVG de corte.
+LASER_INI = os.path.join(RAIZ, "laser.ini")
+PARAMETROS_CORTE = {          # nombre en el manifiesto: (sección, clave, por defecto)
+    "Kerf": ("corte", "kerf", 0.15),
+    "AnchoHoja": ("tablero", "ancho", 900.0),
+    "AltoHoja": ("tablero", "alto", 600.0),
+    "MargenHoja": ("tablero", "margen", 5.0),
+    "SeparacionPiezas": ("tablero", "separacion", 5.0),
+}
+# Kerf máximo admitido: los números de pieza se colocan a ≥ 1 mm + KERF_MAX/2 de la
+# pieza a su medida, así quedan a ≥ 1 mm del corte con cualquier kerf hasta este.
+KERF_MAX = 0.5
+
+
+def leer_laser(ruta=None):
+    """Parámetros del corte de laser.ini: Kerf, AnchoHoja, AltoHoja, MargenHoja,
+    SeparacionPiezas y KerfGrosor ({"4": 0.18}: kerf de un grosor concreto)."""
+    import configparser
+    ruta = ruta or LASER_INI
+    ini = configparser.ConfigParser(inline_comment_prefixes=("#", ";"))
+    if os.path.exists(ruta):
+        ini.read(ruta, encoding="utf-8")
+    p = {}
+    for nombre, (seccion, clave, defecto) in PARAMETROS_CORTE.items():
+        texto = ini.get(seccion, clave, fallback=None)
+        try:
+            p[nombre] = float(texto.replace(",", ".")) if texto else defecto
+        except ValueError:
+            raise SystemExit(f"{os.path.relpath(ruta, RAIZ)}: [{seccion}] {clave} = {texto} no es un número")
+    p["KerfGrosor"] = {}
+    if ini.has_section("corte"):
+        for clave, texto in ini.items("corte"):
+            m = re.fullmatch(r"kerf_(\d+(?:[.,]\d+)?)", clave)
+            if m:
+                try:
+                    p["KerfGrosor"][f"{float(m.group(1).replace(',', '.')):g}"] = float(texto.replace(",", "."))
+                except ValueError:
+                    raise SystemExit(f"{os.path.relpath(ruta, RAIZ)}: [corte] {clave} = {texto} no es un número")
+    for k in [p["Kerf"]] + list(p["KerfGrosor"].values()):
+        if not 0 <= k <= KERF_MAX:
+            raise SystemExit(f"{os.path.relpath(ruta, RAIZ)}: kerf {k:g} fuera de 0–{KERF_MAX:g} mm")
+    return p
+
+
+def kerf_de(p, grosor):
+    """Kerf de la madera de `grosor` mm: el de su grosor en laser.ini o el general."""
+    return p.get("KerfGrosor", {}).get(f"{grosor:g}", p["Kerf"])
+
+
+def texto_kerf(p):
+    """«0.15 mm» o «0.15 mm (4 mm: 0.18)», para resúmenes y la web."""
+    extra = ", ".join(f"{g} mm: {k:g}" for g, k in sorted(p.get("KerfGrosor", {}).items(),
+                                                           key=lambda gk: float(gk[0])))
+    return f"{p['Kerf']:g} mm" + (f" ({extra})" if extra else "")
 
 # Valores por defecto del VarSet `Silleria` (trama de piedra grabada, tarea 8):
 # nombre: (valor, tipo de propiedad, ayuda).
@@ -172,8 +227,8 @@ PARAMETROS_SUELOS = {
                        "Variación del largo de las tablas, en fracción (0 = todas iguales)"),
     "Semilla": (1, "App::PropertyInteger", "Semilla del reparto de dibujos (mismo valor = misma trama)"),
 }
-# Mínimo obligatorio entre piezas que no comparten línea de corte: si el
-# VarSet tiene un valor menor, se usa este.
+# Mínimo obligatorio entre piezas que no comparten línea de corte: si laser.ini
+# o --separacion dicen menos, se usa este.
 SEPARACION_MINIMA = 5.0
 
 COLOR_CORTE = "#FF0000"

@@ -8,7 +8,7 @@ out/elementos/<elemento>/, que no depende del tablero ni de cuántos se corten:
   preparar   freecadcmd  crea el modelo si falta, copia los VarSets compartidos
                          del castillo, etiqueta y regenera puertas, puente o asedio
   juntas     freecadcmd  juntas de peine → piezas/*.brep|stl, manifest.json
-  perfiles   freecadcmd  perfiles 2D, kerf, números de pieza, corte común y zonas
+  perfiles   freecadcmd  perfiles 2D a su medida, números de pieza, corte común y zonas
                          de grabado → unidades.json
   grabado    python3     trama grabada de cada pieza → grabado/*.png, trazos.json, atlas.png
   montaje    freecadcmd  orden de montaje y direcciones de inserción (manifest.json)

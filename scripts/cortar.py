@@ -4,6 +4,8 @@
     python3 scripts/cortar.py castillo silla=2 ariete=3
     python3 scripts/cortar.py silla=8 banco=6 --hoja 600x400
     python3 scripts/cortar.py --pedido pedidos/completo.txt --nombre feria
+    python3 scripts/cortar.py silla --kerf 0.12
+    python3 scripts/cortar.py silla --kerf 0.10,0.15,0.20 --hoja 300x200
 
 Elementos: castillo, banco, mesa, silla, abrevadero, parapeto y ariete (ver
 comun.ELEMENTOS); `silla` solo es `silla=1`. Un fichero de pedido lleva una
@@ -12,9 +14,15 @@ línea `elemento cantidad` por elemento (# para comentarios).
 Usa el despiece ya calculado de cada elemento (out/elementos/<elemento>/, ver
 despiece.py): si falta o el modelo ha cambiado, lo rehace antes (solo el de
 ese elemento; con --sin-actualizar, falla). No necesita FreeCAD ni recalcula
-nada más: coloca las piezas en los tableros (nesting MaxRects con giros de
-90°, por grosor), escribe los SVG con su grabado y comprueba que todo queda
-dentro del área útil y que cada pieza está una vez.
+nada más: compensa el kerf, coloca las piezas en los tableros (nesting
+MaxRects con giros de 90°, por grosor), escribe los SVG con su grabado y
+comprueba que todo queda dentro del área útil y que cada pieza está una vez.
+
+Kerf y tablero salen de laser.ini (no del modelo: no cambian ningún
+despiece). --kerf, --hoja, --margen y --separacion los cambian para un corte.
+Con varios kerf (--kerf 0.10,0.15,0.20) es una prueba: el pedido se repite con
+cada uno y cada copia va junta en el tablero, con su kerf grabado debajo
+(K0.15), para comparar cómo encajan.
 
 Salida en out/corte/<nombre>/ (por defecto el nombre sale del pedido):
   svg/<grosor>mm_hoja<N>.svg        corte (rojo), números (azul) y grabado (imagen)
@@ -48,11 +56,16 @@ import time
 DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, DIR)
 import comun  # noqa: E402
+import kerf  # noqa: E402
 import nesting  # noqa: E402
 from nesting import T2  # noqa: E402
 
-TIPO_CAPA = {"numero": "marcado", "hueco": "corte", "compartido": "corte", "exterior": "corte"}
-ORDEN_TIPO = ("numero", "hueco", "compartido", "exterior")
+TIPO_CAPA = {"rotulo": "marcado", "numero": "marcado", "hueco": "corte", "compartido": "corte",
+             "exterior": "corte"}
+ORDEN_TIPO = ("rotulo", "numero", "hueco", "compartido", "exterior")
+HUECO_ROTULO = 1.5       # mm entre el bloque de una prueba de kerf y su rótulo
+HUECO_BLOQUE = 5.0       # mm libres alrededor de cada bloque (además de la separación): así
+                         # está claro de qué bloque es cada rótulo
 HUECO_CASTILLO = 80.0    # mm entre el castillo y los elementos sueltos de la escena
 HUECO_ELEMENTOS = 30.0   # mm entre elementos sueltos
 TOL = 1e-6
@@ -132,15 +145,35 @@ def cargar_despiece(elemento):
     return man
 
 
+def leer_kerfs(texto):
+    """Valores de --kerf («0.12» o «0.10,0.15,0.20»), sin repetir."""
+    try:
+        valores = [float(v) for v in texto.replace(";", ",").split(",") if v.strip()]
+    except ValueError:
+        valores = []
+    if not valores or any(not 0 <= v <= comun.KERF_MAX for v in valores):
+        raise SystemExit(f"--kerf {texto}: kerf en mm entre 0 y {comun.KERF_MAX:g}, con punto decimal y "
+                         f"separados por comas (p. ej. 0.12 o 0.10,0.15,0.20)")
+    return list(dict.fromkeys(valores))
+
+
 def parametros(despieces, op, avisos):
-    """Parámetros del corte: los del despiece (Laser) con el tablero que se pida."""
+    """Parámetros del corte: los del diseño (VarSet Laser, del despiece) y los de la
+    cortadora y el tablero (laser.ini), con lo que se pida en la línea de órdenes."""
     primero = despieces[next(iter(despieces))]
     p = dict(primero["parametros"])
     for e, man in despieces.items():
-        for k in ("Kerf", "Holgura", "AlturaTexto"):
+        for k in ("Holgura", "AlturaTexto"):
             if abs(man["parametros"][k] - p[k]) > 1e-9:
                 avisos.append(f"{e}: {k} = {man['parametros'][k]:g} distinto de {p[k]:g} "
                               f"(rehaz su despiece: python3 scripts/despiece.py {e})")
+    p.update(comun.leer_laser())
+    if op.kerf:
+        valores = leer_kerfs(op.kerf)
+        if len(valores) == 1:
+            p["Kerf"], p["KerfGrosor"] = valores[0], {}
+        else:
+            p["KerfPruebas"] = valores
     if op.hoja:
         try:
             a, b = (float(v) for v in op.hoja.lower().replace("×", "x").split("x"))
@@ -160,8 +193,20 @@ def parametros(despieces, op, avisos):
 
 # --- piezas e instancias ------------------------------------------------------------
 
-def instancias(pedido, despieces):
-    """Piezas del pedido con id global (P001…): una por pieza de cada copia de cada elemento.
+def kerf_por_copia(pedido, p):
+    """(pedido del corte, kerf(elemento, copia, grosor)). Con varios kerf de prueba el
+    pedido se repite con cada uno: las copias 1…n llevan el primero, n+1…2n el segundo…"""
+    pruebas = p.get("KerfPruebas")
+    if pruebas:
+        cuantos = dict(pedido)
+        return ([(e, n * len(pruebas)) for e, n in pedido],
+                lambda e, c, g: pruebas[(c - 1) // cuantos[e]])
+    return pedido, lambda e, c, g: comun.kerf_de(p, g)
+
+
+def instancias(pedido, despieces, kerf_de):
+    """Piezas del pedido con id global (P001…): una por pieza de cada copia de cada elemento,
+    con el kerf con el que se cortan.
 
     Devuelve (piezas, ids) con ids[(elemento, copia, id en el elemento)] = id global.
     """
@@ -178,7 +223,8 @@ def instancias(pedido, despieces):
                 nuevo.update(id=gid, elemento=elemento, copia=copia, pieza=pz["id"],
                              numero=pz.get("etiqueta", str(pz["numero"])),
                              numero_elemento=pz["numero"],
-                             nombre=pz["nombre"] + (f"#{copia}" if n > 1 else ""))
+                             nombre=pz["nombre"] + (f"#{copia}" if n > 1 else ""),
+                             kerf=kerf_de(elemento, copia, pz["grosor"]))
                 for c in ("grabado_imagen", "grabado_imagen_b"):
                     if nuevo.get(c):
                         nuevo[c]["archivo"] = os.path.join(dir_rel, nuevo[c]["archivo"])
@@ -186,10 +232,33 @@ def instancias(pedido, despieces):
     return piezas, ids
 
 
-def unidades_pedido(pedido, despieces, ids, p, avisos):
-    """Unidades de nesting de todas las copias. Una pareja de corte común que no cabe en el
-    tablero se cambia por las piezas sueltas de reserva."""
+def compensar(u, k, avisos, elemento):
+    """La unidad `u` del despiece (piezas a su medida) con el kerf `k` compensado: cada
+    contorno exterior crece k/2 y cada hueco encoge k/2. Las parejas de corte común no se
+    compensan (la junta queda floja en k: se encolan). Caja recalculada."""
+    trayectorias = []
+    for tr in u["trayectorias"]:
+        if k > 0 and not u["pareja"] and tr["cerrada"] and tr["tipo"] in ("exterior", "hueco"):
+            d = k / 2 if tr["tipo"] == "exterior" else -k / 2
+            lazos = kerf.desplazar(tr["puntos"], d)
+            if lazos is None:
+                avisos.append(f"{elemento}: {u['nombre']}: un {'contorno' if d > 0 else 'hueco'} sin "
+                              f"compensación de kerf (no admite {k:g} mm)")
+                lazos = [tr["puntos"]]
+            # al crecer, un paso más estrecho que el kerf se cierra: lo que queda dentro, hueco
+            trayectorias += [dict(tr, puntos=lazos[0])] + [dict(tr, tipo="hueco", puntos=lz) for lz in lazos[1:]]
+            continue
+        trayectorias.append(tr)
+    xs = [q[0] for tr in trayectorias for q in tr["puntos"]]
+    ys = [q[1] for tr in trayectorias for q in tr["puntos"]]
+    return dict(u, trayectorias=trayectorias, caja=[min(xs), min(ys), max(xs), max(ys)])
+
+
+def unidades_pedido(pedido, despieces, ids, p, avisos, kerf_de):
+    """Unidades de nesting de todas las copias, con su kerf compensado. Una pareja de corte
+    común que no cabe en el tablero se cambia por las piezas sueltas de reserva."""
     unidades = []
+    compensadas = {}
     for elemento, n in pedido:
         lista = despieces[elemento]["unidades"]
         reservas = {}
@@ -209,16 +278,81 @@ def unidades_pedido(pedido, despieces, ids, p, avisos):
                 usar.append(u)
         for copia in range(1, n + 1):
             for u in usar:
-                x0, y0, x1, y1 = u["caja"]
+                k = kerf_de(elemento, copia, u["grosor"])
+                if (elemento, u["id"], k) not in compensadas:
+                    compensadas[(elemento, u["id"], k)] = compensar(u, k, avisos, elemento)
+                c = compensadas[(elemento, u["id"], k)]
+                x0, y0, x1, y1 = c["caja"]
                 unidades.append({
                     "nombre": u["nombre"] + (f" ({elemento} {copia})" if n > 1 else f" ({elemento})"),
                     "elemento": elemento, "copia": copia, "grosor": u["grosor"], "pareja": u["pareja"],
-                    "caja": u["caja"], "w": x1 - x0, "h": y1 - y0,
+                    "kerf": k, "caja": c["caja"], "w": x1 - x0, "h": y1 - y0,
                     "piezas": [(ids[(elemento, copia, q["id"])], T2.de_lista(q["t"])) for q in u["piezas"]],
-                    "trayectorias": u["trayectorias"],
+                    "trayectorias": c["trayectorias"],
                     "mapa": {q["id"]: ids[(elemento, copia, q["id"])] for q in u["piezas"]},
                 })
     return unidades
+
+
+def bloque(us, p, rotulo, nombre):
+    """Las unidades `us` (una copia de un elemento, un grosor) en una sola unidad, lo más
+    compacta posible, con `rotulo` grabado debajo (pruebas de kerf)."""
+    sep, altura = p["SeparacionPiezas"], p["AlturaTexto"]
+    util_w = p["AnchoHoja"] - 2 * p["MargenHoja"] - 2 * HUECO_BLOQUE
+    util_h = p["AltoHoja"] - 2 * p["MargenHoja"] - altura - HUECO_ROTULO - 2 * HUECO_BLOQUE
+    area = sum((u["w"] + sep) * (u["h"] + sep) for u in us)
+    lado = max(min(u["w"], u["h"]) for u in us)
+    anchos = sorted({min(util_w, max(lado, math.sqrt(area) * f - sep)) for f in (0.8, 1, 1.2, 1.5, 2, 3)}
+                    | {util_w})
+    mejor = None
+    for ancho in anchos:
+        pb = {"SeparacionPiezas": sep, "MargenHoja": 0.0, "AnchoHoja": ancho, "AltoHoja": util_h}
+        for orden in nesting.ORDENES:
+            try:
+                (n_hojas, _), col = nesting.anidar_con_orden(us, pb, orden)
+            except RuntimeError:
+                break           # alguna unidad no cabe en este ancho
+            if n_hojas != 1:
+                continue
+            w = max(col[i][1] + (u["h"] if col[i][3] else u["w"]) for i, u in enumerate(us))
+            h = max(col[i][2] + (u["w"] if col[i][3] else u["h"]) for i, u in enumerate(us))
+            if mejor is None or (max(w, h), w * h) < mejor[0]:     # lo más cuadrado posible
+                mejor = ((max(w, h), w * h), col)
+    if mejor is None:
+        raise SystemExit(f"✗ Prueba de kerf: las piezas de {nombre} no caben juntas en el tablero útil de "
+                         f"{util_w:g} × {util_h:g} mm (menos el rótulo). Prueba con elementos pequeños "
+                         f"(silla, banco…), un tablero más grande o un solo kerf.")
+    col = mejor[1]
+    piezas, trayectorias, comunes, mapa = [], [], set(), {}
+    for i, u in enumerate(us):
+        t = nesting.transformacion_unidad(dict(u, x=col[i][1], y=col[i][2], giro=col[i][3]))
+        piezas += [(gid, t.compose(tp)) for gid, tp in u["piezas"]]
+        if u["pareja"]:
+            comunes.update(gid for gid, _ in u["piezas"])
+        mapa.update(u["mapa"])
+        trayectorias += [dict(tr, puntos=[t(q) for q in tr["puntos"]]) for tr in u["trayectorias"]]
+    x0 = min(q[0] for tr in trayectorias for q in tr["puntos"])
+    y0 = min(q[1] for tr in trayectorias for q in tr["puntos"])
+    trazos, _ = nesting.trazos_texto(rotulo, altura)
+    base = y0 - HUECO_ROTULO - altura
+    trayectorias = [{"tipo": "rotulo", "pieza": rotulo, "cerrada": False,
+                     "puntos": [(x0 + a, base + b) for a, b in tr]} for tr in trazos] + trayectorias
+    xs = [q[0] for tr in trayectorias for q in tr["puntos"]]
+    ys = [q[1] for tr in trayectorias for q in tr["puntos"]]
+    caja = [min(xs) - HUECO_BLOQUE, min(ys) - HUECO_BLOQUE, max(xs) + HUECO_BLOQUE, max(ys) + HUECO_BLOQUE]
+    return {"nombre": nombre, "elemento": us[0]["elemento"], "copia": us[0]["copia"],
+            "grosor": us[0]["grosor"], "pareja": False, "comun": comunes, "kerf": us[0]["kerf"],
+            "caja": caja, "w": caja[2] - caja[0], "h": caja[3] - caja[1],
+            "piezas": piezas, "trayectorias": trayectorias, "mapa": mapa}
+
+
+def bloques_pruebas(unidades):
+    """Con varios kerf de prueba, cada copia de cada elemento (por grosor) en un bloque con
+    su kerf grabado debajo, para saber después qué kerf lleva cada pieza."""
+    grupos = {}
+    for u in unidades:
+        grupos.setdefault((u["elemento"], u["copia"], u["grosor"]), []).append(u)
+    return [(clave, us) for clave, us in grupos.items()]
 
 
 # --- tableros -------------------------------------------------------------------------
@@ -239,9 +373,10 @@ def tableros(unidades, piezas, p, dir_svg, titulo):
                 for gid, t_p in u["piezas"]:
                     ids_hoja.append(gid)
                     por_id[gid]["hoja"] = {"archivo": nombre, "indice": len(hojas),
-                                           "matriz": t_u.compose(t_p).matriz4(), "corte_comun": u["pareja"]}
+                                           "matriz": t_u.compose(t_p).matriz4(),
+                                           "corte_comun": u["pareja"] or gid in u.get("comun", ())}
                 for tr in u["trayectorias"]:
-                    pieza = "+".join(u["mapa"][q] for q in tr["pieza"].split("+"))
+                    pieza = "+".join(u["mapa"].get(q, q) for q in tr["pieza"].split("+"))
                     por_tipo[tr["tipo"]].append({"pieza": pieza, "cerrada": tr["cerrada"],
                                                  "puntos": [t_u(q) for q in tr["puntos"]]})
             lista, orden = [], 0
@@ -305,9 +440,13 @@ def comprados_pedido(pedido, despieces):
 
 def escribir_resumen(ruta, pedido, p, hojas, piezas, comprados, avisos, carpeta, instrucciones):
     por_id = {pz["id"]: pz for pz in piezas}
-    lineas = [f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}",
+    pruebas = p.get("KerfPruebas")
+    lineas = [f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}"
+              + (f", una vez con cada kerf de prueba: {', '.join(f'{k:g}' for k in pruebas)} mm "
+                 f"(cada copia va junta, con su kerf grabado debajo: K{pruebas[0]:g}…)" if pruebas else ""),
               f"Tablero: {p['AnchoHoja']:g} × {p['AltoHoja']:g} mm, margen {p['MargenHoja']:g} mm, "
-              f"separación {p['SeparacionPiezas']:g} mm, kerf {p['Kerf']:g} mm",
+              f"separación {p['SeparacionPiezas']:g} mm"
+              + ("" if pruebas else f", kerf {comun.texto_kerf(p)}"),
               f"SVG en {carpeta}",
               "Instrucciones de montaje: " + (", ".join(f"instrucciones/{i['archivo']}" for i in instrucciones)
                                               or "ninguna (ver avisos)"), ""]
@@ -322,10 +461,12 @@ def escribir_resumen(ruta, pedido, p, hojas, piezas, comprados, avisos, carpeta,
         cuenta = {}
         for gid in h["piezas"]:
             pz = por_id[gid]
-            clave = (comun.clave_numero(pz["numero"]), pz["numero"], pz["label"], pz["elemento"])
+            clave = (comun.clave_numero(pz["numero"]), pz["numero"], pz["label"], pz["elemento"],
+                     pz["kerf"] if pruebas else None)
             cuenta[clave] = cuenta.get(clave, 0) + 1
-        for (_, num, label, elemento), k in sorted(cuenta.items()):
-            lineas.append(f"    {num:>5}  {label} ({elemento})" + (f" × {k}" if k > 1 else ""))
+        for (_, num, label, elemento, kerf_p), k in sorted(cuenta.items()):
+            lineas.append(f"    {num:>5}  {label} ({elemento})" + (f" K{kerf_p:g}" if pruebas else "")
+                          + (f" × {k}" if k > 1 else ""))
     if comprados:
         lineas += ["", "Elementos comprados:"]
         lineas += [f"    {k:>3} × {art}" for art, k in sorted(comprados.items())]
@@ -535,9 +676,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("elementos", nargs="*", help="elemento[=cantidad] … (p. ej. castillo silla=2)")
     ap.add_argument("--pedido", help="fichero con una línea «elemento cantidad» por elemento")
-    ap.add_argument("--hoja", help="tamaño del tablero ANCHOxALTO en mm (por defecto el del VarSet Laser)")
+    ap.add_argument("--hoja", help="tamaño del tablero ANCHOxALTO en mm (por defecto el de laser.ini)")
     ap.add_argument("--margen", type=float, help="margen libre en el borde del tablero (mm)")
     ap.add_argument("--separacion", type=float, help=f"separación entre piezas (mm, mínimo {comun.SEPARACION_MINIMA:g})")
+    ap.add_argument("--kerf", help="kerf en mm para este corte (por defecto el de laser.ini); con varios "
+                                   "separados por comas (0.10,0.15,0.20) es una prueba: el pedido se repite "
+                                   "con cada uno y cada copia lleva su kerf grabado")
     ap.add_argument("--nombre", help="carpeta de salida dentro de out/corte/ (por defecto, el pedido)")
     ap.add_argument("--salida", help="carpeta de salida (en lugar de out/corte/<nombre>)")
     ap.add_argument("--sin-actualizar", action="store_true",
@@ -549,19 +693,29 @@ def main():
         pedido = leer_pedido_args(op)
     except ValueError as e:
         ap.error(str(e))
+    kerfs = leer_kerfs(op.kerf) if op.kerf else []
+    if op.documentacion and len(kerfs) > 1:
+        ap.error("--kerf con varios valores es una prueba de corte: no vale con --documentacion")
     if op.documentacion:
         salida = comun.OUT_RAIZ
     else:
-        salida = op.salida or os.path.join(comun.DIR_CORTES, op.nombre or nombre_pedido(pedido))
+        sufijo = ("-kerf" + "-".join(f"{k:g}" for k in kerfs)) if kerfs else ""
+        salida = op.salida or os.path.join(comun.DIR_CORTES, op.nombre or nombre_pedido(pedido) + sufijo)
     dir_svg, dir_vec = os.path.join(salida, "svg"), os.path.join(salida, "svg_vectorial")
-    print(f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}", flush=True)
+    print(f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}"
+          + (f", con cada kerf de prueba: {', '.join(f'{k:g}' for k in kerfs)} mm" if len(kerfs) > 1 else
+             f", kerf {kerfs[0]:g} mm" if kerfs else ""), flush=True)
 
     asegurar_despieces([e for e, _ in pedido], not op.sin_actualizar)
     despieces = {e: cargar_despiece(e) for e, _ in pedido}
     avisos = []
     p = parametros(despieces, op, avisos)
-    piezas, ids = instancias(pedido, despieces)
-    unidades = unidades_pedido(pedido, despieces, ids, p, avisos)
+    pedido_corte, kerf_de = kerf_por_copia(pedido, p)
+    piezas, ids = instancias(pedido_corte, despieces, kerf_de)
+    unidades = unidades_pedido(pedido_corte, despieces, ids, p, avisos, kerf_de)
+    if p.get("KerfPruebas"):
+        unidades = [bloque(us, p, f"K{us[0]['kerf']:g}", f"{e} {c} ({g:g} mm, kerf {us[0]['kerf']:g})")
+                    for (e, c, g), us in bloques_pruebas(unidades)]
 
     grandes = sorted({(u["nombre"].rsplit(" (", 1)[0], u["elemento"], round(u["w"], 1), round(u["h"], 1))
                       for u in unidades if not nesting.cabe(u, p)})
@@ -587,7 +741,7 @@ def main():
         trazos.update(man["trazos"])
     resumen_grabado = grabado.capas_hojas(hojas, piezas, p, dir_svg, dir_vec, trazos, avisos)
 
-    comprados = comprados_pedido(pedido, despieces)
+    comprados = comprados_pedido(pedido_corte, despieces)
     if op.documentacion:
         instrucciones = copiar_instrucciones(pedido, despieces, comun.DIR_PDF, avisos, obligatorio=True)
         componer(pedido, despieces, piezas, ids, hojas, unidades, p, avisos, resumen_grabado, instrucciones)
@@ -596,7 +750,7 @@ def main():
         comun.escribir_json(os.path.join(salida, "corte.json"), {
             "pedido": [{"elemento": e, "cantidad": n} for e, n in pedido], "parametros": p, "hojas": hojas,
             "piezas": [{k: pz.get(k) for k in ("id", "elemento", "copia", "pieza", "numero", "nombre", "label",
-                                               "grosor", "hoja")} for pz in piezas],
+                                               "grosor", "kerf", "hoja")} for pz in piezas],
             "comprados": comprados, "instrucciones": instrucciones, "avisos": avisos})
         escribir_resumen(os.path.join(salida, "resumen.txt"), pedido, p, hojas, piezas, comprados, avisos,
                          os.path.relpath(dir_svg, comun.RAIZ), instrucciones)

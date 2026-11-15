@@ -3,20 +3,21 @@
 Lee el manifiesto del elemento y sus piezas con juntas (piezas/*.brep) y
 prepara, sin saber aún en qué tablero irán:
 
-- Perfil 2D de cada pieza (corte por su plano medio).
-- Compensación de kerf (el contorno crece kerf/2, los huecos encogen).
+- Perfil 2D de cada pieza (corte por su plano medio), a su medida: el kerf
+  lo compensa cortar.py (kerf.py), así que no depende del láser.
 - Número de pieza: las piezas iguales (mismo perfil, girado o volteado)
   comparten número; delante va el prefijo del elemento (S3 = pieza 3 de la
   silla; el castillo no lleva prefijo).
 - Corte común: las parejas unidas por peine de esquina con el mismo grosor
-  se colocan encajadas y su borde compartido se corta una sola vez (esas
-  piezas no llevan compensación de kerf; la junta queda floja en kerf).
+  se colocan encajadas y su borde compartido se corta una sola vez (cortar.py
+  no compensa el kerf de esas piezas; la junta queda floja en kerf).
   Cada pieza de una pareja tiene además su unidad suelta de reserva, por si
   la pareja no cabe en el tablero que se pida.
 - Unidades de nesting: una pieza suelta o una pareja, con sus trayectorias
   (huecos, compartido, contorno) y el número de cada pieza (marcado
   vectorial) ya colocado fuera del material: dentro de un hueco que se
-  desecha o junto a la pieza, dentro de la caja de la unidad.
+  desecha o junto a la pieza, dentro de la caja de la unidad, a ≥ 1 mm +
+  comun.KERF_MAX/2 de la pieza (a ≥ 1 mm del corte con cualquier kerf).
 - Zona de trama de las piezas con `Grabado` (`zona_grabado` en el
   manifiesto, y `zona_grabado_b` para la cara de abajo si `DosCaras`): la
   trama la dibuja después el paso `grabado`.
@@ -99,7 +100,10 @@ def _offset_circulo(hilo, delta):
 
 
 def compensar_kerf(cara, kerf, pid, avisos):
-    """Contorno hacia fuera kerf/2 (huecos hacia dentro).
+    """Contorno hacia fuera kerf/2 (huecos hacia dentro), con OCC.
+
+    El corte usa kerf.desplazar (Python puro); esta la usa validar.py para
+    comprobar los contornos de los SVG con un cálculo independiente.
 
     Los hilos circulares completos se compensan analíticamente (r ± kerf/2), porque
     `makeOffset2D` de OCC invierte el sentido de los círculos cuyo eje apunta en −z
@@ -176,7 +180,8 @@ def colocar_numero(cara, numero, altura_max, cerca=None):
         trazos, ancho = trazos_texto(numero, altura)
         for giro in (0, 90):
             w, h = (ancho, altura) if giro == 0 else (altura, ancho)
-            margen = max(1.0, altura * 0.3)
+            # el corte crece hasta KERF_MAX/2 hacia el número
+            margen = max(1.0, altura * 0.3) + comun.KERF_MAX / 2
             paso = max(1.0, altura / 2)
             candidatos = []
             y = bb.YMin + margen
@@ -209,11 +214,11 @@ def etiquetar_unidad(u, numeros, p):
     1. Dentro de un hueco de la propia pieza (el recorte se desecha).
     2. Fuera de la pieza, en un hueco libre del rectángulo de la unidad.
     3. Fuera de la pieza, en una franja que se añade debajo de la unidad.
-    Siempre a una distancia >= margen del contorno de corte.
+    Siempre a una distancia >= margen de la pieza a su medida (ver colocar_numero).
     Devuelve [(pid, trazos)] en coordenadas de la unidad.
     """
     altura = p["AlturaTexto"]
-    franja = altura + 3.0
+    franja = altura + 3.0 + comun.KERF_MAX
     caras_u = [c for _, _, c in u["piezas"]]
     union = caras_u[0] if len(caras_u) == 1 else unir(caras_u[0].fuse(caras_u[1:]))
     bb = union.BoundBox
@@ -609,14 +614,10 @@ def main():
     parejas = buscar_parejas(man, caras, p) if p.get("CorteComun") else []
     en_pareja = {x["A"] for x in parejas} | {x["B"] for x in parejas}
 
-    # Unidades: parejas de corte común y piezas sueltas (compensadas). Las piezas de una
-    # pareja tienen también su unidad suelta, de reserva.
-    sueltas = {}
-    for pid in comun.progreso(list(piezas), "Compensando el kerf"):
-        cara = caras[pid]
-        if p["Kerf"] > 0:
-            cara = compensar_kerf(cara, p["Kerf"], pid, avisos)
-        sueltas[pid] = {"nombre": piezas[pid]["nombre"], "piezas": [(pid, T2(), cara)], "pareja": False}
+    # Unidades: parejas de corte común y piezas sueltas, a su medida (el kerf lo compensa
+    # cortar.py). Las piezas de una pareja tienen también su unidad suelta, de reserva.
+    sueltas = {pid: {"nombre": piezas[pid]["nombre"], "piezas": [(pid, T2(), caras[pid])], "pareja": False}
+               for pid in piezas}
     unidades = []
     todas = [(par, {"nombre": f"{piezas[par['A']]['nombre']}+{piezas[par['B']]['nombre']}",
                     "piezas": [(par["A"], T2(), par["cara_a"]), (par["B"], par["tB"], par["cara_b"])],

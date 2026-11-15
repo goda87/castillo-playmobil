@@ -670,7 +670,8 @@ CASTILLO_ELEMENTO=silla freecadcmd scripts/preparar.py   # un juguete suelto (lo
 extrusión), <code>Grabado</code>, <code>Desmontable</code> (solo <i>FachadaIzquierda</i>), <code>PasoMontaje</code>,
 <code>NotaMontaje</code>. No sobrescribe lo que ya exista. También se puede lanzar desde la GUI:
 <span class="cmd">Macro → Macros…</span> → <code>scripts/etiquetar.py</code> (etiqueta el documento activo; guárdalo tú).</li>
-<li>Crea el VarSet <b>Laser</b> (kerf, ancho de diente, holgura, tamaño de tablero…).</li>
+<li>Crea el VarSet <b>Laser</b> (ancho de diente, holgura, altura de los números…). El kerf y el tamaño
+del tablero no son del diseño: están en <code>laser.ini</code> y los usa el corte.</li>
 <li><b>Genera las puertas practicables</b> a partir de los huecos reales de las paredes (grupo <i>Puertas</i>,
 {len(puertas)} objetos). Si cambias un hueco o los VarSets <i>Puertas</i>, <i>ImanPuerta</i> o <i>Bisagra</i>, basta
 con volver a ejecutarlo. No edites a mano esos objetos: se sobrescriben.</li>
@@ -688,8 +689,8 @@ los modelos del banco, la mesa, la silla y el abrevadero si no existen.</p></div
 <h2>{ncap}.2 Construir los ficheros de fabricación</h2>
 <pre><code>python3 scripts/build.py --sin-video</code></pre>
 <p>Hace el despiece de cada modelo (juntas de peine, perfiles, trama grabada), coloca las piezas del pedido
-completo (<code>pedidos/completo.txt</code>) en tableros de {mm(param("Laser", "AnchoHoja") or 900)} ×
-{mm(param("Laser", "AltoHoja") or 600)} mm, escribe los SVG de corte, el orden
+completo (<code>pedidos/completo.txt</code>) en tableros de {mm(comun.leer_laser()["AnchoHoja"])} ×
+{mm(comun.leer_laser()["AltoHoja"])} mm (<code>laser.ini</code>), escribe los SVG de corte, el orden
 de montaje, el PDF de instrucciones, este tutorial y la web, y lo valida todo. Si el build pasa la validación, tu modelo es
 coherente. Para cortar solo lo que quieras, en cualquier tablero:</p>
 <pre><code>python3 scripts/cortar.py castillo silla=2 ariete=3 --hoja 600x400</code></pre>
