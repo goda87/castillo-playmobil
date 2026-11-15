@@ -66,7 +66,7 @@ scripts/
   preparar.py           paso 0: etiquetar + VarSet `Laser` + regenerar puertas, puente y asedio
   juntas.py             paso 1: juntas de peine
   exportar_svg.py       paso 2: nesting, corte común y SVG
-  grabado.py            paso 2b: sillería con las piedras dibujadas → capa de grabado (python3 + PIL)
+  grabado.py            paso 2b: sillería con las piedras dibujadas → capa de grabado (python3 + PIL + potrace)
   secuencia_montaje.py  paso 3: orden de montaje y direcciones de inserción
   blender_escena.py     escena común de Blender (materiales, piezas, cámara)
   render_pasos.py       paso 4a: imágenes de los pasos (Blender)
@@ -85,6 +85,7 @@ out/
   piezas/C<nnn>.stl     cada elemento comprado (imán, bisagra…), en coordenadas del castillo
   svg/<grosor>mm_hoja<N>.svg
   svg/<grosor>mm_hoja<N>_caraB.svg  primera pasada (tablero boca abajo) si alguna pieza va grabada por las dos caras
+  svg_vectorial/        los mismos SVG con el grabado trazado en vectores (para Rhino)
   grabado/<id>.png      sillería de cada pieza con Grabado (1 bit, negro = grabar)
   grabado/atlas.png     todas las sillerías juntas, a 4 px/mm, para los renders de Blender
   pdf/instrucciones-montaje.pdf
@@ -322,6 +323,11 @@ Estado: **implementado** en `scripts/exportar_svg.py`:
   distintos.
 - Capa `grabado` (sillería raster, tarea 8): la añade el paso `grabado`
   debajo de las demás capas, una imagen por pieza.
+- **Dos versiones** de cada SVG (también las de la cara B), con los mismos
+  nombres: `out/svg/` con el grabado como imagen (lo leen el PDF, la
+  animación y la web) y `out/svg_vectorial/` con el grabado trazado en
+  vectores, para programas que no importan imágenes (**Rhino**; no se
+  publican en la web). Ver tarea 8.
 
 Script `scripts/exportar_svg.py`:
 
@@ -612,6 +618,17 @@ Estado: **implementado** el grabado en los SVG (`scripts/grabado.py`, paso
   transformación de la hoja). Negro = grabar. Además `out/grabado/atlas.png`
   (todas juntas en gris a `ATLAS_PX_MM` = 4 px/mm; su sitio en
   `grabado_imagen.atlas`) para Blender.
+- **Versión vectorial** (`out/svg_vectorial/`, para Rhino): cada imagen se
+  traza con `potrace` (curvas Bézier; quita motas de ≤ 2 px) y va como un
+  `<path>` relleno de negro por pieza (`fill-rule="evenodd"`, contornos
+  cerrados que no se cruzan) en coordenadas absolutas de la hoja (mm, 2
+  decimales, sin `transform`), en lugar del `<image>`; el resto del SVG es
+  idéntico. Resumen en `grabado.vectorial` del manifiesto. `validar.py`
+  comprueba que no lleva imágenes, que fuera de la capa `grabado` es igual
+  al de `out/svg`, que cada trazado (la curva, no sus puntos de control)
+  queda dentro del rectángulo de su imagen ± 1 px y del área útil, y que
+  su área es la de lo negro del bitmap (± 5 %; el trazado suaviza la
+  escalera de píxeles: en la práctica −2 % a +1 %).
 - **Renders y animación**: `blender_escena.py` da a la cara de arriba
   (z local máxima) de cada pieza grabada una capa UV `Grabado` sobre el
   atlas, y la madera muestra lo grabado más oscuro y hundido (relieve solo
@@ -877,7 +894,9 @@ subtítulos en inglés, como el PDF):
   `web/inicio.html`, cifras sacadas del manifiesto (piezas, tableros,
   pasos, grosores) y las últimas fotos de la galería.
 - **Instrucciones** (`instrucciones.html`): descarga del PDF, de cada SVG
-  de corte y de un `.zip` con todos; tabla de tableros; mapa de cada
+  de corte y de un `.zip` con todos (los de `out/svg_vectorial` no se
+  publican: el `.zip` pesa ~6 MB y la web ya pasa de los 50 MB del
+  hosting); tabla de tableros; mapa de cada
   tablero con los números de pieza (el mismo dibujo que el PDF);
   lista de piezas; y **todos los pasos de montaje** con las mismas
   imágenes y textos que el PDF (`instrucciones.textos_paso`, compartido).
@@ -1003,8 +1022,8 @@ sobrescriben). Son juguetes sueltos en 3 mm, como los accesorios.
   Python del sistema `numpy`, `matplotlib` y `shapely`
   (`python-shapely`); Blender 5.2.2 LTS; `ffmpeg`; `rsvg-convert`
   (librsvg); `pdfunite`/`pdfinfo`/`pdftotext` (poppler); `gs` (ghostscript);
-  `chromium` (o `google-chrome`) para el tutorial; `ffmpeg`
-  también lo usan el PDF y la web.
+  `chromium` (o `google-chrome`) para el tutorial; `potrace` para el
+  grabado vectorial; `ffmpeg` también lo usan el PDF y la web.
   `build.py` las comprueba al empezar y
   muestra el comando de instalación de lo que falte. Ojo: dentro de
   `freecadcmd -c`, `importlib.util.find_spec` cuelga el proceso.

@@ -23,7 +23,10 @@ fotos son más nuevas, las vuelve a leer) y monta la sillería:
 
 Salida: out/grabado/<id>.png (1 bit, negro = grabar, en coordenadas locales
 de la pieza: cara de arriba en el tablero) y una capa `grabado` en cada SVG
-de corte con esas imágenes colocadas. Actualiza el manifiesto
+de corte con esas imágenes colocadas. Además, out/svg_vectorial/ con los
+mismos SVG pero con el grabado trazado en vectores (potrace): un trazado
+cerrado y relleno por pieza, en coordenadas absolutas de la hoja, para
+programas que no importan imágenes (Rhino). Actualiza el manifiesto
 (`grabado_imagen` por pieza y `grabado` con el resumen y las sorpresas).
 Uso: python3 scripts/grabado.py
 """
@@ -34,6 +37,7 @@ import math
 import os
 import random
 import re
+import subprocess
 import sys
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -52,6 +56,10 @@ RADIO_REGISTRO = 1.5     # mm, agujeros de registro de la cara B
 N_REGISTRO = 3
 COLOR_REGISTRO = "#00A000"   # marcas de alineación: ni se cortan ni se graban
 SUFIJO_CARA_B = "_caraB.svg"
+# potrace con sus valores por defecto (motas de ≤ 2 px fuera, esquinas suaves)
+# y todo en un solo trazado por imagen; lee PBM por la entrada estándar
+POTRACE = ["potrace", "--backend", "svg", "--flat", "--output", "-", "-"]
+DECIMALES_VECTOR = 2     # mm: potrace ya redondea a 0,1 px (0,01 mm a 10 px/mm)
 
 
 # --- piedras dibujadas ----------------------------------------------------
@@ -621,15 +629,8 @@ def capa_svg(hoja, piezas, alto, clave="grabado_imagen", espejo=None):
     boca abajo (volteado de izquierda a derecha: x → ancho − x).
     """
     lineas = ['<g id="grabado" inkscape:label="grabado" inkscape:groupmode="layer">']
-    for pz in piezas:
-        gi = pz.get(clave)
-        if not gi or pz["hoja"]["archivo"] != hoja:
-            continue
-        m = pz["hoja"]["matriz"]
-        a, b, c, d, tx, ty = m[0][0], m[0][1], m[1][0], m[1][1], m[0][3], m[1][3]
-        x0, y1 = gi["origen"]
-        e = a * x0 + b * y1 + tx
-        f = alto - (c * x0 + d * y1 + ty)
+    for pz, gi in imagenes_hoja(hoja, piezas, clave):
+        a, b, c, d, e, f = matriz_imagen(pz, gi, alto)
         with open(os.path.join(comun.OUT, gi["archivo"]), "rb") as fh:
             datos = base64.b64encode(fh.read()).decode("ascii")
         volteo = f"matrix(-1 0 0 1 {espejo:g} 0) " if espejo is not None else ""
@@ -637,10 +638,146 @@ def capa_svg(hoja, piezas, alto, clave="grabado_imagen", espejo=None):
             f'<image data-capa="grabado" data-pieza="{pz["id"]}" x="0" y="0" '
             f'width="{gi["ancho_mm"]:.4f}" height="{gi["alto_mm"]:.4f}" preserveAspectRatio="none" '
             f'style="image-rendering:pixelated" '
-            f'transform="{volteo}matrix({a:g} {-c:g} {-b:g} {d:g} {e:.4f} {f:.4f})" '
+            f'transform="{volteo}matrix({a:g} {b:g} {c:g} {d:g} {e:.4f} {f:.4f})" '
             f'xlink:href="data:image/png;base64,{datos}"/>')
     lineas.append("</g>")
     return "\n".join(lineas)
+
+
+def imagenes_hoja(hoja, piezas, clave):
+    """[(pieza, imagen)] de las piezas de `hoja` que tienen la imagen `clave`."""
+    return [(pz, pz[clave]) for pz in piezas if pz.get(clave) and pz["hoja"]["archivo"] == hoja]
+
+
+def matriz_imagen(pz, gi, alto, espejo=None):
+    """Matriz SVG (a b c d e f) que lleva la imagen (mm, y hacia abajo) a la hoja.
+
+    `espejo`: ancho del tablero si va en espejo (cara B: x → ancho − x).
+    """
+    m = pz["hoja"]["matriz"]
+    a, b, c, d, tx, ty = m[0][0], m[0][1], m[1][0], m[1][1], m[0][3], m[1][3]
+    x0, y1 = gi["origen"]
+    e = a * x0 + b * y1 + tx
+    f = alto - (c * x0 + d * y1 + ty)
+    sa, sb, sc, sd = a, -c, -b, d
+    if espejo is not None:
+        return -sa, sb, -sc, sd, espejo - e, f
+    return sa, sb, sc, sd, e, f
+
+
+# --- SVG vectorial: el grabado trazado con potrace ------------------------
+
+_RE_TRAZO = re.compile(r"[MmLlCcZz]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+
+
+def segmentos_potrace(d):
+    """Subtrayectorias cerradas de un `d` de potrace, en coordenadas absolutas.
+
+    Cada una es [("M", p), ("L", p) | ("C", p1, p2, p), ...]. potrace usa M/m,
+    l, c y z (relativos salvo el primero) y repite el comando sin escribirlo.
+    """
+    toks = _RE_TRAZO.findall(d)
+    subs, actual, cmd, i = [], None, "M", 0
+    x = y = x0 = y0 = 0.0
+    while i < len(toks):
+        if toks[i].isalpha():
+            cmd = toks[i]
+            i += 1
+            if cmd in "Zz":
+                if actual:
+                    subs.append(actual)
+                actual, x, y = None, x0, y0
+            continue
+        rel = cmd.islower()
+        n = 6 if cmd in "Cc" else 2
+        v = [float(t) for t in toks[i:i + n]]
+        i += n
+        if rel:
+            v = [q + (x if k % 2 == 0 else y) for k, q in enumerate(v)]
+        x, y = v[-2], v[-1]
+        if cmd in "Mm":
+            if actual:
+                subs.append(actual)
+            actual, x0, y0 = [("M", (x, y))], x, y
+            cmd = "l" if rel else "L"      # los pares que siguen a un M son líneas
+        elif cmd in "Ll":
+            actual.append(("L", (x, y)))
+        else:
+            actual.append(("C", (v[0], v[1]), (v[2], v[3]), (x, y)))
+    if actual:
+        subs.append(actual)
+    return subs
+
+
+def trazar(gi):
+    """Contornos de lo negro (lo que se graba) de una imagen de grabado.
+
+    Devuelve las subtrayectorias de `segmentos_potrace` en mm de la imagen
+    (origen arriba a la izquierda, y hacia abajo), como el `<image>` del SVG.
+    """
+    im = Image.open(os.path.join(comun.OUT, gi["archivo"])).convert("L")
+    pbm = io.BytesIO()
+    im.point(lambda v: 0 if v < 128 else 255).convert("1").save(pbm, "PPM")
+    r = subprocess.run(POTRACE, input=pbm.getvalue(), capture_output=True)
+    if r.returncode != 0:
+        raise SystemExit(f"potrace falló con {gi['archivo']}: {r.stderr.decode(errors='replace')}")
+    svg = r.stdout.decode("ascii")
+    vb = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', svg)
+    tr = re.search(r'translate\(([-\d.]+),([-\d.]+)\) scale\(([-\d.]+),([-\d.]+)\)', svg)
+    if not vb or not tr:
+        raise SystemExit(f"salida de potrace inesperada con {gi['archivo']}")
+    # potrace: unidades de su viewBox (= píxeles) con y hacia arriba bajo translate·scale
+    kx, ky = gi["ancho_mm"] / float(vb.group(1)), gi["alto_mm"] / float(vb.group(2))
+    tx, ty, sx, sy = (float(v) for v in tr.groups())
+
+    def mm(q):
+        return ((tx + sx * q[0]) * kx, (ty + sy * q[1]) * ky)
+
+    return [[(s[0],) + tuple(mm(q) for q in s[1:]) for s in sub]
+            for d in re.findall(r'<path d="([^"]*)"', svg) for sub in segmentos_potrace(d)]
+
+
+def trazar_todo(piezas):
+    """{archivo de imagen: subtrayectorias} de todas las imágenes de grabado (caras A y B)."""
+    imagenes = [pz[c] for pz in piezas for c in ("grabado_imagen", "grabado_imagen_b") if pz.get(c)]
+    return {gi["archivo"]: trazar(gi)
+            for gi in comun.progreso(imagenes, "Trazando el grabado", detalle=lambda gi: gi["archivo"])}
+
+
+def capa_svg_vectorial(hoja, piezas, alto, trazos, clave="grabado_imagen", espejo=None):
+    """Capa `grabado` en vectores: un trazado relleno por pieza, en coordenadas de hoja."""
+    lineas = ['<g id="grabado" inkscape:label="grabado" inkscape:groupmode="layer" '
+              f'fill="{comun.COLOR_GRABADO}" stroke="none">']
+    nd = DECIMALES_VECTOR
+    for pz, gi in imagenes_hoja(hoja, piezas, clave):
+        subs = trazos[gi["archivo"]]
+        if not subs:
+            continue
+        a, b, c, d, e, f = matriz_imagen(pz, gi, alto, espejo)
+
+        def p(q):
+            return f"{a * q[0] + c * q[1] + e:.{nd}f},{b * q[0] + d * q[1] + f:.{nd}f}"
+
+        partes = []
+        for sub in subs:
+            for s in sub:
+                partes.append(f"{s[0]} " + " ".join(p(q) for q in s[1:]))
+            partes.append("Z")
+        lineas.append(f'<path data-capa="grabado" data-pieza="{pz["id"]}" fill-rule="evenodd" '
+                      f'd="{" ".join(partes)}"/>')
+    lineas.append("</g>")
+    return "\n".join(lineas)
+
+
+def escribir_vectorial(archivo, capa):
+    """Copia `archivo` de out/svg a out/svg_vectorial cambiando la capa `grabado` por `capa`."""
+    with open(os.path.join(comun.DIR_SVG, archivo), encoding="utf-8") as f:
+        svg = f.read()
+    svg, n = re.subn(r'<g id="grabado".*?</g>\n', lambda _: capa + "\n", svg, count=1, flags=re.S)
+    if n != 1:
+        raise SystemExit(f"{archivo}: no tiene capa de grabado")
+    with open(os.path.join(comun.DIR_SVG_VECTORIAL, archivo), "w", encoding="utf-8") as f:
+        f.write(svg)
 
 
 def insertar_capa(ruta, capa, ident="grabado"):
@@ -809,6 +946,9 @@ def main():
     for f in os.listdir(comun.DIR_SVG):
         if f.endswith(SUFIJO_CARA_B):
             os.remove(os.path.join(comun.DIR_SVG, f))
+    os.makedirs(comun.DIR_SVG_VECTORIAL, exist_ok=True)
+    for f in os.listdir(comun.DIR_SVG_VECTORIAL):
+        os.remove(os.path.join(comun.DIR_SVG_VECTORIAL, f))
     for pz in man["piezas"]:
         pz.pop("grabado_imagen", None)
         pz.pop("grabado_imagen_b", None)
@@ -882,6 +1022,20 @@ def main():
             f.write(svg_cara_b(h, man["piezas"], p, puntos))
         caras_b.append(h["cara_b"])
     resumen["caras_b"] = caras_b
+
+    trazos = trazar_todo(man["piezas"])
+    for h in man["hojas"]:
+        escribir_vectorial(h["archivo"], capa_svg_vectorial(h["archivo"], man["piezas"], p["AltoHoja"], trazos))
+        if h.get("cara_b"):
+            escribir_vectorial(h["cara_b"], capa_svg_vectorial(h["archivo"], man["piezas"], p["AltoHoja"],
+                                                               trazos, "grabado_imagen_b", p["AnchoHoja"]))
+    archivos = comun.archivos_svg(man)
+    mb = sum(os.path.getsize(os.path.join(comun.DIR_SVG_VECTORIAL, a)) for a in archivos) / 1e6
+    resumen["vectorial"] = {"carpeta": os.path.relpath(comun.DIR_SVG_VECTORIAL, comun.OUT),
+                            "archivos": len(archivos), "contornos": sum(len(t) for t in trazos.values()),
+                            "mb": round(mb, 1)}
+    print(f"Vectorial: {len(archivos)} SVG en out/svg_vectorial ({resumen['vectorial']['contornos']} "
+          f"contornos, {mb:.1f} MB).")
     resumen["avisos"] = avisos
     man["grabado"] = resumen
     comun.escribir_manifiesto(man)

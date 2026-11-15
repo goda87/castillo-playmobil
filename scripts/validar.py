@@ -14,6 +14,10 @@ Comprueba (errores → el build falla; avisos → se informan):
              `grabado` de su hoja, dentro del área útil, y nada grabado fuera
              de la pieza ni a menos de `MargenBorde` de sus cortes; salen
              todas las piedras sorpresa.
+  Vectorial  cada SVG tiene su versión en out/svg_vectorial, idéntica salvo la
+             capa `grabado`: sin imágenes, un trazado por imagen de trama,
+             dentro del rectángulo de la imagen y del área útil, y con la
+             misma área grabada que el bitmap (± `TOLERANCIA_AREA_VECTOR`).
   Montaje    todas las piezas tienen paso y dirección; las forzadas se
              listan como aviso.
   PDF        existe y tiene el número de páginas esperado.
@@ -324,6 +328,148 @@ def validar_grabado(inf, man, formas):
         inf.avisos.append("grabado: " + a)
 
 
+TOLERANCIA_AREA_VECTOR = 0.05   # área del trazado frente a la del bitmap
+_RE_CAPA_GRABADO = re.compile(r'<g id="grabado".*?</g>\n', re.S)
+# ∫(x·y' − y·x') dt de una Bézier cúbica = Σ x_i·y_j·M_ij / 20 (Green: área = ½ ∮)
+_M_BEZIER = ((0, 12, 6, 2), (-12, 0, 6, 6), (-6, -6, 0, 12), (-2, -6, -12, 0))
+
+
+def _extremos_bezier(p0, p1, p2, p3):
+    """Mínimo y máximo de una coordenada de una Bézier cúbica (no de sus puntos
+    de control, que pueden quedar fuera de la curva)."""
+    a, b, c = -p0 + 3 * p1 - 3 * p2 + p3, 2 * (p0 - 2 * p1 + p2), p1 - p0   # B'(t) / 3
+    ts = []
+    if abs(a) > 1e-12:
+        disc = b * b - 4 * a * c
+        if disc >= 0:
+            ts = [(-b + s * disc ** 0.5) / (2 * a) for s in (1, -1)]
+    elif abs(b) > 1e-12:
+        ts = [-c / b]
+    vals = [p0, p3] + [(1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t * t * p2 + t ** 3 * p3
+                       for t in ts if 0 < t < 1]
+    return min(vals), max(vals)
+
+
+def area_trazado(d):
+    """(área rellena, [xmin, ymin, xmax, ymax] de la curva) de un trazado
+    absoluto M/L/C/Z de contornos que no se cruzan, con los agujeros al revés
+    que su contorno (como los de potrace)."""
+    toks = re.findall(r"[MLCZ]|-?\d+(?:\.\d+)?", d)
+    doble, i, cmd = 0.0, 0, "M"
+    actual = inicio = (0.0, 0.0)
+    xs, ys = [], []
+    while i < len(toks):
+        if toks[i] in "MLCZ":
+            cmd = toks[i]
+            i += 1
+            if cmd == "Z":
+                (x0, y0), (x1, y1) = actual, inicio
+                doble += x0 * y1 - x1 * y0
+                actual = inicio
+            continue
+        n = 6 if cmd == "C" else 2
+        v = [float(t) for t in toks[i:i + n]]
+        i += n
+        if cmd == "C":
+            xs += _extremos_bezier(actual[0], v[0], v[2], v[4])
+            ys += _extremos_bezier(actual[1], v[1], v[3], v[5])
+        else:
+            xs.append(v[0])
+            ys.append(v[1])
+        if cmd == "M":
+            actual = inicio = (v[0], v[1])
+            continue
+        if cmd == "L":
+            (x0, y0), (x1, y1) = actual, (v[0], v[1])
+            doble += x0 * y1 - x1 * y0
+        else:
+            px = (actual[0], v[0], v[2], v[4])
+            py = (actual[1], v[1], v[3], v[5])
+            doble += sum(px[a] * py[b] * _M_BEZIER[a][b] for a in range(4) for b in range(4) if a != b) / 20
+        actual = (v[-2], v[-1])
+    caja = [min(xs), min(ys), max(xs), max(ys)] if xs else None
+    return abs(doble) / 2, caja
+
+
+def validar_svg_vectorial(inf, man):
+    """out/svg_vectorial: los mismos SVG con la capa `grabado` trazada en vectores."""
+    from PIL import Image
+
+    p = man["parametros"]
+    archivos = comun.archivos_svg(man)
+    por_hoja = {h["archivo"]: h for h in man["hojas"]}
+    capas, faltan, distintos, con_imagen = {}, [], [], []
+    for archivo in archivos:
+        ruta = os.path.join(comun.DIR_SVG_VECTORIAL, archivo)
+        if not os.path.exists(ruta):
+            faltan.append(archivo)
+            continue
+        with open(ruta, encoding="utf-8") as f:
+            vectorial = f.read()
+        with open(os.path.join(comun.DIR_SVG, archivo), encoding="utf-8") as f:
+            bitmap = f.read()
+        if _RE_CAPA_GRABADO.sub("", vectorial, 1) != _RE_CAPA_GRABADO.sub("", bitmap, 1):
+            distintos.append(archivo)
+        if "<image" in vectorial:
+            con_imagen.append(archivo)
+        capa = _RE_CAPA_GRABADO.search(vectorial)
+        trazos = {}
+        for attrs in re.findall(r"<path\b([^>]*)/>", capa.group(0) if capa else ""):
+            a = dict(re.findall(r'([\w:-]+)="([^"]*)"', attrs))
+            trazos.setdefault(a.get("data-pieza"), []).append(a.get("d", ""))
+        capas[archivo] = trazos
+    inf.check(not faltan, f"vectorial: los {len(archivos)} SVG tienen su versión en out/svg_vectorial",
+              f"vectorial: faltan en out/svg_vectorial: {faltan}")
+    inf.check(not distintos, "vectorial: cortes, marcado y registro idénticos a los SVG con bitmap",
+              f"vectorial: distintos de out/svg fuera de la capa de grabado: {distintos}")
+    inf.check(not con_imagen, "vectorial: sin imágenes", f"vectorial: llevan imágenes: {con_imagen}")
+    mal_svg, fuera, areas_mal, contornos = [], [], [], 0
+    for x in man["piezas"]:
+        for clave in ("grabado_imagen", "grabado_imagen_b"):
+            gi = x.get(clave)
+            if not gi:
+                continue
+            b = clave.endswith("_b")
+            nombre = x["nombre"] + (" (cara B)" if b else "")
+            archivo = por_hoja[x["hoja"]["archivo"]].get("cara_b") if b else x["hoja"]["archivo"]
+            if archivo not in capas:
+                continue
+            hist = Image.open(os.path.join(comun.OUT, gi["archivo"])).convert("L").histogram()
+            area_bitmap = sum(hist[:128]) / gi["px_mm"] ** 2
+            ds = capas[archivo].get(x["id"], [])
+            if len(ds) != (1 if area_bitmap else 0):
+                mal_svg.append(f"{nombre}: {len(ds)} trazados")
+                continue
+            if not ds:
+                continue
+            contornos += ds[0].count("M")
+            area, caja = area_trazado(ds[0])
+            tol = 1 / gi["px_mm"]   # el suavizado de potrace saca la curva hasta medio píxel
+            # rectángulo de la imagen en la hoja (coordenadas SVG: y hacia abajo)
+            m = x["hoja"]["matriz"]
+            x0, y1 = gi["origen"]
+            hx, hy = [], []
+            for u, v in ((0, 0), (gi["ancho_mm"], 0), (0, gi["alto_mm"]), (gi["ancho_mm"], gi["alto_mm"])):
+                lx, ly = x0 + u, y1 - v
+                sx = m[0][0] * lx + m[0][1] * ly + m[0][3]
+                hx.append(p["AnchoHoja"] - sx if b else sx)
+                hy.append(p["AltoHoja"] - (m[1][0] * lx + m[1][1] * ly + m[1][3]))
+            util = (p["MargenHoja"], p["MargenHoja"], p["AnchoHoja"] - p["MargenHoja"], p["AltoHoja"] - p["MargenHoja"])
+            limite = (max(min(hx), util[0]), max(min(hy), util[1]), min(max(hx), util[2]), min(max(hy), util[3]))
+            if caja is None or caja[0] < limite[0] - tol or caja[1] < limite[1] - tol \
+                    or caja[2] > limite[2] + tol or caja[3] > limite[3] + tol:
+                fuera.append(nombre)
+            if abs(area - area_bitmap) > TOLERANCIA_AREA_VECTOR * area_bitmap:
+                areas_mal.append(f"{nombre}: {area:.0f} mm² frente a {area_bitmap:.0f} mm² del bitmap")
+    inf.check(not mal_svg, "vectorial: un trazado por imagen de trama, en la capa de su hoja",
+              f"vectorial: trazados ausentes o repetidos: {mal_svg}")
+    inf.check(not fuera, "vectorial: el grabado no sale de su imagen ni del área útil",
+              f"vectorial: grabado fuera de su imagen o del área útil: {fuera}")
+    inf.check(not areas_mal, f"vectorial: área grabada igual a la del bitmap "
+              f"(± {TOLERANCIA_AREA_VECTOR:.0%}, {contornos} contornos)",
+              f"vectorial: área distinta de la del bitmap: {areas_mal}")
+
+
 def validar_cara_b(inf, man, svgs):
     """Primera pasada (cara B): su SVG con los agujeros de registro, y las marcas
     de alineación en el SVG normal justo donde quedan al voltear el tablero."""
@@ -578,6 +724,7 @@ def main():
     total_svg = validar_svg(inf, man, formas)
     pr(1, "SVG")
     validar_grabado(inf, man, formas)
+    validar_svg_vectorial(inf, man)
     pr(1, "grabado")
     validar_grupos(inf, man)
     validar_montaje(inf, man)

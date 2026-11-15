@@ -17,6 +17,7 @@ FCSTD = os.environ.get(
 OUT = os.environ.get("CASTILLO_OUT", os.path.join(RAIZ, "out"))
 DIR_PIEZAS = os.path.join(OUT, "piezas")
 DIR_SVG = os.path.join(OUT, "svg")
+DIR_SVG_VECTORIAL = os.path.join(OUT, "svg_vectorial")  # los mismos SVG con el grabado en vectores
 DIR_PDF = os.path.join(OUT, "pdf")
 DIR_VIDEO = os.path.join(OUT, "video")
 DIR_TMP = os.path.join(OUT, "tmp")
@@ -133,7 +134,7 @@ def video_web_max_mb():
 
 
 def asegurar_dirs():
-    for d in (OUT, DIR_PIEZAS, DIR_SVG, DIR_PDF, DIR_VIDEO, DIR_TMP, DIR_WEB):
+    for d in (OUT, DIR_PIEZAS, DIR_SVG, DIR_SVG_VECTORIAL, DIR_PDF, DIR_VIDEO, DIR_TMP, DIR_WEB):
         os.makedirs(d, exist_ok=True)
 
 

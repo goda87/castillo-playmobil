@@ -6,6 +6,7 @@ Pasos (cada uno es un script independiente que se puede lanzar suelto):
   juntas       freecadcmd  juntas de peine → out/piezas, out/manifest.json
   svg          freecadcmd  nesting y plot de corte → out/svg/*.svg
   grabado      python3     sillería con las piedras dibujadas → capa de grabado de los SVG
+                           (bitmap en out/svg, trazada en vectores en out/svg_vectorial)
   montaje      freecadcmd  orden de montaje y direcciones de inserción
   pasos        blender     imágenes de los pasos → out/tmp/pasos
   pdf          python3     instrucciones → out/pdf/instrucciones-montaje.pdf
@@ -88,6 +89,7 @@ DEPENDENCIAS = [
      {"preparar", "juntas", "svg", "montaje", "tutorial", "validar"},
      "sudo pacman -S freecad python-numpy python-matplotlib python-shapely"),
     ("python3", ["PIL"], {"grabado"}, "sudo pacman -S python-pillow"),
+    ("potrace", [], {"grabado"}, "sudo pacman -S potrace"),
     ("blender", [], {"pasos", "animacion"}, "sudo pacman -S blender"),
     ("rsvg-convert", [], {"pdf"}, "sudo pacman -S librsvg"),
     ("pdfunite", [], {"pdf", "tutorial"}, "sudo pacman -S poppler"),
