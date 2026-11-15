@@ -36,7 +36,7 @@ Salida (en `out/piedras/`, se regenera):
 - `control/<foto>.jpg`: hoja enderezada para revisar: tinta en negro,
   cierres añadidos en rojo, tinta descartada en gris y piedra en verde.
 
-Las fotos no se versionan (las del móvil pueden ser .heic: si por dentro son
+Las fotos se versionan (las del móvil pueden ser .heic: si por dentro son
 JPEG se leen tal cual; si son HEIF hace falta `pillow_heif`). El paso
 `grabado` del build lo lanza solo si cambia la lista de fotos o alguna foto
 (o este script) es más nueva que `out/piedras/indice.json`. A mano:

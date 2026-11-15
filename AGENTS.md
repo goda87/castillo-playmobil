@@ -46,7 +46,7 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 |---|---|
 | `Castillo-playmobil-constraints.FCStd` | Modelo principal de FreeCAD (1.1.x). Binario (zip); los cambios se versionan con commits pequeños y descriptivos. |
 | `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
-| `referencias/` | Imágenes de estilo (ver arriba). |
+| `referencias/` | Imágenes de estilo (ver arriba) y fotos de las plantillas dibujadas a mano (`piedras*/`, `madera*/`, `suelos*/`, tarea 8). |
 | `scripts/` | Build automático (ver «Build»). |
 | `web/` | Fuentes de la web que no genera el build: `inicio.html` (descripción del proyecto), `web.ini` (enlace de YouTube del vídeo), `estilo.css` y `galeria/` (fotos y vídeos del montaje real; solo se versiona su `LEEME.md`). Ver tarea 11. |
 | `in/` | Generados a mano que sí se versionan: las plantillas para dibujar piedras, madera y suelos (`plantilla_piedras.py`). |
@@ -531,9 +531,10 @@ Decisiones (en curso):
 - **Grabado raster**: lo negro del dibujo (contorno, grietas) y la junta
   entre piedras se graban; el resto queda como la madera.
 - **Lector** (`scripts/leer_piedras.py`, solo PIL): lee las fotos de
-  `referencias/piedras*/`, `madera*/` y `suelos*/` (**no se versionan**:
-  guardarlas también en otro sitio; los `.heic` del móvil valen si por
-  dentro son JPEG, si no hace falta `pillow_heif`). Funciona con
+  `referencias/piedras*/`, `madera*/` y `suelos*/` (**se versionan**:
+  son las de verdad, dibujadas por el niño; las carpetas `*Fake` son
+  dibujos de prueba y el lector también las usa; los `.heic` del móvil
+  valen si por dentro son JPEG, si no hace falta `pillow_heif`). Funciona con
   rotulador y con **lápiz**, y con fotos hechas de lado, con la hoja
   abombada o cortada por el borde:
   - Marcas: de las manchas oscuras, el grupo de 4 que forma el rectángulo
