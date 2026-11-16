@@ -53,9 +53,10 @@ try:
     _pd = comun.leer_pedido(_texto.splitlines(), _op)
     _modos = (comun.leer_corte_comun(_op["corte_comun"], comun.leer_laser()["CorteComun"],
               [e for e, _ in _pd] or None) if _op.get("corte_comun") else None)
-    _r = {"pedido": _pd, "opciones": _op, "modos": _modos, "fallo": ""}
-except ValueError as e:
-    _r = {"fallo": str(e)}
+    _r = {"pedido": _pd, "opciones": _op, "modos": _modos, "kerf_juego": cortar.leer_kerf_juego(_op),
+          "fallo": ""}
+except (ValueError, SystemExit) as e:
+    _r = {"fallo": str(e.code if isinstance(e, SystemExit) else e)}
 json.dumps(_r)`) }, []];
     },
     cortar(m) {
@@ -144,11 +145,17 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
             ${el.medidas[0]} × ${el.medidas[1]} × ${el.medidas[2]} mm</small>
           <div class="controles">
             <label>Cantidad <input type="number" min="0" max="999" step="1" value="0" data-cantidad="${el.nombre}"></label>
+            <label>Juego <input type="number" min="0" max="${datos.juego_max}" step="any" data-juego="${el.nombre}"
+              title="Juego de las juntas de este elemento (mm); vacío: el general"></label>
             <label${el.corte_comun ? "" : ' class="apagado" title="Este elemento no tiene piezas que puedan compartir borde"'}>Corte común
               <select data-modo="${el.nombre}"${el.corte_comun ? "" : " disabled"}>${modos}</select></label>
           </div>
         </div>`;
       caja.appendChild(tarjeta);
+    }
+    for (const g of grosores()) {
+      $("#kerfs").insertAdjacentHTML("beforeend", `<label>Kerf madera de ${num(g)} mm` +
+        `<input type="number" min="0" max="${datos.kerf_max}" step="any" required data-kerf="${num(g)}"></label>`);
     }
     const sel = $("#guardados");
     for (const nombre of Object.keys(datos.pedidos)) {
@@ -163,11 +170,12 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
     $("#alto").value = l.AltoHoja;
     $("#margen").value = l.MargenHoja;
     $("#separacion").value = l.SeparacionPiezas;
-    $("#kerf").value = num(l.Kerf);
+    for (const campo of document.querySelectorAll("[data-kerf]")) campo.value = num(l.Kerf);
     $("#juego").value = num(l.Juego);
     $("#nombre").value = "";
     for (const el of datos.elementos) {
       document.querySelector(`[data-cantidad="${el.nombre}"]`).value = 0;
+      document.querySelector(`[data-juego="${el.nombre}"]`).value = "";
       if (el.corte_comun) document.querySelector(`[data-modo="${el.nombre}"]`).value = l.CorteComun[el.nombre] || "racimos";
     }
   }
@@ -177,6 +185,9 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
     const v = valoresLista(texto);
     return v.length === 1 && Math.abs(+v[0] - valor) < 1e-9;
   };
+
+  const grosores = () => [...new Set(datos.elementos.flatMap((e) => e.grosores))].sort((a, b) => a - b);
+  const esPrueba = () => valoresLista($("#juego").value).length > 1;
 
   function cantidades() {
     return datos.elementos.map((el) => [el.nombre, Math.max(0, Math.floor(+document.querySelector(
@@ -192,8 +203,14 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
     if (ancho !== l.AnchoHoja || alto !== l.AltoHoja) lineas.push(`hoja ${num(ancho)}x${num(alto)}`);
     if (+$("#margen").value !== l.MargenHoja) lineas.push(`margen ${num($("#margen").value)}`);
     if (+$("#separacion").value !== l.SeparacionPiezas) lineas.push(`separacion ${num($("#separacion").value)}`);
-    if (+$("#kerf").value !== l.Kerf) lineas.push(`kerf ${num($("#kerf").value)}`);
-    if (!mismaLista($("#juego").value, l.Juego)) lineas.push(`juego ${valoresLista($("#juego").value).join(", ")}`);
+    const kerfs = [...document.querySelectorAll("[data-kerf]")].map((c) => [c.dataset.kerf, num(c.value)]);
+    if (new Set(kerfs.map(([, k]) => k)).size > 1) lineas.push(`kerf ${kerfs.map(([g, k]) => `${g}=${k}`).join(", ")}`);
+    else if (kerfs.length && +kerfs[0][1] !== l.Kerf) lineas.push(`kerf ${kerfs[0][1]}`);
+    const juego = mismaLista($("#juego").value, l.Juego) ? [] : valoresLista($("#juego").value);
+    const propios = esPrueba() ? [] : datos.elementos
+      .map((el) => [el.nombre, document.querySelector(`[data-juego="${el.nombre}"]`).value.trim()])
+      .filter(([, v]) => v !== "").map(([e, v]) => `${e}=${num(v)}`);
+    if (juego.length || propios.length) lineas.push(`juego ${[...juego, ...propios].join(", ")}`);
     const modos = datos.elementos.filter((el) => el.corte_comun)
       .map((el) => [el.nombre, document.querySelector(`[data-modo="${el.nombre}"]`).value])
       .filter(([nombre, modo]) => modo !== (l.CorteComun[nombre] || "racimos"));
@@ -212,6 +229,11 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
     enlace.href = enlace.dataset.url;
     enlace.download = ($("#nombre").value.trim() || "pedido") + ".txt";
     $("#cortar").disabled = !listo || ocupado || cantidades().length === 0;
+    // vacío = el general; en una prueba de encaje todos llevan los juegos de la prueba
+    for (const campo of document.querySelectorAll("[data-juego]")) {
+      campo.disabled = esPrueba();
+      campo.placeholder = esPrueba() ? "prueba" : num(valoresLista($("#juego").value)[0] || 0);
+    }
   }
 
   // Un pedido en texto (pedidos/*.txt) → el formulario. Lo lee comun.leer_pedido, en Python.
@@ -230,9 +252,19 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
       $("#ancho").value = a.trim();
       $("#alto").value = (b || "").trim();
     }
-    for (const clave of ["margen", "separacion", "kerf", "juego", "nombre"]) {
-      if (o[clave] === undefined) continue;
-      $("#" + clave).value = o[clave];
+    for (const clave of ["margen", "separacion", "nombre"]) {
+      if (o[clave] !== undefined) $("#" + clave).value = o[clave];
+    }
+    const { kerf, juego } = r.kerf_juego;
+    for (const campo of document.querySelectorAll("[data-kerf]")) {
+      const g = campo.dataset.kerf;
+      if (kerf.grosor[g] !== undefined) campo.value = num(kerf.grosor[g]);
+      else if (kerf.general !== null) campo.value = num(kerf.general);
+    }
+    if (juego.general.length) $("#juego").value = juego.general.map(num).join(", ");
+    for (const [nombre, v] of Object.entries(juego.elemento)) {
+      const campo = document.querySelector(`[data-juego="${nombre}"]`);
+      if (campo) campo.value = num(v);
     }
     if (o.vectorial !== undefined) $("#vectorial").checked = !/^(no|n|false|0)$/i.test(o.vectorial.trim());
     for (const [nombre, modo] of Object.entries(r.modos || {})) {

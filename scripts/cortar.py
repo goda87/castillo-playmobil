@@ -9,8 +9,10 @@ Un pedido (pedidos/*.txt, el formulario de cortar.html) lleva una línea
 `elemento cantidad` por elemento (comun.ELEMENTOS) y, si hace falta, opciones
 (comun.OPCIONES_PEDIDO, una por línea; por defecto las de laser.ini):
   hoja 900x600, margen 5, separacion 5   tablero (mm)
-  kerf 0.15                              lo que quema el láser (mm)
-  juego 0.1                              juego de las juntas (mm); con varios valores
+  kerf 0.15                              lo que quema el láser (mm); por grosor de
+                                         madera: kerf 3=0.15, 4=0.18
+  juego 0.1                              juego de las juntas (mm); por elemento:
+                                         juego 0.1, silla=0.05; con varios valores
                                          (juego 0, 0.05, 0.1) es una prueba de encaje:
                                          el pedido se repite con cada uno y cada copia
                                          va junta con su juego grabado debajo (J0.05)
@@ -136,18 +138,6 @@ def cargar_despiece(elemento, vectorial=True):
     return man
 
 
-def leer_valores(texto, que, maximo):
-    """Valores de kerf o juego («0.12» o «0,0.05,0.1»), sin repetir."""
-    try:
-        valores = [float(v) for v in texto.replace(";", ",").split(",") if v.strip()]
-    except ValueError:
-        valores = []
-    if not valores or any(not 0 <= v <= maximo for v in valores):
-        raise SystemExit(f"{que} {texto}: en mm entre 0 y {maximo:g}, con punto decimal y separados por "
-                         f"comas (p. ej. 0.1 o 0,0.05,0.1)")
-    return list(dict.fromkeys(valores))
-
-
 def numero(opciones, clave):
     try:
         return float(opciones[clave].replace(",", "."))
@@ -155,9 +145,58 @@ def numero(opciones, clave):
         raise SystemExit(f"{clave} {opciones[clave]}: tiene que ser un número (mm)")
 
 
+def leer_kerf_juego(opciones, elementos=None):
+    """Las opciones kerf y juego de un pedido, ya leídas:
+      kerf 0.15            el mismo para todos los grosores
+      kerf 3=0.15, 4=0.18  por grosor de madera (mm); se pueden mezclar: 0.15, 4=0.18
+      juego 0.1            el de todos los elementos
+      juego 0.1, silla=0.05     por elemento (lo que no se diga, el general)
+      juego 0, 0.05, 0.1   varios valores generales: prueba de encaje (sin valores por elemento)
+    → {"kerf": {"general": x | None, "grosor": {"4": x}},
+       "juego": {"general": [x…], "elemento": {"silla": x}}}"""
+    elementos = elementos or list(comun.ELEMENTOS)
+    r = {"kerf": {"general": None, "grosor": {}}, "juego": {"general": [], "elemento": {}}}
+    for que, maximo in (("kerf", comun.KERF_MAX), ("juego", comun.JUEGO_MAX)):
+        generales, por_clave = [], {}
+        for trozo in (opciones.get(que) or "").replace(";", ",").split(","):
+            trozo = trozo.strip()
+            if not trozo:
+                continue
+            clave, _, valor = trozo.rpartition("=") if "=" in trozo else ("", "", trozo)
+            try:
+                v = float(valor.strip())
+            except ValueError:
+                raise SystemExit(f"{que} {opciones[que]}: «{trozo}» no es un número (mm, con punto decimal)")
+            if not 0 <= v <= maximo:
+                raise SystemExit(f"{que} {v:g}: tiene que estar entre 0 y {maximo:g} mm")
+            clave = clave.strip().lower()
+            if not clave:
+                generales.append(v)
+            elif que == "kerf":
+                try:
+                    por_clave[f"{float(clave):g}"] = v
+                except ValueError:
+                    raise SystemExit(f"kerf «{trozo}»: delante del = va el grosor de la madera (mm)")
+            elif clave in elementos:
+                por_clave[clave] = v
+            else:
+                raise SystemExit(f"juego «{trozo}»: elemento desconocido; hay: {', '.join(elementos)}")
+        generales = list(dict.fromkeys(generales))
+        if que == "kerf":
+            if len(generales) > 1:
+                raise SystemExit("kerf: un valor (o uno por grosor: 3=0.15, 4=0.18); para probar el "
+                                 "encaje, varios valores de juego")
+            r["kerf"] = {"general": generales[0] if generales else None, "grosor": por_clave}
+        else:
+            if len(generales) > 1 and por_clave:
+                raise SystemExit("juego: una prueba de encaje (varios valores) no lleva valores por elemento")
+            r["juego"] = {"general": generales, "elemento": por_clave}
+    return r
+
+
 def juegos_de_prueba(opciones):
     """Los juegos de una prueba de encaje (la opción juego con varios valores), o []."""
-    juegos = leer_valores(opciones["juego"], "juego", comun.JUEGO_MAX) if opciones.get("juego") else []
+    juegos = leer_kerf_juego(opciones)["juego"]["general"]
     return juegos if len(juegos) > 1 else []
 
 
@@ -177,18 +216,16 @@ def parametros(despieces, opciones, avisos):
             p["CorteComun"] = comun.leer_corte_comun(opciones["corte_comun"], p["CorteComun"], list(despieces))
         except ValueError as e:
             raise SystemExit(f"corte_comun {opciones['corte_comun']}: {e}")
-    if opciones.get("kerf"):
-        kerfs = leer_valores(opciones["kerf"], "kerf", comun.KERF_MAX)
-        if len(kerfs) > 1:
-            raise SystemExit("kerf: un solo valor (lo que quema el láser); para probar el encaje, "
-                             "varios valores de juego")
-        p["Kerf"] = kerfs[0]
-    if opciones.get("juego"):
-        juegos = leer_valores(opciones["juego"], "juego", comun.JUEGO_MAX)
-        if len(juegos) == 1:
-            p["Juego"] = juegos[0]
-        else:
-            p["Pruebas"] = juegos
+    kj = leer_kerf_juego(opciones, list(despieces))
+    if kj["kerf"]["general"] is not None:
+        p["Kerf"] = kj["kerf"]["general"]
+    p["KerfGrosor"] = kj["kerf"]["grosor"]
+    juegos = kj["juego"]["general"]
+    if len(juegos) == 1:
+        p["Juego"] = juegos[0]
+    elif juegos:
+        p["Pruebas"] = juegos
+    p["JuegoElemento"] = kj["juego"]["elemento"]
     if opciones.get("hoja"):
         try:
             a, b = (float(v) for v in opciones["hoja"].lower().replace("×", "x").split("x"))
@@ -207,17 +244,30 @@ def parametros(despieces, opciones, avisos):
 
 
 def nombre_salida(pedido, opciones):
-    """Nombre del corte: `nombre`, o el pedido y el kerf y el juego que fija (silla-juego0-0.1)."""
+    """Nombre del corte: `nombre`, o el pedido y el kerf y el juego generales que fija
+    (silla-juego0-0.1)."""
     if opciones.get("nombre"):
         return re.sub(r"[^\w.-]+", "-", opciones["nombre"]).strip("-") or "corte"
+    kj = leer_kerf_juego(opciones)
     nombre = nombre_pedido(pedido)
-    for que, maximo in (("kerf", comun.KERF_MAX), ("juego", comun.JUEGO_MAX)):
-        if opciones.get(que):
-            nombre += f"-{que}" + "-".join(f"{v:g}" for v in leer_valores(opciones[que], que, maximo))
+    if kj["kerf"]["general"] is not None:
+        nombre += f"-kerf{kj['kerf']['general']:g}"
+    if kj["juego"]["general"]:
+        nombre += "-juego" + "-".join(f"{v:g}" for v in kj["juego"]["general"])
     return nombre
 
 
 # --- piezas e instancias ------------------------------------------------------------
+
+def kerf_de(p, grosor):
+    """El kerf de la madera de `grosor` mm: el de su grosor, si el pedido lo dice, o el general."""
+    return p.get("KerfGrosor", {}).get(f"{grosor:g}", p["Kerf"])
+
+
+def juego_de(p, elemento):
+    """El juego de las juntas de `elemento`: el suyo, si el pedido lo dice, o el general."""
+    return p.get("JuegoElemento", {}).get(elemento, p["Juego"])
+
 
 def corte_por_copia(pedido, p):
     """(pedido del corte, corte(elemento, copia, grosor) → (kerf, juego)). En una prueba de
@@ -225,9 +275,10 @@ def corte_por_copia(pedido, p):
     segundo…"""
     juegos = p.get("Pruebas")
     if not juegos:
-        return pedido, lambda e, c, g: (p["Kerf"], p["Juego"])
+        return pedido, lambda e, c, g: (kerf_de(p, g), juego_de(p, e))
     cuantos = dict(pedido)
-    return [(e, n * len(juegos)) for e, n in pedido], lambda e, c, g: (p["Kerf"], juegos[(c - 1) // cuantos[e]])
+    return ([(e, n * len(juegos)) for e, n in pedido],
+            lambda e, c, g: (kerf_de(p, g), juegos[(c - 1) // cuantos[e]]))
 
 
 def instancias(pedido, despieces, corte):
@@ -491,7 +542,7 @@ def escribir_resumen(ruta, pedido, p, hojas, piezas, comprados, avisos, carpeta,
                  f"(cada copia va junta, con su juego grabado debajo: J{pruebas[0]:g}…)" if pruebas else ""),
               f"Tablero: {p['AnchoHoja']:g} × {p['AltoHoja']:g} mm, margen {p['MargenHoja']:g} mm, "
               f"separación {p['SeparacionPiezas']:g} mm, "
-              + (f"kerf {p['Kerf']:g} mm" if pruebas else comun.texto_kerf(p)),
+              + comun.texto_kerf(p, juego=not pruebas),
               f"SVG en {carpeta}",
               "Instrucciones de montaje: " + (", ".join(f"instrucciones/{i['archivo']}" for i in instrucciones)
                                               or "ninguna"), ""]
@@ -751,9 +802,9 @@ def ejecutar(pedido, opciones, salida, comprobar=True, documentacion=False):
     despieces = {e: cargar_despiece(e, vectorial) for e, _ in pedido}
     avisos = []
     p = parametros(despieces, opciones, avisos)
-    print(f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}, kerf {p['Kerf']:g} mm, "
-          + (f"con cada juego de prueba: {', '.join(f'{v:g}' for v in p['Pruebas'])} mm" if p.get("Pruebas")
-             else f"juego {p['Juego']:g} mm"), flush=True)
+    print(f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}, {comun.texto_kerf(p, juego=not p.get('Pruebas'))}"
+          + (f", con cada juego de prueba: {', '.join(f'{v:g}' for v in p['Pruebas'])} mm" if p.get("Pruebas")
+             else ""), flush=True)
     pedido_corte, corte = corte_por_copia(pedido, p)
     piezas, ids = instancias(pedido_corte, despieces, corte)
     grupos = {}

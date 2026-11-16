@@ -203,3 +203,5 @@ button.boton:disabled { opacity: 0.45; cursor: not-allowed; }
 .aviso ul { margin: 0.3rem 0 0; padding-left: 1.2rem; }
 #hojas figure img { width: 100%; height: auto; background: #fff; border: 1px solid var(--borde); }
 pre { white-space: pre-wrap; font-size: 0.8rem; max-height: 28rem; overflow: auto; margin: 0.5rem 0 0; }
+.campos-contenido { display: contents; }
+.cortador input:disabled { opacity: 0.45; cursor: not-allowed; }

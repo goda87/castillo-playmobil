@@ -135,8 +135,12 @@ En local: `python3 -m http.server -d out/web` y abrir
 Un **pedido** (el formulario de `cortar.html` o un fichero de `pedidos/`,
 que la página carga y guarda) lleva elementos (`castillo 1`, `silla 2`) y, si
 hace falta, opciones del corte, una por línea (`hoja 600x400`, `margen`,
-`separacion`, `kerf`, `juego 0, 0.1`, `corte_comun`, `vectorial`, `nombre`;
-por defecto, las de `laser.ini`). Lo lee `comun.leer_pedido`.
+`separacion`, `kerf`, `juego`, `corte_comun`, `vectorial`, `nombre`; por
+defecto, las de `laser.ini`). Lo lee `comun.leer_pedido`. El kerf puede ir
+por grosor de madera (`kerf 3=0.15, 4=0.18`) y el juego por elemento
+(`juego 0.1, silla=0.05`: lo que no se diga, el general;
+`cortar.leer_kerf_juego`); en `cortar.html`, un kerf por cada grosor y un
+juego en la tarjeta de cada elemento.
 
 `cortar.py` es el módulo del corte, el mismo en el navegador y en el build:
 usa el despiece de cada elemento (el build lo pone al día antes) y lo demás
@@ -181,8 +185,9 @@ propias holguras en el diseño, y además crecen `juego/2`.
 1 s). Con varios juegos (`juego 0, 0.05, 0.1, 0.15`) el pedido se repite con
 cada uno; cada copia va junta en el tablero (un bloque por copia y grosor,
 lo más cuadrado posible y separado de los demás) con su juego grabado
-debajo (`J0.05`), y `resumen.txt` lista las piezas con su juego. El kerf es
-un solo valor: se mide, no se prueba. La silla es buena probeta para 3 mm: 4 piezas pequeñas
+debajo (`J0.05`), y `resumen.txt` lista las piezas con su juego (una
+prueba no lleva juegos por elemento). El kerf no se prueba: se mide (uno
+por grosor de madera si hace falta). La silla es buena probeta para 3 mm: 4 piezas pequeñas
 y 5 juntas, todas desplazadas (sin corte común). Primero el kerf: en
 `cortar.html`, kerf 0 y juego 0, cortar y medir una cota exterior con el
 calibre (kerf = medida del modelo − medida real) y ponerlo en `laser.ini`;

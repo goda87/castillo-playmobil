@@ -235,9 +235,13 @@ def desplazamiento(kerf, juego):
     return kerf / 2 - juego / 4
 
 
-def texto_kerf(p):
-    """«kerf 0.15 mm, juego 0.1 mm», para resúmenes y la web."""
-    return f"kerf {p['Kerf']:g} mm, juego {p.get('Juego', 0):g} mm"
+def texto_kerf(p, juego=True):
+    """«kerf 0.15 mm (4 mm: 0.18), juego 0.1 mm (silla: 0.05)», para resúmenes y la web."""
+    def extra(d, sufijo=""):
+        return f" ({', '.join(f'{k}{sufijo}: {v:g}' for k, v in d.items())})" if d else ""
+    kerf_g = dict(sorted(p.get("KerfGrosor", {}).items(), key=lambda kv: float(kv[0])))
+    return (f"kerf {p['Kerf']:g} mm{extra(kerf_g, ' mm')}"
+            + (f", juego {p.get('Juego', 0):g} mm{extra(p.get('JuegoElemento', {}))}" if juego else ""))
 
 
 # Valores por defecto del VarSet `Silleria` (trama de piedra grabada, tarea 8):
