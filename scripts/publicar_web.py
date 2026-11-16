@@ -167,17 +167,19 @@ def main():
     publicado = dict(estado.get(clave_estado, {}))
     hechos = set()
     try:
-        for i, r in enumerate(subir, 1):
-            crear_dirs(ftp, op.dir, r, hechos)
-            ftp.storbinary(f"STOR {posixpath.join(op.dir, r)}", io.BytesIO(contenido(r, op.pdf)))
-            publicado[r] = locales[r]
-            print(f"  [{i}/{len(subir)}] {r}", flush=True)
+        # primero se borra lo que ya no existe: el hosting tiene poca cuota y, si la web cambia
+        # mucho, la vieja y la nueva no caben a la vez
         for r in borrar:
             try:
                 ftp.delete(posixpath.join(op.dir, r))
             except ftplib.error_perm as e:
                 print(f"  AVISO no se ha podido borrar {r}: {e}")
             publicado.pop(r, None)
+        for i, r in enumerate(subir, 1):
+            crear_dirs(ftp, op.dir, r, hechos)
+            ftp.storbinary(f"STOR {posixpath.join(op.dir, r)}", io.BytesIO(contenido(r, op.pdf)))
+            publicado[r] = locales[r]
+            print(f"  [{i}/{len(subir)}] {r}", flush=True)
     finally:
         # se guarda lo subido aunque falle a mitad: la próxima vez continúa
         estado[clave_estado] = publicado

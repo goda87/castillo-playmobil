@@ -1118,7 +1118,10 @@ Reglas:
   `secrets/` está en `.gitignore`), o en `CASTILLO_FTP_CLAVE`, `~/.netrc`
   o por teclado: **nunca en el repositorio**.
   Sube solo lo cambiado (sha256, estado en `out/tmp/web_publicado.json`)
-  y solo borra del servidor ficheros que subió él.
+  y solo borra del servidor ficheros que subió él. Borra antes de subir:
+  con la cuota del hosting, si la web cambia mucho, la vieja y la nueva no
+  caben a la vez (el FTP corta con `451 Input/output error`). La carpeta
+  FTP `/web` es la raíz de goda87.com (`https://goda87.com/cortar.html`).
 - Los PDF (instrucciones y tutorial) son opcionales al publicar: `--sin-pdf`
   (o `pdf = no` en `web/publicar.ini`) no los sube y quita de las páginas
   subidas todo lo
