@@ -92,6 +92,8 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
 }
 
 (() => {
+  // la versión de este fichero (cortar.js?v=…, la pone web.py), para compararla con datos.json
+  const VERSION = (document.currentScript && new URL(document.currentScript.src).searchParams.get("v")) || "";
   const $ = (s) => document.querySelector(s);
   const estado = $("#estado"), registro = $("#registro"), formulario = $("#formulario");
   const NOMBRES_MODO = { racimos: "racimos", parejas: "parejas", no: "sin corte común" };
@@ -448,10 +450,20 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
 
   async function arrancar() {
     try {
-      datos = await (await fetch("cortar/datos.json")).json();
+      // sin caché (lo revalida): enlaza los .zip y cortar.js con su versión (?v=…)
+      datos = await (await fetch("cortar/datos.json", { cache: "no-cache" })).json();
     } catch (err) {
       return decir("No se pueden leer los datos del cortador (cortar/datos.json). Abre la web desde un " +
         "servidor (p. ej. python3 -m http.server -d out/web), no como fichero.", "error");
+    }
+    // página vieja de la caché con datos nuevos: se carga otra vez con una dirección nueva
+    if (VERSION && datos.cortar_js && VERSION !== datos.cortar_js) {
+      const nueva = new URL(location.href);
+      if (nueva.searchParams.get("v") !== datos.cortar_js) {
+        nueva.searchParams.set("v", datos.cortar_js);
+        return location.replace(nueva.href);
+      }
+      return decir("Hay una versión nueva de esta página: recárgala sin caché (Ctrl+Mayús+R).", "error");
     }
     pintarElementos();
     porDefecto();

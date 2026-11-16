@@ -40,6 +40,7 @@ Publicar:     python3 scripts/publicar_web.py
 """
 
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -90,6 +91,14 @@ def copiar(origen, rel):
     if not actualizado(origen, destino):
         shutil.copy2(origen, destino)
     return rel
+
+
+def con_version(rel, fichero=None):
+    """`rel?v=<huella>`: el enlace cambia cuando cambia el fichero (`fichero`, o el de out/web),
+    así el navegador no usa uno viejo de su caché (el servidor no dice cuánto guardarlos) y
+    cortar.js nunca se encuentra con datos de otra versión."""
+    with open(fichero or ruta_web(rel), "rb") as f:
+        return f"{rel}?v={hashlib.sha256(f.read()).hexdigest()[:10]}"
 
 
 def escribir(rel, contenido):
@@ -149,7 +158,7 @@ def pagina(activa, titulo, cuerpo, pie, antes_main=""):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(titulo)}</title>
 <meta name="description" content="Castillo gótico de madera cortada con láser a escala Playmobil: instrucciones de montaje, planos de corte y galería.">
-<link rel="stylesheet" href="estilo.css">
+<link rel="stylesheet" href="{con_version("estilo.css", os.path.join(comun.FUENTE_WEB, "estilo.css"))}">
 </head>
 <body>
 <header class="cabecera"><div class="dentro">
@@ -241,8 +250,8 @@ def preparar_cortador(pdfs):
             "medidas": [round(caja[i + 3] - caja[i]) for i in range(3)],
             "grabado": bool(imagenes),
             "corte_comun": any(planes[m] != planes["no"] for m in ("parejas", "racimos")),
-            "zip": datos_zip, "bytes": os.path.getsize(os.path.join(comun.DIR_WEB, datos_zip)),
-            "vectorial": vectorial,
+            "zip": con_version(datos_zip), "bytes": os.path.getsize(os.path.join(comun.DIR_WEB, datos_zip)),
+            "vectorial": con_version(vectorial) if vectorial else None,
             "bytes_vectorial": os.path.getsize(os.path.join(comun.DIR_WEB, vectorial)) if vectorial else 0,
             "instrucciones": f"descargas/{con_pdf[nombre]}" if nombre in con_pdf else None,
             "imagen": imagen_webp(portada, f"media/elementos/{nombre}.webp", 480) if os.path.exists(portada) else None,
@@ -253,7 +262,10 @@ def preparar_cortador(pdfs):
             with open(os.path.join(comun.DIR_PEDIDOS, f), encoding="utf-8") as fh:
                 pedidos[f[:-4]] = fh.read()
     laser = comun.leer_laser()
-    datos = {"pyodide": PYODIDE, "programa": programa,
+    datos = {"pyodide": PYODIDE, "programa": con_version(programa),
+             # la versión de cortar.js que va con estos datos: si la página trae otra (de la caché
+             # del navegador), se vuelve a cargar
+             "cortar_js": con_version("cortar.js", os.path.join(comun.FUENTE_WEB, "cortar.js")).split("=")[1],
              "bytes_programa": os.path.getsize(os.path.join(comun.DIR_WEB, programa)),
              "laser": laser, "modos": list(comun.MODOS_CORTE_COMUN),
              # la madera y los tableros de cada grosor según laser.ini: lo que muestra el formulario
@@ -537,6 +549,7 @@ def main():
         formulario = re.sub(r"<!--(?!pdf|/pdf).*?-->", "", f.read(), flags=re.S).strip()
     cuerpo = (encabezado("Cortar un pedido", "Cut your own order")
               + formulario.replace("{mb_inicio}", f"{mb_inicio:.0f}").replace("{sep_min}", f"{comun.SEPARACION_MINIMA:g}"))
+    cuerpo = cuerpo.replace('src="cortar.js"', f'src="{con_version("cortar.js")}"')
     escribir("cortar.html", pagina("cortar.html", f"Cortar · {TITULO}", cuerpo, pie))
 
     # --- Galería ---

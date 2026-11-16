@@ -183,7 +183,7 @@ footer { border-top: 1px solid var(--borde); color: var(--suave); font-size: 0.8
 .controles { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; margin-top: 0.3rem; font-size: 0.85rem; }
 .controles input { width: 4.2rem; }
 .apagado { opacity: 0.5; }
-.campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.6rem 1rem; }
+.campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr)); gap: 0.6rem 1rem; }
 .cortador label { font-size: 0.9rem; color: var(--madera-2); }
 .campos label { display: flex; flex-direction: column; gap: 0.2rem; }
 .cortador input, .cortador select, .cortador textarea {
@@ -210,7 +210,9 @@ pre { white-space: pre-wrap; font-size: 0.8rem; max-height: 28rem; overflow: aut
 .madera-titulo small { color: var(--suave); }
 .madera.apagado { opacity: 0.55; }
 #tableros + .campos { border-top: 1px solid var(--borde); padding-top: 0.6rem; }
-.madera .campos { grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 12rem)); }
+/* en rem: con letra más grande, «Grosor real (mm)» sigue en una línea */
+.madera .campos { grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 12rem)); }
+.madera .campos label, .fila-tablero label { white-space: nowrap; }
 .lista-tableros { margin: 0.6rem 0 0.4rem; display: grid; gap: 0.5rem; }
 .fila-tablero { display: grid; grid-template-columns: repeat(3, minmax(0, 12rem)) auto; justify-content: start;
   gap: 0.4rem 1rem; align-items: end; }

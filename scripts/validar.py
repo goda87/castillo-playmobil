@@ -730,6 +730,7 @@ def validar_web(inf, man):
         with open(os.path.join(web, p), encoding="utf-8") as f:
             html = f.read()
         for enlace in re.findall(r'(?:href|src|poster)="([^"#]+)"', html):
+            enlace = enlace.split("?", 1)[0]       # estilo.css?v=… (contra la caché)
             if "://" not in enlace and not enlace.startswith("mailto:") \
                     and not os.path.exists(os.path.join(web, enlace)):
                 rotos.add(f"{p} → {enlace}")
