@@ -1,5 +1,5 @@
-# Pedido completo: lo que cortan y documentan el build (PDF, animación, web) y
-# `python3 scripts/cortar.py pedidos/completo.txt`.
+# Pedido completo: lo que corta y documenta el build (PDF, animación, web); en
+# cortar.html sale en «Pedidos del proyecto».
 # Una línea por elemento: nombre y cantidad (ver comun.ELEMENTOS).
 castillo 1
 banco 6

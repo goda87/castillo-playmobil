@@ -26,8 +26,7 @@ Uso:
   python3 scripts/build.py --solo validar  solo un paso
   python3 scripts/build.py --pedido pedidos/otro.txt   documenta otro pedido
 
-Para cortar solo unos elementos (sin documentación ni validación completa):
-  python3 scripts/cortar.py castillo silla=2 ariete=3 hoja=900x600
+Para cortar un pedido: la página cortar.html de la web (out/web).
 
 Cada paso deja su registro en out/logs/<paso>.log. El build se detiene en
 el primer paso que falla y termina con código != 0 si la validación
@@ -72,7 +71,7 @@ def comando(paso, op):
     bl = ["blender", "-b", "-P"]
     return {
         "despiece": [sys.executable, os.path.join(DIR, "despiece.py")],
-        "corte": [sys.executable, os.path.join(DIR, "cortar.py"), "--documentacion", op.pedido],
+        "corte": [sys.executable, os.path.join(DIR, "cortar.py"), op.pedido],
         "montaje": fc + [os.path.join(DIR, "secuencia_montaje.py")],
         "tutorial": [sys.executable, os.path.join(DIR, "tutorial.py")],
         "animacion": bl + [os.path.join(DIR, "animacion.py"), "--"]

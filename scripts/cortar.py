@@ -1,40 +1,31 @@
 #!/usr/bin/env python3
-"""SVG de corte de un pedido: qué elementos, cuántos de cada uno y en qué tablero.
+"""Corte de un pedido: qué elementos, cuántos de cada uno y en qué tablero → SVG.
 
-La forma sencilla de usarlo es la página cortar.html de la web, que lo ejecuta en
-el navegador (cortar_texto). En la línea de órdenes, el pedido se escribe igual
-que en un fichero de pedido (pedidos/*.txt), y se le pueden pasar ficheros:
+Se corta en la web, cortar.html, que ejecuta este módulo en el navegador
+(cortar_texto, con Pyodide). El build lo usa para documentar el pedido completo
+(main: el paso `corte`). Es el mismo código en los dos casos (ejecutar).
 
-    python3 scripts/cortar.py castillo silla=2 ariete=3
-    python3 scripts/cortar.py silla=8 banco=6 hoja=600x400 nombre=feria
-    python3 scripts/cortar.py pedidos/prueba-juego-silla.txt juego=0.08
-    python3 scripts/cortar.py silla kerf=0 juego=0        # para medir el kerf
-
-Elementos (comun.ELEMENTOS): `silla` es `silla=1`. Opciones (comun.OPCIONES_PEDIDO;
-en un fichero, una por línea, `opción valor`), por defecto las de laser.ini:
-  hoja=900x600  margen=5  separacion=5   tablero (mm)
-  kerf=0.15                              lo que quema el láser (mm)
-  juego=0.1                              juego de las juntas (mm); con varios valores
-                                         (juego=0,0.05,0.1) es una prueba de encaje: el
-                                         pedido se repite con cada uno y cada copia va
-                                         junta con su juego grabado debajo (J0.05)
-  corte_comun=racimos                    bordes compartidos: racimos, parejas o no,
-                                         para todo o por elemento (abrevadero=no,…)
-  vectorial=sí                           copia con el grabado en vectores (Rhino)
-  nombre=…                               carpeta de salida (por defecto, el pedido o
-                                         el nombre del fichero)
-Lo de la línea de órdenes manda sobre los ficheros.
+Un pedido (pedidos/*.txt, el formulario de cortar.html) lleva una línea
+`elemento cantidad` por elemento (comun.ELEMENTOS) y, si hace falta, opciones
+(comun.OPCIONES_PEDIDO, una por línea; por defecto las de laser.ini):
+  hoja 900x600, margen 5, separacion 5   tablero (mm)
+  kerf 0.15                              lo que quema el láser (mm)
+  juego 0.1                              juego de las juntas (mm); con varios valores
+                                         (juego 0, 0.05, 0.1) es una prueba de encaje:
+                                         el pedido se repite con cada uno y cada copia
+                                         va junta con su juego grabado debajo (J0.05)
+  corte_comun racimos                    bordes compartidos: racimos, parejas o no,
+                                         para todo o por elemento (abrevadero=no, …)
+  vectorial sí                           copia con el grabado en vectores (Rhino)
+  nombre …                               nombre del corte (por defecto, el pedido)
 
 Usa el despiece ya calculado de cada elemento (out/elementos/<elemento>/, ver
-despiece.py): si falta o el modelo ha cambiado, lo rehace antes (solo el de ese
-elemento). Lo demás es Python puro y tarda
-segundos: desplaza cada contorno kerf/2 − juego/4 (comun.desplazamiento), coloca
-las piezas en los tableros (nesting MaxRects con giros de 90°, por grosor, con
-el plan de corte común de cada elemento; lo que no cabe se parte), escribe los
-SVG con su grabado y comprueba que todo queda dentro del área útil y que cada
-pieza está una vez.
-
-Salida en out/corte/<nombre>/:
+despiece.py; el build mira antes que esté al día). Lo demás es Python puro y
+tarda segundos: desplaza cada contorno kerf/2 − juego/4 (comun.desplazamiento),
+coloca las piezas en los tableros (nesting MaxRects con giros de 90°, por grosor,
+con el plan de corte común de cada elemento; lo que no cabe se parte), escribe
+los SVG con su grabado y comprueba que todo queda dentro del área útil y que
+cada pieza está una vez. Salida (el .zip de cortar.html):
   svg/<grosor>mm_hoja<N>.svg        corte (rojo), números (azul) y grabado (imagen)
   svg/<grosor>mm_hoja<N>_caraB.svg  primera pasada, tablero boca abajo (si hace falta)
   svg_vectorial/                    los mismos con el grabado en vectores (Rhino)
@@ -45,9 +36,10 @@ Los números grabados son los del despiece de cada elemento, con su prefijo (S3 
 pieza 3 de la silla; el castillo no lleva): coinciden con los de las
 instrucciones aunque se mezclen elementos en un tablero.
 
---documentacion (lo usa build.py): escribe en out/ (svg/, svg_vectorial/, pdf/ con
-las instrucciones) y compone out/manifest.json, out/piezas/ y out/grabado/atlas.png
-con todas las piezas del pedido en una escena (el castillo y, a su izquierda, los
+El paso `corte` del build (python3 scripts/cortar.py [pedido], por defecto
+pedidos/completo.txt) escribe en out/ (svg/, svg_vectorial/, pdf/ con las
+instrucciones) y compone out/manifest.json, out/piezas/ y out/grabado/atlas.png con
+todas las piezas del pedido en una escena (el castillo y, a su izquierda, los
 demás elementos) para el montaje, el PDF, la animación, la web y la validación.
 """
 
@@ -78,21 +70,6 @@ TOL = 1e-6
 
 
 # --- pedido y despieces -----------------------------------------------------------
-
-def leer_orden(argumentos):
-    """(pedido, opciones) de los argumentos: ficheros de pedido (pedidos/*.txt) y líneas de
-    pedido (`silla=2`, `hoja=300x200`), que mandan sobre los ficheros. Sin `nombre`, si los
-    elementos son solo los de un fichero, la carpeta se llama como él."""
-    ficheros = [a for a in argumentos if os.path.isfile(a)]
-    opciones, de_ficheros = {}, {}
-    pedido = comun.leer_pedido([a for a in argumentos if a not in ficheros], opciones)
-    if len(ficheros) == 1 and not pedido:
-        de_ficheros["nombre"] = os.path.splitext(os.path.basename(ficheros[0]))[0]
-    for f in ficheros:
-        with open(f, encoding="utf-8") as fh:
-            pedido += comun.leer_pedido(fh.read().splitlines(), de_ficheros)
-    return comun.leer_pedido([f"{e} {n}" for e, n in pedido]), {**de_ficheros, **opciones}
-
 
 def nombre_pedido(pedido):
     return "-".join(e if n == 1 else f"{e}{n}" for e, n in pedido)
@@ -230,7 +207,7 @@ def parametros(despieces, opciones, avisos):
 
 
 def nombre_salida(pedido, opciones):
-    """Carpeta del corte: `nombre`, o el pedido y el kerf y el juego que fija (silla-juego0-0.1)."""
+    """Nombre del corte: `nombre`, o el pedido y el kerf y el juego que fija (silla-juego0-0.1)."""
     if opciones.get("nombre"):
         return re.sub(r"[^\w.-]+", "-", opciones["nombre"]).strip("-") or "corte"
     nombre = nombre_pedido(pedido)
@@ -870,18 +847,17 @@ def cortar_texto(texto, base=None, vectorial=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("orden", nargs="*", metavar="pedido.txt|elemento|opción",
-                    help="ficheros de pedido, elementos (castillo silla=2) y opciones (hoja=600x400 juego=0,0.1…)")
-    ap.add_argument("--documentacion", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("pedido", nargs="?", default=comun.PEDIDO_COMPLETO, help="pedido a documentar")
     op = ap.parse_args(argv)
-    try:
-        pedido, opciones = leer_orden(op.orden)
-    except ValueError as e:
-        ap.error(str(e))
+    opciones = {}
+    with open(op.pedido, encoding="utf-8") as f:
+        try:
+            pedido = comun.leer_pedido(f.read().splitlines(), opciones)
+        except ValueError as e:
+            ap.error(str(e))
     if not pedido:
-        ap.error("pedido vacío: di qué elementos cortar (p. ej. castillo silla=2)")
-    salida = comun.OUT_RAIZ if op.documentacion else os.path.join(comun.DIR_CORTES, nombre_salida(pedido, opciones))
-    ejecutar(pedido, opciones, salida, documentacion=op.documentacion)
+        ap.error(f"{op.pedido}: pedido vacío")
+    ejecutar(pedido, opciones, comun.OUT_RAIZ, documentacion=True)
     return 0
 
 

@@ -48,7 +48,6 @@ FCSTD = os.environ.get("CASTILLO_FCSTD", fcstd_elemento(ELEMENTO))
 OUT_RAIZ = os.environ.get("CASTILLO_OUT_RAIZ", os.path.join(RAIZ, "out"))
 OUT = os.environ.get("CASTILLO_OUT", OUT_RAIZ)
 DIR_ELEMENTOS = os.path.join(OUT_RAIZ, "elementos")
-DIR_CORTES = os.path.join(OUT_RAIZ, "corte")
 
 
 def dir_elemento(nombre):

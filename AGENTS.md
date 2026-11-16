@@ -18,11 +18,10 @@ el castillo (con sus puertas, puente levadizo y torno) y los juguetes sueltos
 banco, mesa, silla, abrevadero, parapeto y ariete, **una unidad por fichero**.
 Cada elemento tiene su **despiece** precalculado (`scripts/despiece.py`: juntas,
 perfiles 2D, números de pieza y trama grabada), que no depende del tablero; con
-él, `scripts/cortar.py` hace en segundos los SVG de cualquier pedido
-(`castillo silla=2 ariete=3`) en el tablero que se diga. La forma sencilla de
-cortar es la página **`cortar.html`** de la web: se elige el pedido en un
-formulario, se corta en el navegador (el mismo `cortar.py`, con Pyodide) y se
-descargan los SVG, sin instalar nada (tarea 11).
+él se corta en la página **`cortar.html`** de la web: se elige el pedido
+(`castillo 1`, `silla 2`, `ariete 3`) y el tablero en un formulario, se corta
+en el navegador en segundos (`scripts/cortar.py`, con Pyodide) y se descargan
+los SVG, sin instalar nada (tarea 11).
 
 ## Referencias de estilo (`referencias/`)
 
@@ -78,8 +77,8 @@ scripts/
     secuencia_montaje.py  5. orden de montaje y direcciones de inserción (también para la escena del build)
     render_pasos.py       6. imágenes de los pasos (Blender)
     instrucciones.py      7. PDF de instrucciones del elemento
-  cortar.py             SVG de corte de un pedido (python3, sin FreeCAD): kerf y juego, nesting, capas,
-                        resumen, pruebas de encaje y copia de las instrucciones de cada elemento
+  cortar.py             el corte de un pedido (sin FreeCAD): kerf y juego, nesting, SVG, resumen; lo
+                        ejecutan cortar.html en el navegador y el paso corte del build
   nesting.py            geometría 2D del corte: kerf y juego, MaxRects, texto de trazo y SVG (sin FreeCAD)
   crear_accesorios.py   banco, abrevadero, mesa y silla (una unidad por modelo) y figuras Playmobil
                         de referencia (no se fabrican); idempotente
@@ -107,8 +106,6 @@ out/
     pdf/instrucciones-<elemento>.pdf  instrucciones de montaje del elemento
     tmp/pasos/            renders de sus pasos (portada.png, paso_NNN.png)
     cache.json, logs/     huellas de la caché y salida de cada paso
-  corte/<pedido>/       lo que hace cortar.py: svg/, svg_vectorial/, instrucciones/ (los PDF de
-                        los elementos del pedido, copiados), corte.json, resumen.txt
   manifest.json         el pedido del build en una escena: piezas (ids P001… de todo el pedido),
                         comprados, juntas, hojas, montaje (lo leen montaje, PDF, animación, web, validar)
   piezas/<id>.brep|stl  las del despiece de cada elemento, con el id del pedido
@@ -135,31 +132,25 @@ el pedido en un formulario, se corta en el navegador y se descargan los SVG.
 En local: `python3 -m http.server -d out/web` y abrir
 `http://localhost:8000/cortar.html` (no vale abrirla como fichero).
 
-Un **pedido** se escribe siempre igual, en la web, en un fichero de
-`pedidos/` o en la línea de órdenes: elementos (`castillo`, `silla=2`) y, si
-hace falta, opciones del corte (`hoja`, `margen`, `separacion`, `kerf`,
-`juego`, `corte_comun`, `vectorial`, `nombre`; por defecto, las de
-`laser.ini`). En un fichero, una por línea (`silla 2`, `juego 0, 0.1`); en
-la línea de órdenes, `opción=valor`, que manda sobre el fichero:
+Un **pedido** (el formulario de `cortar.html` o un fichero de `pedidos/`,
+que la página carga y guarda) lleva elementos (`castillo 1`, `silla 2`) y, si
+hace falta, opciones del corte, una por línea (`hoja 600x400`, `margen`,
+`separacion`, `kerf`, `juego 0, 0.1`, `corte_comun`, `vectorial`, `nombre`;
+por defecto, las de `laser.ini`). Lo lee `comun.leer_pedido`.
+
+`cortar.py` es el módulo del corte, el mismo en el navegador y en el build:
+usa el despiece de cada elemento (el build lo pone al día antes) y lo demás
+(kerf y juego, nesting, SVG con grabado, cara B, versión vectorial,
+comprobación de que cada pieza está una vez y dentro del área útil,
+`resumen.txt` con tableros, piezas y comprados) es Python puro y tarda
+segundos. Kerf, juego y tablero salen de `laser.ini` (no del modelo: son de
+la máquina y del encaje, no del diseño). En la línea de órdenes solo queda
+el despiece:
 
 ```
-python3 scripts/cortar.py castillo silla=2 ariete=3          # → out/corte/castillo-silla2-ariete3/
-python3 scripts/cortar.py silla=8 banco=6 hoja=600x400 nombre=feria
-python3 scripts/cortar.py pedidos/prueba-juego-silla.txt    # → out/corte/prueba-juego-silla/
-python3 scripts/cortar.py silla kerf=0 juego=0               # para medir el kerf
-python3 scripts/cortar.py abrevadero=4 ariete corte_comun=abrevadero=parejas
 python3 scripts/despiece.py --estado                         # qué despieces están al día
 python3 scripts/despiece.py silla                            # rehacer el despiece de un elemento
 ```
-
-`cortar.py` usa el despiece de cada elemento del pedido y, si falta o su
-modelo ha cambiado, rehace solo ese. Lo
-demás (nesting, SVG con grabado, cara B, versión vectorial, comprobación de
-que cada pieza está una vez y dentro del área útil, `resumen.txt` con
-tableros, piezas y comprados) es Python puro y tarda segundos. Kerf, juego
-y tablero salen de `laser.ini` (no del modelo: son de la máquina y del
-encaje, no del diseño). Sin `nombre`, la carpeta de salida sale de los
-elementos del pedido o, si son los de un fichero, se llama como él.
 
 **Corte común por elemento**: `[corte_comun]` de `laser.ini` dice, elemento
 por elemento, cómo se aprovechan los bordes compartidos (ver tarea 3):
@@ -192,10 +183,11 @@ cada uno; cada copia va junta en el tablero (un bloque por copia y grosor,
 lo más cuadrado posible y separado de los demás) con su juego grabado
 debajo (`J0.05`), y `resumen.txt` lista las piezas con su juego. El kerf es
 un solo valor: se mide, no se prueba. La silla es buena probeta para 3 mm: 4 piezas pequeñas
-y 5 juntas, todas desplazadas (sin corte común). Primero el kerf: `kerf=0
-juego=0`, cortar y medir una cota exterior con el calibre (kerf = medida
-del modelo − medida real) y ponerlo en `laser.ini`; después el encaje, con
-una prueba de juego.
+y 5 juntas, todas desplazadas (sin corte común). Primero el kerf: en
+`cortar.html`, kerf 0 y juego 0, cortar y medir una cota exterior con el
+calibre (kerf = medida del modelo − medida real) y ponerlo en `laser.ini`;
+después el encaje, con una prueba de juego (`pedidos/prueba-juego-silla.txt`,
+en «Pedidos del proyecto» de la página).
 
 Build completo (despiece de todo, corte del pedido completo y documentación):
 
@@ -211,8 +203,8 @@ python3 scripts/build.py --pedido pedidos/otro.txt   # documentar otro pedido
 Pasos: `despiece` → `corte` → `montaje` → `tutorial` → `animacion` → `web` →
 `validar`. Cada paso es un script independiente (freecadcmd, blender o
 python3). `despiece` (despiece.py) deja el de cada elemento en
-`out/elementos/<elemento>/`, con sus instrucciones en PDF; `corte` (cortar.py
-`--documentacion`) coloca el pedido en los tableros (`out/svg`), copia las
+`out/elementos/<elemento>/`, con sus instrucciones en PDF; `corte`
+(`cortar.py <pedido>`) coloca el pedido en los tableros (`out/svg`), copia las
 instrucciones de sus elementos a `out/pdf/` y compone
 `out/manifest.json` con todas sus piezas en una escena: el castillo en su
 sitio y, a su izquierda, los demás elementos en columnas sobre la misma
@@ -887,11 +879,8 @@ número y su prefijo, superficie de madera por grosor y comprados),
 consejos y un paso por media página con render de Blender (piezas nuevas
 en naranja, separadas en su dirección de inserción y con flecha). El mapa
 de tableros depende del pedido: no va en el PDF del elemento (lo da el
-corte: los SVG con los números y `resumen.txt`; la web lo dibuja con
-`instrucciones.mapa_hoja`). `cortar.py` copia los PDF de los
-elementos del pedido a `out/corte/<pedido>/instrucciones/`; si solo han
-cambiado los scripts de las instrucciones, avisa de que están viejas en
-lugar de rehacerlas. Pendiente cuando existan en el diseño: LEDs.
+corte: los SVG con los números y `resumen.txt`). El `.zip` de
+`cortar.html` lleva los PDF de los elementos del pedido en `instrucciones/`. Pendiente cuando existan en el diseño: LEDs.
 
 **Elementos comprados** (imanes, bisagras…): `juntas.py` los exporta al
 manifiesto (`comprados`: malla, artículo, dirección y piezas anfitrionas,
@@ -1231,8 +1220,8 @@ caché) y `cortar.py` hace los SVG de cualquier pedido sin FreeCAD.
   siguen valiendo.
 - **Instrucciones por elemento**: son parte del despiece (tarea 9); la web
   publica la de cada elemento del pedido completo y sus pasos, por elemento.
-  `cortar.py` deja con los SVG un `resumen.txt` (tableros, piezas, comprados)
-  y copia las instrucciones de los elementos pedidos.
+  El `.zip` de `cortar.html` lleva con los SVG un `resumen.txt` (tableros,
+  piezas, comprados) y las instrucciones de los elementos pedidos.
 
 ## Convenciones de trabajo
 

@@ -693,8 +693,8 @@ los modelos del banco, la mesa, la silla y el abrevadero si no existen.</p></div
 completo (<code>pedidos/completo.txt</code>) en tableros de {mm(comun.leer_laser()["AnchoHoja"])} ×
 {mm(comun.leer_laser()["AltoHoja"])} mm (<code>laser.ini</code>), escribe los SVG de corte, el orden
 de montaje, el PDF de instrucciones, este tutorial y la web, y lo valida todo. Si el build pasa la validación, tu modelo es
-coherente. Para cortar solo lo que quieras, en cualquier tablero:</p>
-<pre><code>python3 scripts/cortar.py castillo silla=2 ariete=3 hoja=600x400</code></pre>
+coherente. Para cortar solo lo que quieras, en cualquier tablero, la página <b>Cortar</b> de la web
+(<code>out/web/cortar.html</code>).</p>
 <h2>{ncap}.3 Comprobación final contra el original</h2>
 <ul>
 <li>Compara las cajas envolventes de cada ficha con las de tu modelo.</li>
