@@ -145,7 +145,20 @@ def validar_piezas(inf, man, formas):
 
 def validar_svg(inf, man, formas):
     p = man["parametros"]
-    reales = {g: t["real"] for g, t in p["Tableros"].items()}
+    reales = {g: m["real"] for g, m in p["Maderas"].items()}
+    # cada hoja, de un tablero de su madera, y de cada tablero no más de los que hay
+    usados = {}
+    for h in man["hojas"]:
+        tableros = p["Maderas"][f"{h['grosor']:g}"]["tableros"]
+        t = tableros[h["tablero"]] if 0 <= h.get("tablero", -1) < len(tableros) else None
+        if t is None or abs(t["ancho"] - h["ancho"]) > 1e-6 or abs(t["alto"] - h["alto"]) > 1e-6:
+            inf.errores.append(f"{h['archivo']}: {h['ancho']:g} × {h['alto']:g} mm no es un tablero de su madera")
+        usados[(h["grosor"], h.get("tablero"))] = usados.get((h["grosor"], h.get("tablero")), 0) + 1
+    de_mas = [f"{n} tableros de {g:g} mm nº {i + 1} (hay {p['Maderas'][f'{g:g}']['tableros'][i]['cantidad']})"
+              for (g, i), n in usados.items() if i is not None and i < len(p["Maderas"][f"{g:g}"]["tableros"])
+              and (p["Maderas"][f"{g:g}"]["tableros"][i]["cantidad"] or n) < n]
+    inf.check(not de_mas, f"tableros: {len(man['hojas'])} hojas, cada una de un tablero de su madera y sin "
+              f"pasar de los que hay", f"tableros: más de los que hay: {de_mas}")
     por_id = {x["id"]: x for x in man["piezas"]}
     vistos = {}
     total = comparados = 0
@@ -155,11 +168,9 @@ def validar_svg(inf, man, formas):
             continue
         ancho, alto, tr = comun.parsear_svg(ruta)
         total += len(tr)
-        t = p["Tableros"][f"{h['grosor']:g}"]
-        inf.check(abs(ancho - h["ancho"]) < 1e-6 and abs(alto - h["alto"]) < 1e-6
-                  and abs(ancho - t["ancho"]) < 1e-6 and abs(alto - t["alto"]) < 1e-6,
+        inf.check(abs(ancho - h["ancho"]) < 1e-6 and abs(alto - h["alto"]) < 1e-6,
                   f"{h['archivo']}: tamaño {ancho:g}×{alto:g} mm",
-                  f"{h['archivo']}: tamaño {ancho}×{alto} distinto de su tablero ({t['ancho']:g}×{t['alto']:g})")
+                  f"{h['archivo']}: tamaño {ancho}×{alto} distinto de su tablero ({h['ancho']:g}×{h['alto']:g})")
         fuera = [(x, y) for t in tr for x, y in t["puntos"]
                  if not (p["MargenHoja"] - 1e-6 <= x <= ancho - p["MargenHoja"] + 1e-6 and
                          p["MargenHoja"] - 1e-6 <= y <= alto - p["MargenHoja"] + 1e-6)]

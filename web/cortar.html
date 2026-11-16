@@ -11,13 +11,15 @@ WebAssembly): la primera vez descarga unos {mb_inicio} MB. Nada sale de tu orden
 <form id="formulario" class="cortador" autocomplete="off">
 <fieldset class="bloque"><legend>Elementos <span class="en">Toys</span></legend>
 <div id="elementos" class="elementos"></div></fieldset>
-<fieldset class="bloque"><legend>Tableros <span class="en">Boards</span></legend>
-<p class="ayuda">Un tablero por cada grosor de madera del modelo, con la madera que tengas. Los que no
-usa el pedido salen apagados. <b>Grosor real</b>: lo que mide de verdad (con el calibre); si no es el del
+<fieldset class="bloque"><legend>Madera y tableros <span class="en">Wood and boards</span></legend>
+<p class="ayuda">La madera de cada grosor del modelo y los tableros que tienes de ella; las que no usa
+el pedido salen apagadas. <b>Grosor real</b>: lo que mide de verdad (con el calibre); si no es el del
 modelo, los huecos por los que entra esa madera se ensanchan (o estrechan) y las lengüetas que la
 atraviesan se alargan, para que encaje. <b>Kerf</b>: lo que quema el láser en esa madera (medido).
 <b>Juego</b>: cuánto más ancha que su lengüeta sale cada mortaja (0 = a presión); cada elemento puede
-llevar el suyo en su tarjeta.</p>
+llevar el suyo en su tarjeta. <b>Tableros</b>: sus medidas y cuántos tienes (vacío: los que hagan falta);
+se empiezan en el orden de la lista, así que pon primero los retales que quieras aprovechar. Si faltan
+tableros, lo dice al cortar.</p>
 <div id="tableros"></div>
 <div class="campos">
 <label>Margen (mm)<input type="number" id="margen" min="0" step="any" required></label>

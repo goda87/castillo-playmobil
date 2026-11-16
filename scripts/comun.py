@@ -62,14 +62,14 @@ def clave_numero(n):
     return (letras, int(cifras) if cifras else -1)
 
 
-# Opciones del corte en un pedido (una por línea, `opción valor`). `tablero` puede ir varias
-# veces (una por grosor de madera): queda una lista.
-OPCIONES_PEDIDO = ("tablero", "margen", "separacion", "juego", "corte_comun", "vectorial", "nombre")
-OPCIONES_REPETIBLES = ("tablero",)
-# Opciones que ya no existen: ahora van en la lista de tableros.
+# Opciones del corte en un pedido (una por línea, `opción valor`). `madera` y `tablero` pueden ir
+# varias veces (una madera por grosor, los tableros que haya de cada uno): quedan en una lista.
+OPCIONES_PEDIDO = ("madera", "tablero", "margen", "separacion", "juego", "corte_comun", "vectorial", "nombre")
+OPCIONES_REPETIBLES = ("madera", "tablero")
+# Opciones que ya no existen: ahora van en la madera y los tableros de cada grosor.
 OPCIONES_RETIRADAS = {"hoja": "tablero 900x600 (para todos) o tablero 3: 600x600",
-                      "kerf": "tablero 3: kerf 0.15 (o tablero kerf 0.15, para todos)",
-                      "grosor": "tablero 3: real 3.2"}
+                      "kerf": "madera 3: kerf 0.15 (o madera kerf 0.15, para todas)",
+                      "grosor": "madera 3: real 3.2"}
 
 
 def leer_pedido(lineas, opciones=None):
@@ -85,8 +85,8 @@ def leer_pedido(lineas, opciones=None):
             continue
         m = _re.fullmatch(r"([A-Za-z_]+)\s*[=:\s]\s*(.+)", linea)
         if m and m.group(1).lower() in OPCIONES_RETIRADAS:
-            raise ValueError(f"«{linea}»: la opción {m.group(1).lower()} ya no existe; ahora va en la lista "
-                             f"de tableros: {OPCIONES_RETIRADAS[m.group(1).lower()]}")
+            raise ValueError(f"«{linea}»: la opción {m.group(1).lower()} ya no existe; ahora va en la madera "
+                             f"o los tableros: {OPCIONES_RETIRADAS[m.group(1).lower()]}")
         if m and m.group(1).lower() in OPCIONES_PEDIDO:
             if opciones is None:
                 raise ValueError(f"«{linea}»: las opciones del corte solo valen en un fichero de pedido")
@@ -157,41 +157,55 @@ KERF_MAX = 0.5
 JUEGO_MAX = 1.0
 REAL_MAX = 1.0      # lo que puede diferir el grosor real de una madera del del modelo (mm)
 TABLERO_MIN = 10.0  # mm
-# Lo que lleva cada tablero (uno por grosor de madera del modelo): `tablero 3: 600x600, real 3.2,
-# kerf 0.15, juego 0.1` en un pedido, [tablero 3] en laser.ini.
-CAMPOS_TABLERO = ("ancho", "alto", "real", "kerf", "juego")
+# Cada grosor de madera del modelo tiene su madera (lo que mide de verdad, el kerf del láser en
+# ella y el juego de las juntas) y su lista de tableros (medidas y cuántos hay; sin cantidad, los
+# que hagan falta), que se empiezan en ese orden. En un pedido: `madera 3: real 3.2, kerf 0.15,
+# juego 0.1` y `tablero 3: 600x600, cantidad 2`; en laser.ini, [madera 3] y [tablero 3 …].
+CAMPOS_MADERA = ("real", "kerf", "juego")
+CAMPOS_TABLERO = ("ancho", "alto", "cantidad")
 
 
-def comprobar_tablero(campos, grosor=None, donde=""):
-    """Error (ValueError) si algún campo de un tablero está fuera de rango."""
+def comprobar_campos(campos, grosor=None, donde=""):
+    """Error (ValueError) si algún campo de una madera o de un tablero está fuera de rango."""
     for campo, v in campos.items():
-        if campo not in CAMPOS_TABLERO:
-            raise ValueError(f"{donde}{campo}: no es un campo del tablero ({', '.join(CAMPOS_TABLERO)})")
+        if campo not in CAMPOS_MADERA + CAMPOS_TABLERO:
+            raise ValueError(f"{donde}{campo}: no es un campo de la madera ni del tablero "
+                             f"({', '.join(CAMPOS_MADERA + CAMPOS_TABLERO)})")
         if campo in ("ancho", "alto") and v < TABLERO_MIN:
             raise ValueError(f"{donde}{campo} {v:g}: el tablero tiene que medir al menos {TABLERO_MIN:g} mm")
+        if campo == "cantidad" and (v != int(v) or v < 1):
+            raise ValueError(f"{donde}cantidad {v:g}: tiene que ser un número entero de tableros (1 o más)")
         if campo == "kerf" and not 0 <= v <= KERF_MAX:
             raise ValueError(f"{donde}kerf {v:g}: tiene que estar entre 0 y {KERF_MAX:g} mm")
         if campo == "juego" and not 0 <= v <= JUEGO_MAX:
             raise ValueError(f"{donde}juego {v:g}: tiene que estar entre 0 y {JUEGO_MAX:g} mm")
         if campo == "real":
             if grosor is None:
-                raise ValueError(f"{donde}real: el grosor real va en el tablero de su grosor (tablero 3: real 3.2)")
+                raise ValueError(f"{donde}real: el grosor real va en la madera de su grosor (madera 3: real 3.2)")
             if abs(v - grosor) > REAL_MAX + 1e-9:
                 raise ValueError(f"{donde}real {v:g}: no puede diferir más de {REAL_MAX:g} mm de {grosor:g}")
+    if ("ancho" in campos) != ("alto" in campos):
+        raise ValueError(f"{donde}un tablero lleva ancho y alto (600x600)")
 
 
-def tablero_de(laser, grosor, pedido=None):
-    """El tablero de la madera de `grosor` mm del modelo: {ancho, alto, real, kerf, juego}. De
-    menos a más prioridad: lo general de laser.ini ([tablero] y [corte]), su [tablero <grosor>],
-    las líneas `tablero …` del pedido sin grosor (todos) y su `tablero <grosor>: …` (`pedido`:
-    {"*": {…}, "3": {…}}, ver cortar.leer_material)."""
+def madera_de(laser, grosor, pedido=None):
+    """La madera de `grosor` mm del modelo: {real, kerf, juego, tableros: [{ancho, alto,
+    cantidad (None = los que hagan falta)}]}. Grosor real, kerf y juego, de menos a más
+    prioridad: los generales de laser.ini ([corte]), su [madera <grosor>], el pedido sin grosor
+    (`madera kerf 0.15`, para todas) y el pedido con él. Los tableros, la primera lista que
+    haya: la del pedido para ese grosor, la del pedido para todos (`tablero 300x200`), la de
+    laser.ini para ese grosor ([tablero <grosor> …]) o el [tablero] general. `pedido`:
+    {"*": {…}, "3": {campo: valor, "tableros": […]}} (ver cortar.leer_material)."""
     g = f"{grosor:g}"
-    t = {"ancho": laser["AnchoHoja"], "alto": laser["AltoHoja"], "real": float(grosor),
-         "kerf": laser["Kerf"], "juego": laser["Juego"]}
-    t.update(laser.get("Tableros", {}).get(g, {}))
-    for clave in ("*", g):
-        t.update((pedido or {}).get(clave, {}))
-    return t
+    capas = [laser.get("Maderas", {}).get(g, {})] + [(pedido or {}).get(k, {}) for k in ("*", g)]
+    m = {"real": float(grosor), "kerf": laser["Kerf"], "juego": laser["Juego"]}
+    for capa in capas:
+        m.update({k: v for k, v in capa.items() if k in CAMPOS_MADERA})
+    tableros = next((c["tableros"] for c in reversed(capas) if c.get("tableros")),
+                    [{"ancho": laser["AnchoHoja"], "alto": laser["AltoHoja"]}])
+    m["tableros"] = [{"ancho": t["ancho"], "alto": t["alto"],
+                      "cantidad": int(t["cantidad"]) if t.get("cantidad") else None} for t in tableros]
+    return m
 
 
 def si_no(texto, donde=""):
@@ -245,8 +259,9 @@ def leer_corte_comun(texto, base, elementos=None):
 
 def leer_laser(ruta=None):
     """Parámetros del corte de laser.ini: Kerf, Juego, AnchoHoja, AltoHoja, MargenHoja,
-    SeparacionPiezas, CorteComun ({elemento: "no" | "parejas" | "racimos"}) y Tableros
-    ({"3": {campo: valor}}, lo que dicen sus secciones [tablero 3]; ver tablero_de)."""
+    SeparacionPiezas, CorteComun ({elemento: "no" | "parejas" | "racimos"}) y Maderas
+    ({"3": {real, kerf, juego, tableros: [{ancho, alto, cantidad}]}}, lo que dicen sus
+    secciones [madera 3] y [tablero 3 …], en su orden; ver madera_de)."""
     import configparser
     ruta = ruta or LASER_INI
     nombre_ini = os.path.relpath(ruta, RAIZ)
@@ -268,18 +283,31 @@ def leer_laser(ruta=None):
         raise SystemExit(f"{nombre_ini}: kerf {p['Kerf']:g} fuera de 0–{KERF_MAX:g} mm")
     if not 0 <= p["Juego"] <= JUEGO_MAX:
         raise SystemExit(f"{nombre_ini}: juego {p['Juego']:g} fuera de 0–{JUEGO_MAX:g} mm")
-    p["Tableros"] = {}
+    p["Maderas"] = {}
     for seccion in ini.sections():
-        m = re.fullmatch(r"tablero\s+(\d+(?:[.,]\d+)?)\s*(?:mm)?", seccion.strip().lower())
+        # [madera 3]; [tablero 3], [tablero 3 retal]… (un tablero cada una; detrás del grosor,
+        # cualquier nombre para distinguirlas). Un [tablero 3] con real, kerf o juego los pone
+        # en la madera de 3 mm.
+        m = re.fullmatch(r"(madera|tablero)\s+(\d+(?:[.,]\d+)?)\s*(?:mm)?(?:\s+.*)?", seccion.strip().lower())
         if not m:
             continue
-        g = float(m.group(1).replace(",", "."))
+        g = float(m.group(2).replace(",", "."))
         campos = {k: numero(seccion, k, v) for k, v in ini.items(seccion)}
         try:
-            comprobar_tablero(campos, g)
+            comprobar_campos(campos, g)
+            if m.group(1) == "madera" and set(campos) - set(CAMPOS_MADERA):
+                raise ValueError(f"la madera lleva {', '.join(CAMPOS_MADERA)}; las medidas van en [tablero {g:g}]")
         except ValueError as e:
             raise SystemExit(f"{nombre_ini}: [{seccion}] {e}")
-        p["Tableros"][f"{g:g}"] = campos
+        madera = p["Maderas"].setdefault(f"{g:g}", {})
+        for k in CAMPOS_MADERA:
+            if k in campos:
+                if k in madera and madera[k] != campos[k]:
+                    raise SystemExit(f"{nombre_ini}: [{seccion}] {k} = {campos[k]:g}, y otra sección de la "
+                                     f"madera de {g:g} mm dice {madera[k]:g}: va una vez, en [madera {g:g}]")
+                madera[k] = campos[k]
+        if "ancho" in campos:
+            madera.setdefault("tableros", []).append({k: campos[k] for k in CAMPOS_TABLERO if k in campos})
     p["CorteComun"] = {e: CORTE_COMUN_POR_DEFECTO for e in ELEMENTOS}
     if ini.has_section("corte_comun"):
         try:
@@ -298,15 +326,18 @@ def desplazamiento(kerf, juego):
 
 
 def texto_tableros(p, juego=True, hojas=None):
-    """[«madera de 3 mm: tablero 600 × 600 mm, grosor real 3.2 mm, kerf 0.15 mm, juego 0.1 mm»…]
-    de los tableros del corte (p["Tableros"]; con `hojas`, cuántos salen de cada uno) y, si hay,
-    el juego de cada elemento."""
+    """[«madera de 3 mm: grosor real 3.2 mm, kerf 0.15 mm, juego 0.1 mm», «    tablero 600 × 600
+    mm, sin límite: 2 usados»…] de las maderas del corte (p["Maderas"]; con `hojas`, cuántos
+    se usan de cada tablero) y, si hay, el juego de cada elemento."""
     lineas = []
-    for g, t in sorted(p["Tableros"].items(), key=lambda gt: float(gt[0])):
-        n = sum(1 for h in hojas or [] if f"{h['grosor']:g}" == g)
-        lineas.append(f"madera de {g} mm: tablero {t['ancho']:g} × {t['alto']:g} mm, grosor real {t['real']:g} mm, "
-                      f"kerf {t['kerf']:g} mm" + (f", juego {t['juego']:g} mm" if juego else "")
-                      + (f": {n} {'tablero' if n == 1 else 'tableros'}" if hojas is not None else ""))
+    for g, m in sorted(p["Maderas"].items(), key=lambda gm: float(gm[0])):
+        lineas.append(f"madera de {g} mm: grosor real {m['real']:g} mm, kerf {m['kerf']:g} mm"
+                      + (f", juego {m['juego']:g} mm" if juego else ""))
+        for i, t in enumerate(m["tableros"]):
+            n = sum(1 for h in hojas or [] if f"{h['grosor']:g}" == g and h.get("tablero") == i)
+            lineas.append(f"    tablero {t['ancho']:g} × {t['alto']:g} mm, "
+                          + (f"hay {t['cantidad']}" if t["cantidad"] else "sin límite")
+                          + (f": {n} {'usado' if n == 1 else 'usados'}" if hojas is not None else ""))
     if juego and p.get("JuegoElemento"):
         lineas.append("juego por elemento: " + ", ".join(f"{e} {v:g} mm" for e, v in p["JuegoElemento"].items()))
     return lineas

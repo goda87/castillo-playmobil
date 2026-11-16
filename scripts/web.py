@@ -256,9 +256,10 @@ def preparar_cortador(pdfs):
     datos = {"pyodide": PYODIDE, "programa": programa,
              "bytes_programa": os.path.getsize(os.path.join(comun.DIR_WEB, programa)),
              "laser": laser, "modos": list(comun.MODOS_CORTE_COMUN),
-             # el tablero de cada grosor según laser.ini: lo que muestra el formulario por defecto
-             "tableros": {f"{g:g}": comun.tablero_de(laser, g)
-                          for g in sorted({g for e in elementos for g in e["grosores"]})},
+             # la madera y los tableros de cada grosor según laser.ini: lo que muestra el formulario
+             # por defecto
+             "maderas": {f"{g:g}": comun.madera_de(laser, g)
+                         for g in sorted({g for e in elementos for g in e["grosores"]})},
              "real_max": comun.REAL_MAX, "tablero_min": comun.TABLERO_MIN,
              "minimo_separacion": comun.SEPARACION_MINIMA, "kerf_max": comun.KERF_MAX,
              "juego_max": comun.JUEGO_MAX, "opciones_pedido": list(comun.OPCIONES_PEDIDO),

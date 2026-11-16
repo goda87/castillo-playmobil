@@ -11,8 +11,8 @@
 //   iniciar {pyodide, programa}  carga Pyodide y Pillow y monta programa.zip en /castillo
 //   zip {url, destino}           descarga un .zip y lo descomprime en `destino`
 //   fichero {ruta, datos}        escribe un fichero (ArrayBuffer); sin datos, lo borra
-//   leer {texto, grosores}       el pedido leído por comun.leer_pedido, con el tablero de cada
-//                                grosor (comun.tablero_de) → {datos: JSON}
+//   leer {texto, grosores}       el pedido leído por comun.leer_pedido, con la madera y los
+//                                tableros de cada grosor (comun.madera_de) → {datos: JSON}
 //   cortar {pedido, vectorial}   cortar.cortar_texto → {ok, nombre, archivos, zip}
 // y {tipo: "linea", texto} por cada línea que escribe Python.
 function trabajador() {
@@ -58,7 +58,7 @@ try:
               [e for e, _ in _pd] or None) if _op.get("corte_comun") else None)
     _mat = cortar.leer_material(_op)
     _r = {"pedido": _pd, "opciones": _op, "modos": _modos, "material": _mat,
-          "tableros": {f"{g:g}": comun.tablero_de(_lz, g, _mat["tableros"]) for g in json.loads(_grosores)},
+          "maderas": {f"{g:g}": comun.madera_de(_lz, g, _mat["maderas"]) for g in json.loads(_grosores)},
           "fallo": ""}
 except (ValueError, SystemExit) as e:
     _r = {"fallo": str(e.code if isinstance(e, SystemExit) else e)}
@@ -162,17 +162,18 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
     for (const g of grosores().map(num)) {
       const campo = (nombre, texto, attrs) =>
         `<label>${texto}<input type="number" step="any" required data-campo="${nombre}" ${attrs}></label>`;
-      $("#tableros").insertAdjacentHTML("beforeend", `<div class="tablero" data-grosor="${g}">
-        <div class="tablero-titulo"><b>Madera de ${g} mm</b> <span class="en">${g} mm board</span>
+      $("#tableros").insertAdjacentHTML("beforeend", `<div class="madera" data-grosor="${g}">
+        <div class="madera-titulo"><b>Madera de ${g} mm</b> <span class="en">${g} mm wood</span>
           <small>${usan(g).join(", ")}</small><small data-uso></small></div>
         <div class="campos">
-          ${campo("ancho", "Ancho (mm)", `min="${datos.tablero_min}"`)}
-          ${campo("alto", "Alto (mm)", `min="${datos.tablero_min}"`)}
           ${campo("real", "Grosor real (mm)", `min="${num(+g - datos.real_max)}" max="${num(+g + datos.real_max)}" ` +
             `title="Lo que mide de verdad la madera (con el calibre)"`)}
           ${campo("kerf", "Kerf (mm)", `min="0" max="${datos.kerf_max}" title="Lo que quema el láser en esta madera"`)}
           ${campo("juego", "Juego (mm)", `min="0" max="${datos.juego_max}" title="Juego de las juntas en esta madera"`)}
-        </div></div>`);
+        </div>
+        <div class="lista-tableros" data-lista></div>
+        <button type="button" class="boton secundario anadir" data-anadir>Añadir un tablero de ${g} mm</button>
+        </div>`);
     }
     const sel = $("#guardados");
     for (const nombre of Object.keys(datos.pedidos)) {
@@ -183,7 +184,7 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
 
   function porDefecto() {
     const l = datos.laser;
-    ponerTableros(datos.tableros);
+    ponerMaderas(datos.maderas);
     $("#margen").value = l.MargenHoja;
     $("#separacion").value = l.SeparacionPiezas;
     $("#prueba").value = "";
@@ -202,17 +203,35 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
   const filas = () => [...document.querySelectorAll("#tableros [data-grosor]")];
   const valor = (fila, campo) => fila.querySelector(`[data-campo="${campo}"]`).value;
 
-  // {grosor: {ancho, alto, real, kerf, juego}} → las filas de tableros
-  function ponerTableros(tableros) {
+  // un tablero de la lista de una madera: medidas y cuántos hay (vacío = los que hagan falta)
+  function filaTablero(t) {
+    const div = document.createElement("div");
+    div.className = "fila-tablero";
+    div.innerHTML = `
+      <label>Ancho (mm)<input type="number" step="any" required min="${datos.tablero_min}" data-tablero="ancho"></label>
+      <label>Alto (mm)<input type="number" step="any" required min="${datos.tablero_min}" data-tablero="alto"></label>
+      <label>Cantidad<input type="number" step="1" min="1" data-tablero="cantidad" placeholder="sin límite"
+        title="Cuántos tableros de esta medida tienes; vacío: los que hagan falta"></label>
+      <button type="button" class="boton secundario" data-quitar title="Quitar este tablero">Quitar</button>`;
+    div.querySelector('[data-tablero="ancho"]').value = num(t.ancho);
+    div.querySelector('[data-tablero="alto"]').value = num(t.alto);
+    div.querySelector('[data-tablero="cantidad"]').value = t.cantidad ? t.cantidad : "";
+    return div;
+  }
+
+  // {grosor: {real, kerf, juego, tableros: [{ancho, alto, cantidad}]}} → el formulario
+  function ponerMaderas(maderas) {
     for (const fila of filas()) {
-      const t = tableros[fila.dataset.grosor];
-      if (!t) continue;
-      for (const [campo, v] of Object.entries(t)) {
-        const c = fila.querySelector(`[data-campo="${campo}"]`);
-        if (c) c.value = num(v);
-      }
+      const m = maderas[fila.dataset.grosor];
+      if (!m) continue;
+      for (const campo of ["real", "kerf", "juego"]) fila.querySelector(`[data-campo="${campo}"]`).value = num(m[campo]);
+      fila.querySelector("[data-lista]").replaceChildren(...m.tableros.map(filaTablero));
     }
   }
+
+  const tablerosDe = (fila) => [...fila.querySelectorAll(".fila-tablero")].map((t) => ({
+    ancho: t.querySelector('[data-tablero="ancho"]').value, alto: t.querySelector('[data-tablero="alto"]').value,
+    cantidad: t.querySelector('[data-tablero="cantidad"]').value.trim() }));
 
   // grosores que usan los elementos del pedido
   function grosoresPedido() {
@@ -230,12 +249,15 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
     const l = datos.laser;
     const lineas = ["# Pedido hecho en cortar.html (mismo formato que pedidos/*.txt)"];
     for (const [nombre, n] of cantidades()) lineas.push(`${nombre} ${n}`);
-    // el tablero de cada grosor que usa el pedido, entero (el pedido guardado no depende de laser.ini)
+    // la madera y los tableros de cada grosor que usa el pedido, enteros (así el pedido guardado
+    // no depende de laser.ini)
     const usados = grosoresPedido(), prueba = esPrueba();
     for (const fila of filas().filter((f) => usados.has(f.dataset.grosor))) {
-      const v = (campo) => num(valor(fila, campo));
-      lineas.push(`tablero ${fila.dataset.grosor}: ${v("ancho")}x${v("alto")}, real ${v("real")}, kerf ${v("kerf")}`
-        + (prueba ? "" : `, juego ${v("juego")}`));
+      const g = fila.dataset.grosor, v = (campo) => num(valor(fila, campo));
+      lineas.push(`madera ${g}: real ${v("real")}, kerf ${v("kerf")}` + (prueba ? "" : `, juego ${v("juego")}`));
+      for (const t of tablerosDe(fila)) {
+        lineas.push(`tablero ${g}: ${num(t.ancho)}x${num(t.alto)}` + (t.cantidad ? `, cantidad ${+t.cantidad}` : ""));
+      }
     }
     if (+$("#margen").value !== l.MargenHoja) lineas.push(`margen ${num($("#margen").value)}`);
     if (+$("#separacion").value !== l.SeparacionPiezas) lineas.push(`separacion ${num($("#separacion").value)}`);
@@ -270,6 +292,8 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
       fila.classList.toggle("apagado", usados.size > 0 && !usado);
       fila.querySelector("[data-uso]").textContent = usados.size > 0 && !usado ? "· no la usa este pedido" : "";
       fila.querySelector('[data-campo="juego"]').disabled = prueba;
+      const quitar = fila.querySelectorAll("[data-quitar]");
+      for (const b of quitar) b.disabled = quitar.length === 1;   // cada madera, al menos un tablero
     }
     const valores = valoresLista($("#prueba").value);
     $("#prueba").setCustomValidity(valores.length === 1 ? "Una prueba de encaje lleva al menos dos juegos" : "");
@@ -296,7 +320,7 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
     for (const clave of ["margen", "separacion", "nombre"]) {
       if (o[clave] !== undefined) $("#" + clave).value = o[clave];
     }
-    ponerTableros(r.tableros);
+    ponerMaderas(r.maderas);
     const { juego } = r.material;
     $("#prueba").value = juego.prueba.map(num).join(", ");
     for (const [nombre, v] of Object.entries(juego.elemento)) {
@@ -437,6 +461,20 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
       actualizarTexto();
     });
     formulario.addEventListener("submit", cortar);
+    $("#tableros").addEventListener("click", (e) => {
+      const fila = e.target.closest("[data-grosor]");
+      if (e.target.closest("[data-anadir]")) {
+        const lista = fila.querySelector("[data-lista]"), ultimo = tablerosDe(fila).pop();
+        const nueva = filaTablero({ ancho: ultimo.ancho, alto: ultimo.alto, cantidad: "" });
+        lista.appendChild(nueva);
+        nueva.querySelector("input").focus();
+      } else if (e.target.closest("[data-quitar]")) {
+        e.target.closest(".fila-tablero").remove();
+      } else {
+        return;
+      }
+      actualizarTexto();
+    });
     $("#aplicar").addEventListener("click", () => aplicarTexto($("#texto").value));
     $("#guardados").addEventListener("change", (e) => {
       if (e.target.value) aplicarTexto(datos.pedidos[e.target.value]);
