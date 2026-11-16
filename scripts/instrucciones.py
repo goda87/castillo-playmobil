@@ -365,8 +365,9 @@ def main():
             "Prueba cada encaje en seco antes de encolar. Las lengüetas deben entrar "
             "con una presión suave; si alguna aprieta demasiado, lija un poco.",
         ] + ([
-            "Las piezas cortadas con corte común (bordes compartidos) encajan con algo más "
-            "de holgura: pon una gota de cola en esas juntas.",
+            "Si algunas piezas se cortaron con corte común (encajadas en el tablero, con un solo "
+            "borde entre cada dos; lo dice resumen.txt del corte), esas juntas encajan con más "
+            "holgura: pon una gota de cola.",
         ] if any(p.get("corte_comun") or (p.get("hoja") or {}).get("corte_comun") for p in piezas) else []) + [
             "Sigue los pasos en orden: cada paso indica desde dónde entra la pieza nueva (en "
             "naranja) y, si hace falta, cuántos milímetros deslizarla después para encajar sus "

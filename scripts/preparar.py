@@ -7,8 +7,8 @@ Elemento = CASTILLO_ELEMENTO (por defecto `castillo`), fichero modelos/<elemento
   desde el castillo: se editan allí. Añade lo que falte y sobrescribe los
   valores distintos (avisando).
 - Quita del VarSet `Laser` los parámetros del corte que ahora están en
-  laser.ini (`comun.OBSOLETOS_LASER`: kerf y tablero), avisando si su valor
-  no era el de laser.ini.
+  laser.ini (`comun.OBSOLETOS_LASER`: kerf, tablero y corte común), avisando
+  si su valor no era el de laser.ini.
 - Etiqueta las piezas nuevas (ver etiquetar.py).
 - Castillo: crea los VarSets `Laser`, `Silleria`, `Tablazon` y `Suelos` si no
   existen (o les añade los parámetros que falten), regenera las puertas a partir
@@ -48,6 +48,14 @@ def quitar_obsoletos_laser(vs, log=print):
             continue
         laser = laser or comun.leer_laser()
         val = getattr(vs, nombre)
+        if nombre == "CorteComun":
+            nuevo = laser["CorteComun"].get(comun.ELEMENTO, comun.CORTE_COMUN_POR_DEFECTO)
+            if bool(val) != (nuevo != "no"):
+                log(f"  AVISO: Laser.CorteComun = {bool(val)} ya no se usa: el corte usa [corte_comun] "
+                    f"{comun.ELEMENTO} = {nuevo} de laser.ini (cámbialo allí si hace falta)")
+            vs.removeProperty(nombre)
+            cambios += 1
+            continue
         val = float(val.Value) if hasattr(val, "Value") else float(val)
         seccion, clave, _ = comun.PARAMETROS_CORTE[nombre]
         if abs(val - laser[nombre]) > 1e-9:
@@ -70,11 +78,6 @@ def asegurar_varset_laser(doc):
             vs.addProperty("App::PropertyLength", nombre, "Laser", ayuda)
             setattr(vs, nombre, valor)
             cambios += 1
-    if not hasattr(vs, "CorteComun"):
-        vs.addProperty("App::PropertyBool", "CorteComun", "Laser",
-                       "Cortar una sola vez los bordes compartidos por juntas de peine")
-        vs.CorteComun = comun.CORTE_COMUN_POR_DEFECTO
-        cambios += 1
     return cambios + quitar_obsoletos_laser(vs)
 
 

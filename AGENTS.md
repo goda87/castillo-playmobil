@@ -53,8 +53,8 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 | Fichero | Descripción |
 |---|---|
 | `modelos/` | Modelos de FreeCAD (1.1.x), uno por elemento: `castillo.FCStd` (el principal) y `banco`, `mesa`, `silla`, `abrevadero`, `parapeto`, `ariete`. Binarios (zip); los cambios se versionan con commits pequeños y descriptivos. |
-| `pedidos/` | Pedidos de corte (`elemento cantidad` por línea, y opciones del corte si hacen falta: `juego 0, 0.05`, `kerf 0.12`, `hoja 300x200`, `margen`, `separacion`, `nombre`). `completo.txt` es el que corta y documenta el build; `prueba-juego-silla.txt`, la prueba de encaje. |
-| `laser.ini` | Cortadora y tablero: kerf y juego de las juntas (generales y por grosor), tamaño del tablero, margen y separación. Solo los usa el corte (`cortar.py`): cambiarlos no rehace ningún despiece. |
+| `pedidos/` | Pedidos de corte (`elemento cantidad` por línea, y opciones del corte si hacen falta: `juego 0, 0.05`, `kerf 0.12`, `hoja 300x200`, `margen`, `separacion`, `corte_comun abrevadero=parejas`, `nombre`). `completo.txt` es el que corta y documenta el build; `prueba-juego-silla.txt`, la prueba de encaje. |
+| `laser.ini` | Cortadora y tablero: kerf y juego de las juntas (generales y por grosor), corte común de cada elemento (racimos, parejas o no), tamaño del tablero, margen y separación. Solo los usa el corte (`cortar.py`): cambiarlos no rehace ningún despiece. |
 | `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
 | `referencias/` | Imágenes de estilo (ver arriba) y fotos de las plantillas dibujadas a mano (`piedras*/`, `madera*/`, `suelos*/`, tarea 8). |
 | `scripts/` | Build automático (ver «Build»). |
@@ -97,7 +97,8 @@ scripts/
 out/
   elementos/<elemento>/ despiece de un elemento (no depende del tablero ni del pedido):
     manifest.json         piezas (con número y etiqueta: S3…), comprados, juntas, zonas de grabado
-    unidades.json         unidades de nesting (pieza suelta o pareja de corte común) con sus trayectorias
+    unidades.json         unidades de nesting (pieza suelta, pareja o racimo de corte común) con sus
+                          trayectorias, y los planes no / parejas / racimos
     piezas/<id>.brep|stl  cada pieza con juntas, en coordenadas locales (tumbada); C<nnn>.stl los comprados
     grabado/<id>.png      trama de cada pieza con Grabado (1 bit, negro = grabar); trazos.json en
                           vectores; atlas.png para los renders
@@ -136,6 +137,7 @@ python3 scripts/cortar.py --pedido pedidos/prueba-juego-silla.txt   # prueba de 
 python3 scripts/cortar.py silla --juego 0,0.05,0.1,0.15 --hoja 300x200   # lo mismo, sin fichero
 python3 scripts/cortar.py silla --kerf 0 --juego 0           # para medir el kerf
 python3 scripts/cortar.py silla --juego 0.05                 # → out/corte/silla-juego0.05/
+python3 scripts/cortar.py abrevadero=4 ariete --corte-comun abrevadero=parejas   # de dos en dos
 python3 scripts/despiece.py --estado                         # qué despieces están al día
 python3 scripts/despiece.py silla                            # rehacer el despiece de un elemento
 ```
@@ -149,8 +151,18 @@ y tablero salen de `laser.ini` (no del modelo: son de la máquina y del
 encaje, no del diseño); `--kerf`, `--juego`, `--hoja`, `--margen` y
 `--separacion` los cambian para un corte. Un fichero de pedido también
 puede llevarlas (una por línea, `opción valor`); las de la línea de órdenes
-mandan, y sin `--nombre` la carpeta de salida se llama como el fichero. Si una pareja de corte común no cabe en el tablero, sus piezas van
-sueltas.
+mandan, y sin `--nombre` la carpeta de salida se llama como el fichero.
+
+**Corte común por elemento**: `[corte_comun]` de `laser.ini` dice, elemento
+por elemento, cómo se aprovechan los bordes compartidos (ver tarea 3):
+`racimos` (grupos de piezas desplegados como el desarrollo de una caja: el
+abrevadero entero), `parejas` (de dos en dos) o `no` (todas sueltas);
+`--corte-comun parejas` (todos los del pedido) o `--corte-comun
+abrevadero=no,ariete=racimos`, o la línea `corte_comun …` de un pedido, lo
+cambian para un corte. El despiece tiene siempre los tres planes, así que no
+se rehace nada. Un racimo que no cabe en el tablero se parte en sus parejas
+y una pareja, en sus piezas (con aviso). `resumen.txt` y `corte.json`
+(`corte_comun`) dicen qué piezas van juntas: esas juntas hay que encolarlas.
 
 **Kerf y juego**: el modelo no lleva holgura (`Laser.Holgura` = 0: cada
 mortaja mide lo mismo que su lengüeta) y el despiece guarda las piezas a su
@@ -395,10 +407,11 @@ Script `scripts/juntas.py` ejecutable con `freecadcmd`:
   intersección de sólidos) y generar dientes y ranuras alternados a lo largo
   de la arista común.
 - Parámetros en un nuevo VarSet `Laser`: `AnchoDiente`, `DienteMin`,
-  `Holgura` (0), `AlturaTexto`, `CorteComun` (bool). Los del corte (kerf,
-  juego y tablero: 900 × 600, margen 5, separación 5) están en `laser.ini`, no
-  en el modelo; `preparar.py` quita del VarSet los antiguos `Kerf`, `AnchoHoja`,
-  `AltoHoja`, `MargenHoja` y `SeparacionPiezas`.
+  `Holgura` (0), `AlturaTexto`. Los del corte (kerf, juego, corte común de
+  cada elemento y tablero: 900 × 600, margen 5, separación 5) están en
+  `laser.ini`, no en el modelo; `preparar.py` quita del VarSet los antiguos
+  `Kerf`, `AnchoHoja`, `AltoHoja`, `MargenHoja`, `SeparacionPiezas` y
+  `CorteComun`.
 - Compensación de kerf y holgura para encaje a presión sin romper la madera.
 - Las placas originales **no se modifican**: se generan objetos derivados
   (p. ej. `<Pieza>_Corte`) para que el diseño siga siendo editable.
@@ -430,17 +443,26 @@ el nesting y los SVG en `scripts/cortar.py` (Python puro, por pedido):
   compara cada contorno con el mismo desplazamiento hecho con OCC
   (`despiece_2d.compensar_kerf`). El kerf y el juego de cada pieza van en el
   manifiesto y en `corte.json` (`kerf`, `juego`).
-- **Corte común**: solo por parejas (sin cadenas A–B–C), en peines de
-  esquina entre piezas del mismo grosor, sin necesidad de voltear ninguna
-  pieza y si el conjunto no desperdicia mucho tablero. El borde compartido
-  es exactamente el contorno de las lengüetas de B (A recupera la franja y
-  la holgura). Esas dos piezas **no llevan compensación de kerf ni juego**
+- **Corte común**: en peines de esquina entre piezas del mismo grosor, sin
+  necesidad de voltear ninguna pieza (las dos con la misma cara arriba), sin
+  que se pisen al desplegarlas y si el conjunto no desperdicia mucho tablero
+  (caja ≤ 1,3 veces la suma de las de sus piezas, `RATIO_CAJA`). No vale en
+  las juntas en T (la lengüeta entra en una mortaja en medio de la otra
+  pieza: no hay borde que compartir). El borde compartido es exactamente el
+  contorno de las lengüetas de B (A recupera la franja y la holgura).
+  `despiece_2d.py` prepara tres planes (`planes` en `unidades.json`): `no`
+  (todas sueltas), `parejas` (la junta más larga primero, cada pieza en una
+  pareja como mucho) y `racimos` (árboles de juntas: se añaden de la más
+  larga a la más corta uniendo piezas y racimos mientras cumplan lo de antes;
+  sin ciclos, porque un desarrollo plano es un árbol, aunque dos piezas de un
+  racimo que caigan juntas también comparten su borde). Cada racimo tiene de
+  `reserva` sus parejas y piezas sueltas, y cada pareja sus dos piezas. Esas dos piezas **no llevan compensación de kerf ni juego**
   (las unidades de pareja no se desplazan): la junta queda floja en 2 ×
   kerf real en total (el láser se come medio kerf de cada lado del borde
-  compartido) → se encola (lo indica el PDF). Cada pieza de una
-  pareja tiene también su unidad suelta de reserva: si la pareja no cabe en
-  el tablero pedido, `cortar.py` usa las sueltas (con aviso).
-- **Unidad de nesting** = pieza suelta o pareja, con sus trayectorias en orden
+  compartido) → se encola (lo indica el PDF). `cortar.py` usa el plan de
+  cada elemento (`[corte_comun]` de `laser.ini`, `--corte-comun`) y parte lo
+  que no cabe en el tablero pedido (con aviso).
+- **Unidad de nesting** = pieza suelta, pareja o racimo, con sus trayectorias en orden
   de corte y los números ya colocados, en coordenadas de la unidad; el corte
   solo le aplica la transformación del nesting (`nesting.transformacion_unidad`).
 - Nesting MaxRects con giros de 90°; se prueban 5 órdenes y se elige el de
@@ -505,8 +527,8 @@ Requisitos originales (exportación a SVG):
     lados; el diente queda `Kerf` más estrecho y la ranura `Kerf` más ancha
     (junta más floja). Opciones: aceptarlo con cola, compensarlo en el
     diseño del peine (dientes más anchos cuando se usa corte común) o
-    desactivarlo con `CorteComun = False`. Documentar la elección y probar
-    con una pieza de test.
+    desactivarlo (`[corte_comun]` de `laser.ini`, por elemento). Documentar
+    la elección y probar con una pieza de test.
   - Evitar que el corte común deje piezas pequeñas sueltas antes de
     terminar (orden de corte: interiores → bordes compartidos → contorno
     exterior).

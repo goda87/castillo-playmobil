@@ -28,6 +28,11 @@ class T2:
         r = ((a * e + b * g, a * f + b * h), (c * e + d * g, c * f + d * h))
         return T2(r, self(otra.t))
 
+    def inversa(self):
+        (a, b), (c, d) = self.r
+        r = ((a, c), (b, d))           # rígida: la inversa del giro es su traspuesta
+        return T2(r, (-(a * self.t[0] + c * self.t[1]), -(b * self.t[0] + d * self.t[1])))
+
     def matriz4(self):
         (a, b), (c, d) = self.r
         return [[a, b, 0, self.t[0]], [c, d, 0, self.t[1]], [0, 0, 1, 0], [0, 0, 0, 1]]

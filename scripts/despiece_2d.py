@@ -8,13 +8,18 @@ prepara, sin saber aún en qué tablero irán:
 - Número de pieza: las piezas iguales (mismo perfil, girado o volteado)
   comparten número; delante va el prefijo del elemento (S3 = pieza 3 de la
   silla; el castillo no lleva prefijo).
-- Corte común: las parejas unidas por peine de esquina con el mismo grosor
-  se colocan encajadas y su borde compartido se corta una sola vez (cortar.py
-  no compensa el kerf de esas piezas; la junta queda floja en kerf).
-  Cada pieza de una pareja tiene además su unidad suelta de reserva, por si
-  la pareja no cabe en el tablero que se pida.
-- Unidades de nesting: una pieza suelta o una pareja, con sus trayectorias
-  (huecos, compartido, contorno) y el número de cada pieza (marcado
+- Corte común: las piezas unidas por peine de esquina con el mismo grosor
+  se pueden colocar encajadas, desplegadas en el plano, y cortar su borde
+  compartido una sola vez (cortar.py no compensa el kerf de esas piezas; la
+  junta queda floja en 2 × kerf). Se preparan tres planes de unidades:
+  `no` (todas sueltas), `parejas` (de dos en dos, cada pieza en una como
+  mucho) y `racimos` (árboles de juntas desplegadas, como el desarrollo de
+  una caja); cuál se usa lo decide el corte, elemento por elemento
+  ([corte_comun] de laser.ini, --corte-comun). Cada racimo tiene de reserva
+  sus parejas (y sus piezas sueltas) y cada pareja sus dos piezas, por si no
+  caben en el tablero que se pida.
+- Unidades de nesting: una pieza suelta, una pareja o un racimo, con sus
+  trayectorias (huecos, compartido, contorno) y el número de cada pieza (marcado
   vectorial) ya colocado fuera del material: dentro de un hueco que se
   desecha o junto a la pieza, dentro de la caja de la unidad, a ≥ 1 mm +
   comun.KERF_MAX/2 de la pieza (a ≥ 1 mm del corte con cualquier kerf).
@@ -22,7 +27,8 @@ prepara, sin saber aún en qué tablero irán:
   manifiesto, y `zona_grabado_b` para la cara de abajo si `DosCaras`): la
   trama la dibuja después el paso `grabado`.
 
-Salida: unidades.json (las unidades, en mm, coordenadas de la unidad) y el
+Salida: unidades.json (las unidades, en mm, coordenadas de la unidad, y los
+planes `no`, `parejas` y `racimos`: qué unidades cubren todas las piezas) y el
 manifiesto con `numero`, `etiqueta` y las zonas de grabado de cada pieza y
 `grupos`. El nesting y los SVG los hace cortar.py.
 Uso: CASTILLO_ELEMENTO=silla CASTILLO_OUT=out/elementos/silla freecadcmd scripts/despiece_2d.py
@@ -420,35 +426,116 @@ def relleno_a(j, pa, holgura):
     return unir(caras[0].fuse(caras[1:]))
 
 
-def buscar_parejas(manifiesto, caras, p):
+RATIO_CAJA = 1.3   # caja de una pareja o un racimo / suma de las cajas de sus piezas (como mucho)
+
+
+def juntas_desplegables(manifiesto):
+    """Juntas de esquina que se pueden cortar con un solo borde, de la más larga a la más
+    corta: [(junta, T2 que lleva B, en sus coordenadas locales, a encajar con A)]. Hace falta
+    el mismo grosor, que ninguna sea desmontable, lengüetas y no tener que voltear B."""
     por_id = {x["id"]: x for x in manifiesto["piezas"]}
-    juntas = sorted((j for j in manifiesto["juntas"] if j["tipo"] == "esquina"),
-                    key=lambda j: -(j["s1"] - j["s0"]))
-    usadas, parejas = set(), []
-    for j in juntas:
+    salida = []
+    for j in sorted((j for j in manifiesto["juntas"] if j["tipo"] == "esquina"),
+                    key=lambda j: -(j["s1"] - j["s0"])):
         a, b = por_id[j["A"]], por_id[j["B"]]
-        if a["id"] in usadas or b["id"] in usadas or a["grosor"] != b["grosor"]:
-            continue
-        if a["desmontable"] or b["desmontable"] or j["lenguetas"] == 0:
+        if a["grosor"] != b["grosor"] or a["desmontable"] or b["desmontable"] or j["lenguetas"] == 0:
             continue
         t = transformacion_pareja(j, a, b)
-        if t is None:
+        if t is not None:
+            salida.append((j, t))
+    return salida
+
+
+def solapan(fa, fb):
+    ba, bb = fa.BoundBox, fb.BoundBox
+    if ba.XMin > bb.XMax - 1e-6 or bb.XMin > ba.XMax - 1e-6 or \
+            ba.YMin > bb.YMax - 1e-6 or bb.YMin > ba.YMax - 1e-6:
+        return False
+    return fa.common(fb).Area > 0.01
+
+
+def desplegable(colocadas, caras, nuevas):
+    """¿Las piezas `nuevas` del grupo ({pieza: T2}) no pisan a las demás y el grupo no
+    desperdicia mucho tablero (RATIO_CAJA)?"""
+    fs = {q: transformar_cara(caras[q], t) for q, t in colocadas.items()}
+    for q in nuevas:
+        for r in fs:
+            if r != q and (r not in nuevas or r > q) and solapan(fs[q], fs[r]):
+                return False
+    caja = Part.makeCompound(list(fs.values())).BoundBox
+    suma = sum(caras[q].BoundBox.XLength * caras[q].BoundBox.YLength for q in fs)
+    return caja.XLength * caja.YLength <= RATIO_CAJA * suma + 1e-6
+
+
+def montar_grupo(g, piezas, caras, p):
+    """Caras definitivas de un grupo de corte común ({pieza: cara} en coordenadas del grupo),
+    o None si no vale. En cada junta, A recupera su franja (y la holgura de sus muescas) y
+    se le quita B: el borde compartido es exactamente el contorno de las lengüetas de B."""
+    fs = {q: transformar_cara(caras[q], t) for q, t in g["colocadas"].items()}
+    for j in g["aristas"]:
+        relleno = transformar_cara(relleno_a(j, piezas[j["A"]], p["Holgura"]), g["colocadas"][j["A"]])
+        fs[j["A"]] = unir(fs[j["A"]].fuse(relleno))
+    for j in g["aristas"]:
+        fs[j["A"]] = unir(fs[j["A"]].cut(fs[j["B"]]))
+    if any(len(f.Faces) != 1 for f in fs.values()):
+        return None
+    fs = {q: f.Faces[0] for q, f in fs.items()}
+    ids = list(fs)
+    if any(solapan(fs[ids[i]], fs[ids[k]]) for i in range(len(ids)) for k in range(i + 1, len(ids))):
+        return None
+    return fs
+
+
+def buscar_parejas(candidatas, piezas, caras, p, dentro=None):
+    """Parejas de corte común (cada pieza en una como mucho), la junta más larga primero; con
+    `dentro`, solo entre esas piezas. [{"colocadas": {A: T2(), B: t}, "aristas": [junta]}]."""
+    usadas, parejas = set(), []
+    for j, t in candidatas:
+        a, b = j["A"], j["B"]
+        if a in usadas or b in usadas or (dentro is not None and not {a, b} <= dentro):
             continue
-        cara_a = unir(caras[a["id"]].fuse(relleno_a(j, a, p["Holgura"])))
-        cara_b = transformar_cara(caras[b["id"]], t)
-        cara_a = unir(cara_a.cut(cara_b))
-        if len(cara_a.Faces) != 1 or cara_a.common(cara_b).Area > 0.01:
-            continue
-        cara_a = cara_a.Faces[0]
-        comp = Part.makeCompound([cara_a, cara_b]).BoundBox
-        suma = caras[a["id"]].BoundBox.XLength * caras[a["id"]].BoundBox.YLength + \
-            caras[b["id"]].BoundBox.XLength * caras[b["id"]].BoundBox.YLength
-        if comp.XLength * comp.YLength > 1.3 * suma:
-            continue
-        # (si la pareja no cabe en el tablero, cortar.py usa las piezas sueltas de reserva)
-        usadas.update((a["id"], b["id"]))
-        parejas.append({"A": a["id"], "B": b["id"], "tB": t, "cara_a": cara_a, "cara_b": cara_b})
+        g = {"colocadas": {a: T2(), b: t}, "aristas": [j]}
+        if desplegable(g["colocadas"], caras, [b]) and montar_grupo(g, piezas, caras, p) is not None:
+            usadas.update((a, b))
+            parejas.append(g)
     return parejas
+
+
+def buscar_racimos(candidatas, caras):
+    """Racimos de corte común: árboles de juntas desplegables (como el desarrollo de una
+    caja). Se añaden las juntas de la más larga a la más corta, uniendo piezas sueltas y
+    racimos, mientras las piezas no se pisen y el racimo no desperdicie tablero."""
+    grupos, de = [], {}
+    for j, t in candidatas:
+        a, b = j["A"], j["B"]
+        ga, gb = de.get(a), de.get(b)
+        if ga is not None and ga == gb:
+            continue                     # cerraría un ciclo: un desarrollo plano es un árbol
+        if ga is None and gb is None:
+            nuevo, nuevas = {"colocadas": {a: T2(), b: t}, "aristas": [j]}, [b]
+        elif gb is None:
+            g = grupos[ga]
+            nuevo = {"colocadas": {**g["colocadas"], b: g["colocadas"][a].compose(t)}, "aristas": g["aristas"] + [j]}
+            nuevas = [b]
+        elif ga is None:
+            g = grupos[gb]
+            nuevo = {"colocadas": {**g["colocadas"], a: g["colocadas"][b].compose(t.inversa())},
+                     "aristas": g["aristas"] + [j]}
+            nuevas = [a]
+        else:                            # dos racimos: el de B se lleva al marco del de A
+            g1, g2 = grupos[ga], grupos[gb]
+            m = g1["colocadas"][a].compose(t).compose(g2["colocadas"][b].inversa())
+            movidas = {q: m.compose(tq) for q, tq in g2["colocadas"].items()}
+            nuevo = {"colocadas": {**g1["colocadas"], **movidas}, "aristas": g1["aristas"] + g2["aristas"] + [j]}
+            nuevas = list(movidas)
+        if not desplegable(nuevo["colocadas"], caras, nuevas):
+            continue
+        for gi in {ga, gb} - {None}:
+            grupos[gi] = None
+        grupos.append(nuevo)
+        for q in nuevo["colocadas"]:
+            de[q] = len(grupos) - 1
+    return [g for g in grupos if g is not None]
 
 
 # --- Segmentos compartidos --------------------------------------------------------
@@ -514,16 +601,35 @@ def encadenar(segs):
     return cadenas
 
 
-def trayectorias_pareja(ext_a, ext_b):
-    """Separa los contornos de la pareja en compartido y propio de cada uno."""
-    sa = partir(segmentos(ext_a), ext_b)
-    sb = partir(segmentos(ext_b), ext_a)
-    claves_b = {clave(a, b) for a, b in sb}
-    compartidos = [s for s in sa if clave(*s) in claves_b]
-    kc = {clave(*s) for s in compartidos}
-    solo_a = [s for s in sa if clave(*s) not in kc]
-    solo_b = [s for s in sb if clave(*s) not in kc]
-    return encadenar(compartidos), encadenar(solo_a), encadenar(solo_b)
+def trayectorias_grupo(exteriores):
+    """Separa los contornos de un grupo de corte común ([(pieza, puntos)]) en los tramos que
+    comparten dos piezas ({(A, B): [cadenas]}, se cortan una vez) y lo propio de cada una
+    ({pieza: [cadenas]})."""
+    cajas = {pid: (min(x for x, _ in e), min(y for _, y in e), max(x for x, _ in e), max(y for _, y in e))
+             for pid, e in exteriores}
+
+    def cerca(a, b):
+        return not (a[0] > b[2] + 1e-3 or b[0] > a[2] + 1e-3 or a[1] > b[3] + 1e-3 or b[1] > a[3] + 1e-3)
+
+    segs = {}
+    for pid, e in exteriores:
+        puntos = [q for otro, eo in exteriores if otro != pid and cerca(cajas[pid], cajas[otro]) for q in eo]
+        segs[pid] = partir(segmentos(e), puntos)
+    duenos = {}
+    for pid, _ in exteriores:
+        for s in segs[pid]:
+            duenos.setdefault(clave(*s), []).append(pid)
+    compartidos, propios = {}, {}
+    for pid, _ in exteriores:
+        for s in segs[pid]:
+            d = list(dict.fromkeys(duenos[clave(*s)]))
+            if len(d) > 1:
+                if pid == d[0]:
+                    compartidos.setdefault((d[0], d[1]), []).append(s)
+            else:
+                propios.setdefault(pid, []).append(s)
+    return ({par: encadenar(ss) for par, ss in compartidos.items()},
+            {pid: encadenar(ss) for pid, ss in propios.items()})
 
 
 # --- Unidades de nesting --------------------------------------------------------------
@@ -543,11 +649,11 @@ def trayectorias_unidad(u):
         tr["hueco"] += [{"pieza": pid, "cerrada": True, "puntos": h} for h in huecos]
     for pid, trazos in u["etiquetas"]:
         tr["numero"] += [{"pieza": pid, "cerrada": False, "puntos": t} for t in trazos]
-    if u["pareja"]:
-        (ida, ea), (idb, eb) = exteriores
-        comp, solo_a, solo_b = trayectorias_pareja(ea, eb)
-        tr["compartido"] += [{"pieza": f"{ida}+{idb}", "cerrada": False, "puntos": c} for c in comp]
-        for pid, cadenas in ((ida, solo_a), (idb, solo_b)):
+    if u["comun"]:
+        compartidos, propios = trayectorias_grupo(exteriores)
+        for (ida, idb), cadenas in compartidos.items():
+            tr["compartido"] += [{"pieza": f"{ida}+{idb}", "cerrada": False, "puntos": c} for c in cadenas]
+        for pid, cadenas in propios.items():
             for c in cadenas:
                 cerrada = math.dist(c[0], c[-1]) < 1e-3
                 tr["exterior"].append({"pieza": pid, "cerrada": cerrada,
@@ -565,7 +671,8 @@ def trayectorias_unidad(u):
 def unidad_json(ident, u, piezas, extra=None):
     bb = u["bb"]
     d = {"id": ident, "nombre": u["nombre"], "grosor": piezas[u["piezas"][0][0]]["grosor"],
-         "pareja": u["pareja"], "piezas": [{"id": pid, "t": t.lista()} for pid, t, _ in u["piezas"]],
+         "tipo": u["tipo"], "comun": u["comun"],
+         "piezas": [{"id": pid, "t": t.lista()} for pid, t, _ in u["piezas"]],
          "caja": [round(bb.XMin, 4), round(bb.YMin, 4), round(bb.XMax, 4), round(bb.YMax, 4)],
          "trayectorias": trayectorias_unidad(u)}
     d.update(extra or {})
@@ -611,42 +718,100 @@ def main():
 
     numeros, grupos = agrupar_iguales(man["piezas"], caras)
     etiquetas = {pid: f"{prefijo}{n}" for pid, n in numeros.items()}
-    parejas = buscar_parejas(man, caras, p) if p.get("CorteComun") else []
-    en_pareja = {x["A"] for x in parejas} | {x["B"] for x in parejas}
 
-    # Unidades: parejas de corte común y piezas sueltas, a su medida (el kerf lo compensa
-    # cortar.py). Las piezas de una pareja tienen también su unidad suelta, de reserva.
-    sueltas = {pid: {"nombre": piezas[pid]["nombre"], "piezas": [(pid, T2(), caras[pid])], "pareja": False}
-               for pid in piezas}
-    unidades = []
-    todas = [(par, {"nombre": f"{piezas[par['A']]['nombre']}+{piezas[par['B']]['nombre']}",
-                    "piezas": [(par["A"], T2(), par["cara_a"]), (par["B"], par["tB"], par["cara_b"])],
-                    "pareja": True}) for par in parejas] + [(None, u) for u in sueltas.values()]
-    ids_pareja = {}
-    for par, u in comun.progreso(todas, "Números de pieza", detalle=lambda x: x[1]["nombre"]):
-        preparar_unidad(u, etiquetas, p)
+    # Corte común: parejas y racimos (cuáles se usan lo decide cortar.py, por elemento).
+    candidatas = juntas_desplegables(man)
+    parejas = buscar_parejas(candidatas, piezas, caras, p)
+    racimos = []
+    for g in buscar_racimos(candidatas, caras):
+        caras_g = montar_grupo(g, piezas, caras, p)
+        dentro = set(g["colocadas"])
+        sub = [s for s in buscar_parejas(candidatas, piezas, caras, p, dentro) if caras_g is None or
+               set(s["colocadas"]) != dentro]
+        racimos.append((g, caras_g, sub))
+
+    # Unidades, a su medida (el kerf lo compensa cortar.py): cada pieza suelta, cada pareja
+    # (de reserva, sus dos piezas) y cada racimo (de reserva, sus parejas y piezas sueltas).
+    def clave_grupo(g):
+        return (tuple(sorted(g["colocadas"])), tuple(sorted((j["A"], j["B"], round(j["s0"], 3))
+                                                           for j in g["aristas"])))
+
+    trabajos, vistos = [], set()
+    for pid in piezas:
+        trabajos.append(("suelta", pid, None))
+    for g in parejas + [s for _, _, sub in racimos for s in sub]:
+        if clave_grupo(g) not in vistos:
+            vistos.add(clave_grupo(g))
+            trabajos.append(("pareja", g, montar_grupo(g, piezas, caras, p)))
+    for g, caras_g, _ in racimos:
+        if caras_g is not None and clave_grupo(g) not in vistos:
+            vistos.add(clave_grupo(g))
+            trabajos.append(("pareja" if len(g["colocadas"]) == 2 else "racimo", g, caras_g))
+
+    unidades, ident_de, ident_suelta = [], {}, {}
+
+    def nombre_trabajo(tr):
+        ids = [tr[1]] if tr[0] == "suelta" else list(tr[1]["colocadas"])
+        return "+".join(piezas[q]["nombre"] for q in ids)
+
+    for tipo, g, caras_g in comun.progreso(trabajos, "Números de pieza", detalle=nombre_trabajo):
         ident = f"U{len(unidades) + 1:03d}"
-        if par is not None:
-            ids_pareja[par["A"]] = ids_pareja[par["B"]] = ident
-            unidades.append(unidad_json(ident, u, piezas))
+        if tipo == "suelta":
+            u = {"nombre": piezas[g]["nombre"], "piezas": [(g, T2(), caras[g])], "tipo": "suelta", "comun": False}
+            ident_suelta[g] = ident
+            extra = {}
         else:
-            pid = u["piezas"][0][0]
-            extra = {"reserva_de": ids_pareja[pid]} if pid in en_pareja else {}
-            unidades.append(unidad_json(ident, u, piezas, extra))
+            orden = list(g["colocadas"])
+            u = {"nombre": "+".join(piezas[q]["nombre"] for q in orden), "tipo": tipo, "comun": True,
+                 "piezas": [(q, g["colocadas"][q], caras_g[q]) for q in orden]}
+            ident_de[clave_grupo(g)] = ident
+            extra = {}
+        preparar_unidad(u, etiquetas, p)
+        unidades.append(unidad_json(ident, u, piezas, extra))
+    # reservas: la pareja se parte en sus piezas; el racimo, en sus parejas y piezas sueltas
+    por_ident = {u["id"]: u for u in unidades}
+
+    def descomponer(sub, dentro):
+        en_sub = {q for s in sub for q in s["colocadas"]}
+        return [ident_de[clave_grupo(s)] for s in sub] + [ident_suelta[q] for q in piezas if q in dentro - en_sub]
+
+    for g in parejas + [s for _, _, sub in racimos for s in sub]:
+        por_ident[ident_de[clave_grupo(g)]]["reserva"] = [ident_suelta[q] for q in g["colocadas"]]
+    for g, caras_g, sub in racimos:
+        if caras_g is not None:
+            por_ident[ident_de[clave_grupo(g)]]["reserva"] = (
+                [ident_suelta[q] for q in g["colocadas"]] if len(g["colocadas"]) == 2
+                else descomponer(sub, set(g["colocadas"])))
+
+    en_parejas = {q for g in parejas for q in g["colocadas"]}
+    plan_racimos, en_racimos = [], set()
+    for g, caras_g, sub in racimos:
+        dentro = set(g["colocadas"])
+        en_racimos |= dentro
+        plan_racimos += [ident_de[clave_grupo(g)]] if caras_g is not None else descomponer(sub, dentro)
+    planes = {
+        "no": [ident_suelta[q] for q in piezas],
+        "parejas": [ident_de[clave_grupo(g)] for g in parejas] + [ident_suelta[q] for q in piezas
+                                                                   if q not in en_parejas],
+        "racimos": plan_racimos + [ident_suelta[q] for q in piezas if q not in en_racimos],
+    }
+    validos = [g for g, caras_g, _ in racimos if caras_g is not None]
 
     for x in man["piezas"]:
         x["numero"] = numeros[x["id"]]
         x["etiqueta"] = etiquetas[x["id"]]
-        x["corte_comun"] = x["id"] in en_pareja
+        x["corte_comun"] = x["id"] in en_parejas | en_racimos
         x["area_perfil"] = round(caras[x["id"]].Area, 3)
     man["grupos"] = [{"numero": numeros[ids[0]], "etiqueta": etiquetas[ids[0]], "piezas": ids,
                       "grosor": piezas[ids[0]]["grosor"], "nombre": piezas[ids[0]]["label"]}
                      for ids in grupos]
-    man["corte_comun"] = [[par["A"], par["B"]] for par in parejas]
+    man["corte_comun"] = {"parejas": [list(g["colocadas"]) for g in parejas],
+                          "racimos": [list(g["colocadas"]) for g in validos]}
     man["avisos_svg"] = avisos
-    comun.escribir_json(os.path.join(comun.OUT, "unidades.json"), {"unidades": unidades})
+    comun.escribir_json(os.path.join(comun.OUT, "unidades.json"), {"unidades": unidades, "planes": planes})
     comun.escribir_manifiesto(man)
-    print(f"{len(unidades)} unidades de nesting ({len(parejas)} parejas con corte común), "
+    print(f"{len(unidades)} unidades de nesting; corte común: {len(parejas)} parejas, {len(validos)} racimos "
+          f"({', '.join(str(len(g['colocadas'])) for g in validos) or '-'} piezas); "
           f"{len(grupos)} piezas distintas (números {etiquetas[grupos[0][0]]}–{etiquetas[grupos[-1][0]]}).")
     for a in avisos:
         print("AVISO:", a)

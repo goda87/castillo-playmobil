@@ -82,7 +82,6 @@ def varset(doc, label):
 def parametros_laser(doc):
     vs = varset(doc, "Laser")
     p = {k: v for k, (v, _) in comun.PARAMETROS_LASER.items()}
-    p["CorteComun"] = comun.CORTE_COMUN_POR_DEFECTO
     if vs is not None:
         for k in list(p):
             if hasattr(vs, k):

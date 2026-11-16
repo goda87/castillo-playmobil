@@ -240,7 +240,7 @@ def validar_svg(inf, man, formas):
               f"piezas sin hoja: {faltan}; en varias hojas: {repetidas}")
     inf.ok.append(f"contorno SVG = pieza colocada (área y centro) en {comparados} piezas sin corte común")
     inf.ok.append(f"{len(man['hojas'])} hojas, {total} trayectorias, "
-                  f"{len(man.get('corte_comun', []))} parejas con corte común")
+                  f"{len(man.get('corte_comun', []))} grupos con corte común (parejas y racimos)")
     for a in man.get("avisos_svg", []):
         inf.avisos.append("svg: " + a)
     return total
@@ -537,17 +537,19 @@ def _dist_polilinea(pt, puntos, cerrada):
 def separacion_minima(trayectorias, man):
     """Menor distancia entre líneas de corte de piezas que no las comparten.
 
-    Las dos piezas de una pareja de corte común cuentan como una unidad.
+    Las piezas de un grupo de corte común (pareja o racimo) cuentan como una unidad.
     """
     import Part
     unidad = {}
-    for a, b in man.get("corte_comun", []):
-        unidad[a] = unidad[b] = f"{a}+{b}"
+    for grupo in man.get("corte_comun", []):
+        for q in grupo:
+            unidad[q] = "+".join(grupo)
     lineas = {}
     for t in trayectorias:
         if t["capa"] != "corte":
             continue
-        clave = t["pieza"] if "+" in t["pieza"] else unidad.get(t["pieza"], t["pieza"])
+        primera = t["pieza"].split("+")[0]
+        clave = unidad.get(primera, t["pieza"])
         pts = [fc_comun.V(x, y, 0) for x, y in t["puntos"]]
         if t["cerrada"]:
             pts.append(pts[0])

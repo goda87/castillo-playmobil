@@ -12,8 +12,8 @@ Elementos: castillo, banco, mesa, silla, abrevadero, parapeto y ariete (ver
 comun.ELEMENTOS); `silla` solo es `silla=1`. Un fichero de pedido lleva una
 línea `elemento cantidad` por elemento (# para comentarios) y, si hace falta,
 las opciones del corte, una por línea: `juego 0, 0.05, 0.1`, `kerf 0.12`,
-`hoja 300x200`, `margen 5`, `separacion 5`, `nombre …` (las de la línea de
-órdenes mandan). Sin --nombre, la carpeta se llama como el fichero.
+`hoja 300x200`, `margen 5`, `separacion 5`, `corte_comun abrevadero=parejas`,
+`nombre …` (las de la línea de órdenes mandan). Sin --nombre, la carpeta se llama como el fichero.
 
 Usa el despiece ya calculado de cada elemento (out/elementos/<elemento>/, ver
 despiece.py): si falta o el modelo ha cambiado, lo rehace antes (solo el de
@@ -39,6 +39,15 @@ Salida en out/corte/<nombre>/ (por defecto el nombre sale del pedido o de su fic
                                     de su despiece: no se genera al cortar)
   corte.json                        pedido, tableros y dónde va cada pieza
   resumen.txt                       lo mismo para leerlo: tableros, piezas y comprados
+
+Corte común, elemento por elemento ([corte_comun] de laser.ini; para un corte,
+--corte-comun parejas o --corte-comun abrevadero=no): las piezas unidas por un
+peine de esquina van encajadas y su borde común se corta una vez (juntas
+flojas en 2 × kerf: se encolan), en racimos (desplegadas como el desarrollo de
+una caja) o en parejas; con no, van sueltas. El despiece tiene los tres planes,
+así que no se rehace nada; un racimo que no cabe en el tablero se parte en sus
+parejas y una pareja que no cabe, en sus piezas. resumen.txt dice qué piezas
+van juntas.
 
 Los números grabados son los del despiece de cada elemento, con su prefijo
 (S3 = pieza 3 de la silla; el castillo no lleva): coinciden con los de las
@@ -159,7 +168,8 @@ def copiar_instrucciones(pedido, despieces, destino, avisos, obligatorio=False):
 def cargar_despiece(elemento):
     d = comun.dir_elemento(elemento)
     man = comun.leer_json(os.path.join(d, "manifest.json"))
-    man["unidades"] = comun.leer_json(os.path.join(d, "unidades.json"))["unidades"]
+    datos = comun.leer_json(os.path.join(d, "unidades.json"))
+    man["unidades"], man["planes"] = datos["unidades"], datos["planes"]
     import grabado
     man["trazos"] = grabado.leer_trazos(os.path.join(d, "grabado", "trazos.json"),
                                         os.path.relpath(d, comun.OUT_RAIZ) + os.sep)
@@ -202,6 +212,11 @@ def parametros(despieces, op, avisos):
                 avisos.append(f"{e}: {k} = {man['parametros'][k]:g} distinto de {p[k]:g} "
                               f"(rehaz su despiece: python3 scripts/despiece.py {e})")
     p.update(comun.leer_laser())
+    if op.corte_comun:
+        try:
+            p["CorteComun"] = comun.leer_corte_comun(op.corte_comun, p["CorteComun"], list(despieces))
+        except ValueError as e:
+            raise SystemExit(f"--corte-comun {op.corte_comun}: {e}")
     pedidos, varia = pruebas_pedidas(op)
     for que, valores in pedidos.items():
         clave = que.capitalize()
@@ -273,12 +288,13 @@ def instancias(pedido, despieces, corte):
 def compensar(u, desp, avisos, elemento):
     """La unidad `u` del despiece (piezas a su medida) con cada contorno desplazado `desp` mm
     hacia fuera de la pieza (comun.desplazamiento: kerf/2 − juego/4): el exterior crece y los
-    huecos encogen (o al revés, si `desp` < 0). Las parejas de corte común no se tocan (su
-    borde compartido se corta una vez: la junta queda floja en el kerf real y se encola).
+    huecos encogen (o al revés, si `desp` < 0). Las unidades de corte común (parejas y
+    racimos) no se tocan (cada borde compartido se corta una vez: la junta queda floja en
+    el kerf real y se encola).
     Caja recalculada."""
     trayectorias = []
     for tr in u["trayectorias"]:
-        if abs(desp) > 1e-9 and not u["pareja"] and tr["cerrada"] and tr["tipo"] in ("exterior", "hueco"):
+        if abs(desp) > 1e-9 and not u["comun"] and tr["cerrada"] and tr["tipo"] in ("exterior", "hueco"):
             d = desp if tr["tipo"] == "exterior" else -desp
             lazos = kerf.desplazar(tr["puntos"], d)
             # El exterior que crece puede cerrar un paso más estrecho que el kerf (lo que queda
@@ -300,28 +316,36 @@ def compensar(u, desp, avisos, elemento):
     return dict(u, trayectorias=trayectorias, caja=[min(xs), min(ys), max(xs), max(ys)])
 
 
-def unidades_pedido(pedido, despieces, ids, p, avisos, corte):
-    """Unidades de nesting de todas las copias, con su kerf y su juego. Una pareja de corte
-    común que no cabe en el tablero se cambia por las piezas sueltas de reserva."""
+def unidades_pedido(pedido, despieces, ids, p, avisos, corte, grupos=None):
+    """Unidades de nesting de todas las copias, con su kerf y su juego: las del plan de corte
+    común de cada elemento (p["CorteComun"]: no, parejas o racimos). Un racimo que no cabe
+    en el tablero se cambia por sus parejas y una pareja, por sus piezas sueltas (`reserva`).
+    En `grupos` ({elemento: [«4+9+12»…]}) deja los que van con corte común."""
     unidades = []
     compensadas = {}
     for elemento, n in pedido:
-        lista = despieces[elemento]["unidades"]
-        reservas = {}
-        for u in lista:
-            if u.get("reserva_de"):
-                reservas.setdefault(u["reserva_de"], []).append(u)
+        por_id = {u["id"]: u for u in despieces[elemento]["unidades"]}
+        etiqueta = {pz["id"]: pz.get("etiqueta", str(pz["numero"])) for pz in despieces[elemento]["piezas"]}
+        modo = p.get("CorteComun", {}).get(elemento, comun.CORTE_COMUN_POR_DEFECTO)
         usar = []
-        for u in lista:
-            if u.get("reserva_de"):
-                continue
+
+        def poner(uid):
+            u = por_id[uid]
             x0, y0, x1, y1 = u["caja"]
-            if u["pareja"] and not nesting.cabe({"w": x1 - x0, "h": y1 - y0}, p):
-                avisos.append(f"{elemento}: la pareja {u['nombre']} no cabe junta en el tablero: "
-                              f"van sueltas, sin corte común")
-                usar += reservas[u["id"]]
-            else:
-                usar.append(u)
+            if u["comun"] and not nesting.cabe({"w": x1 - x0, "h": y1 - y0}, p):
+                avisos.append(f"{elemento}: {'el racimo' if u['tipo'] == 'racimo' else 'la pareja'} "
+                              f"{'+'.join(etiqueta[q['id']] for q in u['piezas'])} no cabe "
+                              f"{'junto' if u['tipo'] == 'racimo' else 'junta'} en el "
+                              f"tablero: se parte en {'parejas' if u['tipo'] == 'racimo' else 'piezas sueltas'}")
+                for r in u["reserva"]:
+                    poner(r)
+                return
+            usar.append(u)
+            if u["comun"] and grupos is not None:
+                grupos.setdefault(elemento, []).append("+".join(etiqueta[q["id"]] for q in u["piezas"]))
+
+        for uid in despieces[elemento]["planes"][modo]:
+            poner(uid)
         for copia in range(1, n + 1):
             for u in usar:
                 k, j = corte(elemento, copia, u["grosor"])
@@ -332,7 +356,7 @@ def unidades_pedido(pedido, despieces, ids, p, avisos, corte):
                 x0, y0, x1, y1 = c["caja"]
                 unidades.append({
                     "nombre": u["nombre"] + (f" ({elemento} {copia})" if n > 1 else f" ({elemento})"),
-                    "elemento": elemento, "copia": copia, "grosor": u["grosor"], "pareja": u["pareja"],
+                    "elemento": elemento, "copia": copia, "grosor": u["grosor"], "comun": u["comun"],
                     "kerf": k, "juego": j, "caja": c["caja"], "w": x1 - x0, "h": y1 - y0,
                     "piezas": [(ids[(elemento, copia, q["id"])], T2.de_lista(q["t"])) for q in u["piezas"]],
                     "trayectorias": c["trayectorias"],
@@ -374,7 +398,7 @@ def bloque(us, p, rotulo, nombre):
     for i, u in enumerate(us):
         t = nesting.transformacion_unidad(dict(u, x=col[i][1], y=col[i][2], giro=col[i][3]))
         piezas += [(gid, t.compose(tp)) for gid, tp in u["piezas"]]
-        if u["pareja"]:
+        if u["comun"]:
             comunes.update(gid for gid, _ in u["piezas"])
         mapa.update(u["mapa"])
         trayectorias += [dict(tr, puntos=[t(q) for q in tr["puntos"]]) for tr in u["trayectorias"]]
@@ -388,7 +412,7 @@ def bloque(us, p, rotulo, nombre):
     ys = [q[1] for tr in trayectorias for q in tr["puntos"]]
     caja = [min(xs) - HUECO_BLOQUE, min(ys) - HUECO_BLOQUE, max(xs) + HUECO_BLOQUE, max(ys) + HUECO_BLOQUE]
     return {"nombre": nombre, "elemento": us[0]["elemento"], "copia": us[0]["copia"],
-            "grosor": us[0]["grosor"], "pareja": False, "comun": comunes,
+            "grosor": us[0]["grosor"], "comun": False, "ids_comun": comunes,
             "caja": caja, "w": caja[2] - caja[0], "h": caja[3] - caja[1],
             "piezas": piezas, "trayectorias": trayectorias, "mapa": mapa}
 
@@ -421,7 +445,7 @@ def tableros(unidades, piezas, p, dir_svg, titulo):
                     ids_hoja.append(gid)
                     por_id[gid]["hoja"] = {"archivo": nombre, "indice": len(hojas),
                                            "matriz": t_u.compose(t_p).matriz4(),
-                                           "corte_comun": u["pareja"] or gid in u.get("comun", ())}
+                                           "corte_comun": u["comun"] or gid in u.get("ids_comun", ())}
                 for tr in u["trayectorias"]:
                     pieza = "+".join(u["mapa"].get(q, q) for q in tr["pieza"].split("+"))
                     por_tipo[tr["tipo"]].append({"pieza": pieza, "cerrada": tr["cerrada"],
@@ -485,7 +509,8 @@ def comprados_pedido(pedido, despieces):
     return cuenta
 
 
-def escribir_resumen(ruta, pedido, p, hojas, piezas, comprados, avisos, carpeta, instrucciones):
+def escribir_resumen(ruta, pedido, p, hojas, piezas, comprados, avisos, carpeta, instrucciones,
+                     despieces, grupos):
     por_id = {pz["id"]: pz for pz in piezas}
     pruebas = p.get("Pruebas")
     que = pruebas["parametro"] if pruebas else None
@@ -503,6 +528,22 @@ def escribir_resumen(ruta, pedido, p, hojas, piezas, comprados, avisos, carpeta,
         n = sum(1 for h in hojas if h["grosor"] == grosor)
         lineas.append(f"Madera de {grosor:g} mm: {n} {'tablero' if n == 1 else 'tableros'}")
     lineas.append("")
+    posibles = [e for e, _ in pedido
+                if any(despieces[e]["planes"][m] != despieces[e]["planes"]["no"] for m in ("parejas", "racimos"))]
+    if posibles:
+        lineas.append("Corte común (piezas encajadas que comparten borde; esas juntas quedan flojas, "
+                      "2 × kerf: encólalas):")
+        copias = dict(pedido)
+        for e in posibles:
+            modo = p["CorteComun"].get(e, comun.CORTE_COMUN_POR_DEFECTO)
+            usados = grupos.get(e, [])
+            if modo == "no":
+                lineas.append(f"    {e}: no (todas sus piezas van sueltas)")
+            elif usados:
+                lineas.append(f"    {e} ({modo}{', en cada copia' if copias[e] > 1 else ''}): {', '.join(usados)}")
+            else:
+                lineas.append(f"    {e} ({modo}): ninguno (no caben en el tablero)")
+        lineas.append("")
     for h in hojas:
         lineas.append(f"{h['archivo']}" + (f" (+ {h['cara_b']}, primera pasada boca abajo)" if h.get("cara_b") else "")
                       + f": {len(h['piezas'])} piezas, {h['longitud_corte'] / 1000:.1f} m de corte, "
@@ -690,7 +731,7 @@ def componer(pedido, despieces, piezas, ids, hojas, unidades, p, avisos, resumen
         "piezas": piezas, "comprados": comprados, "juntas": juntas, "juntas_a_tope": a_tope,
         "pegadas": pegadas, "avisos": avisos_j, "errores": errores,
         "hojas": hojas,
-        "corte_comun": [[u["piezas"][0][0], u["piezas"][1][0]] for u in unidades if u["pareja"]],
+        "corte_comun": [[gid for gid, _ in u["piezas"]] for u in unidades if u["comun"]],
         "grupos": [{"numero": num, "elemento": e, "piezas": gids, "grosor": por_id[gids[0]]["grosor"],
                     "nombre": por_id[gids[0]]["label"]}
                    for (e, num), gids in sorted(grupos.items(), key=lambda kv: (
@@ -734,6 +775,9 @@ def main():
                                    "con cada uno y cada copia lleva su kerf grabado")
     ap.add_argument("--juego", help="juego de las juntas en mm para este corte (por defecto el de laser.ini); "
                                     "con varios (0,0.05,0.1) es una prueba de encaje, como --kerf")
+    ap.add_argument("--corte-comun", dest="corte_comun",
+                    help="bordes de corte compartidos en este corte: racimos, parejas o no (todos los "
+                         "elementos del pedido) o elemento=modo,… (por defecto, [corte_comun] de laser.ini)")
     ap.add_argument("--nombre", help="carpeta de salida dentro de out/corte/ (por defecto, el pedido o el "
                                      "nombre de su fichero)")
     ap.add_argument("--salida", help="carpeta de salida (en lugar de out/corte/<nombre>)")
@@ -765,7 +809,8 @@ def main():
     p = parametros(despieces, op, avisos)
     pedido_corte, corte = corte_por_copia(pedido, p)
     piezas, ids = instancias(pedido_corte, despieces, corte)
-    unidades = unidades_pedido(pedido_corte, despieces, ids, p, avisos, corte)
+    grupos = {}
+    unidades = unidades_pedido(pedido_corte, despieces, ids, p, avisos, corte, grupos)
     if varia:
         unidades = [bloque(us, p, f"{ROTULO[varia]}{us[0][varia]:g}", f"{e} {c} ({g:g} mm, {varia} {us[0][varia]:g})")
                     for (e, c, g), us in bloques_pruebas(unidades)]
@@ -804,9 +849,9 @@ def main():
             "pedido": [{"elemento": e, "cantidad": n} for e, n in pedido], "parametros": p, "hojas": hojas,
             "piezas": [{k: pz.get(k) for k in ("id", "elemento", "copia", "pieza", "numero", "nombre", "label",
                                                "grosor", "kerf", "juego", "hoja")} for pz in piezas],
-            "comprados": comprados, "instrucciones": instrucciones, "avisos": avisos})
+            "corte_comun": grupos, "comprados": comprados, "instrucciones": instrucciones, "avisos": avisos})
         escribir_resumen(os.path.join(salida, "resumen.txt"), pedido, p, hojas, piezas, comprados, avisos,
-                         os.path.relpath(dir_svg, comun.RAIZ), instrucciones)
+                         os.path.relpath(dir_svg, comun.RAIZ), instrucciones, despieces, grupos)
     por_grosor = {}
     for h in hojas:
         por_grosor[h["grosor"]] = por_grosor.get(h["grosor"], 0) + 1

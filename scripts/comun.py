@@ -65,7 +65,7 @@ def clave_numero(n):
 
 # Opciones del corte que puede llevar un fichero de pedido (una por línea, `opción valor`;
 # las de la línea de órdenes de cortar.py mandan sobre ellas).
-OPCIONES_PEDIDO = ("hoja", "margen", "separacion", "kerf", "juego", "nombre")
+OPCIONES_PEDIDO = ("hoja", "margen", "separacion", "kerf", "juego", "corte_comun", "nombre")
 
 
 def leer_pedido(lineas, opciones=None):
@@ -120,10 +120,15 @@ PARAMETROS_LASER = {
     "DienteMin": (4.0, "Ancho mínimo de diente (mm)"),
     "AlturaTexto": (4.0, "Altura de los números de pieza grabados (mm)"),
 }
-CORTE_COMUN_POR_DEFECTO = True
+# Corte común (bordes compartidos) de cada elemento, [corte_comun] de laser.ini:
+# "no" (todas las piezas sueltas), "parejas" (dos piezas por borde compartido, cada pieza
+# en una pareja como mucho) o "racimos" (grupos de piezas desplegados, como el
+# desarrollo de una caja). Este, para los elementos que no salen allí.
+MODOS_CORTE_COMUN = ("no", "parejas", "racimos")
+CORTE_COMUN_POR_DEFECTO = "racimos"
 # Parámetros que estaban en el VarSet `Laser` y ahora están en laser.ini: preparar.py
 # los quita de los modelos.
-OBSOLETOS_LASER = ["Kerf", "AnchoHoja", "AltoHoja", "MargenHoja", "SeparacionPiezas"]
+OBSOLETOS_LASER = ["Kerf", "AnchoHoja", "AltoHoja", "MargenHoja", "SeparacionPiezas", "CorteComun"]
 
 # Cortadora y tablero (laser.ini): no cambian ningún despiece, solo los SVG de corte.
 LASER_INI = os.path.join(RAIZ, "laser.ini")
@@ -141,9 +146,59 @@ KERF_MAX = 0.5
 JUEGO_MAX = 1.0
 
 
+def si_no(texto, donde=""):
+    """True/False de «sí», «si», «no»…; ValueError si no es ninguno."""
+    t = str(texto).strip().lower()
+    if t in ("sí", "si", "s", "yes", "true", "1"):
+        return True
+    if t in ("no", "n", "false", "0"):
+        return False
+    raise ValueError(f"{donde}«{texto}»: tiene que ser sí o no")
+
+
+def modo_corte_comun(texto, donde=""):
+    """«no», «parejas» o «racimos» («sí» = «racimos»); ValueError si no es ninguno."""
+    t = str(texto).strip().lower()
+    if t in ("parejas", "pareja"):
+        return "parejas"
+    if t in ("racimos", "racimo"):
+        return "racimos"
+    try:
+        return "racimos" if si_no(t) else "no"
+    except ValueError:
+        raise ValueError(f"{donde}«{texto}»: tiene que ser no, parejas o racimos")
+
+
+def leer_corte_comun(texto, base, elementos=None):
+    """`base` ({elemento: modo}) cambiado según `texto`: un modo (no, parejas, racimos)
+    para todos los `elementos` (por defecto, todos), o «abrevadero=no, ariete=parejas»
+    para cada uno."""
+    salida = dict(base)
+    texto = str(texto).strip()
+    try:
+        valor = modo_corte_comun(texto)
+    except ValueError:
+        valor = None
+    if valor is not None:
+        salida.update({e: valor for e in (elementos or ELEMENTOS)})
+        return salida
+    for trozo in texto.split(","):
+        if not trozo.strip():
+            continue
+        m = re.fullmatch(r"\s*([A-Za-z_]\w*)\s*[=:\s]\s*(\S+)\s*", trozo)
+        if not m:
+            raise ValueError(f"corte común «{trozo.strip()}»: usa no, parejas, racimos o elemento=modo")
+        nombre = m.group(1).lower()
+        if nombre not in ELEMENTOS:
+            raise ValueError(f"corte común: elemento desconocido «{nombre}»; hay: {', '.join(ELEMENTOS)}")
+        salida[nombre] = modo_corte_comun(m.group(2), f"corte común de {nombre}: ")
+    return salida
+
+
 def leer_laser(ruta=None):
     """Parámetros del corte de laser.ini: Kerf, Juego, AnchoHoja, AltoHoja, MargenHoja,
-    SeparacionPiezas, y KerfGrosor y JuegoGrosor ({"4": 0.18}: el de un grosor concreto)."""
+    SeparacionPiezas, KerfGrosor y JuegoGrosor ({"4": 0.18}: el de un grosor concreto) y
+    CorteComun ({elemento: "no" | "parejas" | "racimos"}: bordes compartidos)."""
     import configparser
     ruta = ruta or LASER_INI
     nombre_ini = os.path.relpath(ruta, RAIZ)
@@ -174,6 +229,13 @@ def leer_laser(ruta=None):
     for j in [p["Juego"]] + list(p["JuegoGrosor"].values()):
         if not 0 <= j <= JUEGO_MAX:
             raise SystemExit(f"{nombre_ini}: juego {j:g} fuera de 0–{JUEGO_MAX:g} mm")
+    p["CorteComun"] = {e: CORTE_COMUN_POR_DEFECTO for e in ELEMENTOS}
+    if ini.has_section("corte_comun"):
+        try:
+            p["CorteComun"] = leer_corte_comun(", ".join(f"{k}={v}" for k, v in ini.items("corte_comun")),
+                                               p["CorteComun"])
+        except ValueError as e:
+            raise SystemExit(f"{nombre_ini}: [corte_comun] {e}")
     return p
 
 
