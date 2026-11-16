@@ -1,0 +1,10 @@
+# Prueba de encaje: una silla con cada juego, en un tablero de 300 × 200 mm de 3 mm.
+#   python3 scripts/cortar.py --pedido pedidos/prueba-juego-silla.txt
+#   → out/corte/prueba-juego-silla/svg/3mm_hoja1.svg
+# Cada silla va junta con su juego grabado debajo (J0, J0.05…). Antes de montar,
+# mide el asiento de la J0 (23 × 24 mm en el modelo): kerf real = kerf de
+# laser.ini + 23 - medida. Monta las cuatro en seco y pon en laser.ini el juego
+# de la que entre con una presión suave y no se suelte sola (AGENTS.md, «Kerf y juego»).
+silla 1
+juego 0, 0.05, 0.1, 0.15
+hoja 300x200

@@ -53,7 +53,7 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 | Fichero | Descripción |
 |---|---|
 | `modelos/` | Modelos de FreeCAD (1.1.x), uno por elemento: `castillo.FCStd` (el principal) y `banco`, `mesa`, `silla`, `abrevadero`, `parapeto`, `ariete`. Binarios (zip); los cambios se versionan con commits pequeños y descriptivos. |
-| `pedidos/` | Pedidos de corte (`elemento cantidad` por línea). `completo.txt` es el que corta y documenta el build. |
+| `pedidos/` | Pedidos de corte (`elemento cantidad` por línea, y opciones del corte si hacen falta: `juego 0, 0.05`, `kerf 0.12`, `hoja 300x200`, `margen`, `separacion`, `nombre`). `completo.txt` es el que corta y documenta el build; `prueba-juego-silla.txt`, la prueba de encaje. |
 | `laser.ini` | Cortadora y tablero: kerf y juego de las juntas (generales y por grosor), tamaño del tablero, margen y separación. Solo los usa el corte (`cortar.py`): cambiarlos no rehace ningún despiece. |
 | `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
 | `referencias/` | Imágenes de estilo (ver arriba) y fotos de las plantillas dibujadas a mano (`piedras*/`, `madera*/`, `suelos*/`, tarea 8). |
@@ -132,7 +132,8 @@ Cortar solo algunos elementos (sin documentación ni validación completa):
 python3 scripts/cortar.py castillo silla=2 ariete=3          # → out/corte/castillo-silla2-ariete3/
 python3 scripts/cortar.py silla=8 banco=6 --hoja 600x400 --nombre feria
 python3 scripts/cortar.py --pedido pedidos/completo.txt --margen 8 --separacion 6
-python3 scripts/cortar.py silla --juego 0,0.05,0.1,0.15 --hoja 300x200   # prueba de encaje
+python3 scripts/cortar.py --pedido pedidos/prueba-juego-silla.txt   # prueba de encaje → out/corte/prueba-juego-silla/
+python3 scripts/cortar.py silla --juego 0,0.05,0.1,0.15 --hoja 300x200   # lo mismo, sin fichero
 python3 scripts/cortar.py silla --kerf 0 --juego 0           # para medir el kerf
 python3 scripts/cortar.py silla --juego 0.05                 # → out/corte/silla-juego0.05/
 python3 scripts/despiece.py --estado                         # qué despieces están al día
@@ -146,7 +147,9 @@ que cada pieza está una vez y dentro del área útil, `resumen.txt` con
 tableros, piezas y comprados) es Python puro y tarda segundos. Kerf, juego
 y tablero salen de `laser.ini` (no del modelo: son de la máquina y del
 encaje, no del diseño); `--kerf`, `--juego`, `--hoja`, `--margen` y
-`--separacion` los cambian para un corte. Si una pareja de corte común no cabe en el tablero, sus piezas van
+`--separacion` los cambian para un corte. Un fichero de pedido también
+puede llevarlas (una por línea, `opción valor`); las de la línea de órdenes
+mandan, y sin `--nombre` la carpeta de salida se llama como el fichero. Si una pareja de corte común no cabe en el tablero, sus piezas van
 sueltas.
 
 **Kerf y juego**: el modelo no lleva holgura (`Laser.Holgura` = 0: cada

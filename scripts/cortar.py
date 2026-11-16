@@ -4,12 +4,16 @@
     python3 scripts/cortar.py castillo silla=2 ariete=3
     python3 scripts/cortar.py silla=8 banco=6 --hoja 600x400
     python3 scripts/cortar.py --pedido pedidos/completo.txt --nombre feria
+    python3 scripts/cortar.py --pedido pedidos/prueba-juego-silla.txt
     python3 scripts/cortar.py silla --juego 0,0.05,0.1,0.15 --hoja 300x200
     python3 scripts/cortar.py silla --kerf 0 --juego 0        # para medir el kerf
 
 Elementos: castillo, banco, mesa, silla, abrevadero, parapeto y ariete (ver
 comun.ELEMENTOS); `silla` solo es `silla=1`. Un fichero de pedido lleva una
-línea `elemento cantidad` por elemento (# para comentarios).
+línea `elemento cantidad` por elemento (# para comentarios) y, si hace falta,
+las opciones del corte, una por línea: `juego 0, 0.05, 0.1`, `kerf 0.12`,
+`hoja 300x200`, `margen 5`, `separacion 5`, `nombre …` (las de la línea de
+órdenes mandan). Sin --nombre, la carpeta se llama como el fichero.
 
 Usa el despiece ya calculado de cada elemento (out/elementos/<elemento>/, ver
 despiece.py): si falta o el modelo ha cambiado, lo rehace antes (solo el de
@@ -27,7 +31,7 @@ para un corte. Con varios valores de --juego (o de --kerf) es una prueba: el
 pedido se repite con cada uno y cada copia va junta en el tablero, con el
 valor grabado debajo (J0.05, K0.15), para comparar cómo encajan.
 
-Salida en out/corte/<nombre>/ (por defecto el nombre sale del pedido):
+Salida en out/corte/<nombre>/ (por defecto el nombre sale del pedido o de su fichero):
   svg/<grosor>mm_hoja<N>.svg        corte (rojo), números (azul) y grabado (imagen)
   svg/<grosor>mm_hoja<N>_caraB.svg  primera pasada, tablero boca abajo (si hace falta)
   svg_vectorial/                    los mismos con el grabado en vectores (Rhino)
@@ -77,11 +81,25 @@ TOL = 1e-6
 # --- pedido y despieces -----------------------------------------------------------
 
 def leer_pedido_args(op):
-    lineas = list(op.elementos)
+    """Pedido de la línea de órdenes y del fichero --pedido. Las opciones del corte que
+    lleve el fichero (comun.OPCIONES_PEDIDO) se ponen en `op` si no se han dado en la
+    línea de órdenes; sin --nombre, la carpeta se llama como el fichero."""
+    pedido = comun.leer_pedido(op.elementos)
     if op.pedido:
+        opciones = {}
         with open(op.pedido, encoding="utf-8") as f:
-            lineas += f.read().splitlines()
-    pedido = comun.leer_pedido(lineas)
+            pedido = comun.leer_pedido([f"{e} {n}" for e, n in pedido] + f.read().splitlines(), opciones)
+        for clave, texto in opciones.items():
+            if getattr(op, clave) is not None:
+                continue            # la línea de órdenes manda
+            if clave in ("margen", "separacion"):
+                try:
+                    texto = float(texto)
+                except ValueError:
+                    raise SystemExit(f"{op.pedido}: {clave} {texto}: tiene que ser un número (mm)")
+            setattr(op, clave, texto)
+        if op.nombre is None and not op.elementos:
+            op.nombre = os.path.splitext(os.path.basename(op.pedido))[0]
     if not pedido:
         raise SystemExit("pedido vacío: di qué elementos cortar (p. ej. castillo silla=2)")
     return pedido
@@ -706,7 +724,8 @@ def sumar_resumen(acc, d, mapa):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("elementos", nargs="*", help="elemento[=cantidad] … (p. ej. castillo silla=2)")
-    ap.add_argument("--pedido", help="fichero con una línea «elemento cantidad» por elemento")
+    ap.add_argument("--pedido", help="fichero con una línea «elemento cantidad» por elemento (y opciones "
+                                     "del corte: «juego 0, 0.05», «hoja 300x200»…)")
     ap.add_argument("--hoja", help="tamaño del tablero ANCHOxALTO en mm (por defecto el de laser.ini)")
     ap.add_argument("--margen", type=float, help="margen libre en el borde del tablero (mm)")
     ap.add_argument("--separacion", type=float, help=f"separación entre piezas (mm, mínimo {comun.SEPARACION_MINIMA:g})")
@@ -715,7 +734,8 @@ def main():
                                    "con cada uno y cada copia lleva su kerf grabado")
     ap.add_argument("--juego", help="juego de las juntas en mm para este corte (por defecto el de laser.ini); "
                                     "con varios (0,0.05,0.1) es una prueba de encaje, como --kerf")
-    ap.add_argument("--nombre", help="carpeta de salida dentro de out/corte/ (por defecto, el pedido)")
+    ap.add_argument("--nombre", help="carpeta de salida dentro de out/corte/ (por defecto, el pedido o el "
+                                     "nombre de su fichero)")
     ap.add_argument("--salida", help="carpeta de salida (en lugar de out/corte/<nombre>)")
     ap.add_argument("--sin-actualizar", action="store_true",
                     help="no rehace los despieces pendientes: falla si alguno no está al día")

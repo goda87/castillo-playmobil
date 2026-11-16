@@ -63,14 +63,27 @@ def clave_numero(n):
     return (letras, int(cifras) if cifras else -1)
 
 
-def leer_pedido(lineas):
+# Opciones del corte que puede llevar un fichero de pedido (una por línea, `opción valor`;
+# las de la línea de órdenes de cortar.py mandan sobre ellas).
+OPCIONES_PEDIDO = ("hoja", "margen", "separacion", "kerf", "juego", "nombre")
+
+
+def leer_pedido(lineas, opciones=None):
     """[(elemento, cantidad)] de líneas `elemento [cantidad]`, `elemento=cantidad` o
-    `elemento:cantidad` (# empieza un comentario). Un elemento repetido suma."""
+    `elemento:cantidad` (# empieza un comentario). Un elemento repetido suma. Las líneas
+    `opción valor` (OPCIONES_PEDIDO: `juego 0, 0.05, 0.1`, `hoja 300x200`…) van a
+    `opciones` (dict); sin él, son un error."""
     import re as _re
     pedido = {}
     for linea in lineas:
         linea = linea.split("#", 1)[0].strip()
         if not linea:
+            continue
+        m = _re.fullmatch(r"([A-Za-z_]+)\s*[=:\s]\s*(.+)", linea)
+        if m and m.group(1).lower() in OPCIONES_PEDIDO:
+            if opciones is None:
+                raise ValueError(f"«{linea}»: las opciones del corte solo valen en un fichero de pedido")
+            opciones[m.group(1).lower()] = m.group(2).strip()
             continue
         for trozo in linea.split(","):
             trozo = trozo.strip()
