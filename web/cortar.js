@@ -53,7 +53,7 @@ try:
     _pd = comun.leer_pedido(_texto.splitlines(), _op)
     _modos = (comun.leer_corte_comun(_op["corte_comun"], comun.leer_laser()["CorteComun"],
               [e for e, _ in _pd] or None) if _op.get("corte_comun") else None)
-    _r = {"pedido": _pd, "opciones": _op, "modos": _modos, "kerf_juego": cortar.leer_kerf_juego(_op),
+    _r = {"pedido": _pd, "opciones": _op, "modos": _modos, "material": cortar.leer_material(_op),
           "fallo": ""}
 except (ValueError, SystemExit) as e:
     _r = {"fallo": str(e.code if isinstance(e, SystemExit) else e)}
@@ -154,8 +154,11 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
       caja.appendChild(tarjeta);
     }
     for (const g of grosores()) {
-      $("#kerfs").insertAdjacentHTML("beforeend", `<label>Kerf madera de ${num(g)} mm` +
-        `<input type="number" min="0" max="${datos.kerf_max}" step="any" required data-kerf="${num(g)}"></label>`);
+      $("#kerfs").insertAdjacentHTML("beforeend",
+        `<label>Grosor real · ${num(g)} mm<input type="number" min="${num(g - 1)}" max="${num(g + 1)}" ` +
+        `step="any" required data-real="${num(g)}" title="Lo que mide de verdad el tablero (calibre)"></label>` +
+        `<label>Kerf · madera de ${num(g)} mm<input type="number" min="0" max="${datos.kerf_max}" step="any" ` +
+        `required data-kerf="${num(g)}"></label>`);
     }
     const sel = $("#guardados");
     for (const nombre of Object.keys(datos.pedidos)) {
@@ -171,6 +174,7 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
     $("#margen").value = l.MargenHoja;
     $("#separacion").value = l.SeparacionPiezas;
     for (const campo of document.querySelectorAll("[data-kerf]")) campo.value = num(l.Kerf);
+    for (const campo of document.querySelectorAll("[data-real]")) campo.value = campo.dataset.real;
     $("#juego").value = num(l.Juego);
     $("#nombre").value = "";
     for (const el of datos.elementos) {
@@ -211,6 +215,9 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
       .map((el) => [el.nombre, document.querySelector(`[data-juego="${el.nombre}"]`).value.trim()])
       .filter(([, v]) => v !== "").map(([e, v]) => `${e}=${num(v)}`);
     if (juego.length || propios.length) lineas.push(`juego ${[...juego, ...propios].join(", ")}`);
+    const reales = [...document.querySelectorAll("[data-real]")]
+      .filter((c) => Math.abs(+c.value - +c.dataset.real) > 1e-9).map((c) => `${c.dataset.real}=${num(c.value)}`);
+    if (reales.length) lineas.push(`grosor ${reales.join(", ")}`);
     const modos = datos.elementos.filter((el) => el.corte_comun)
       .map((el) => [el.nombre, document.querySelector(`[data-modo="${el.nombre}"]`).value])
       .filter(([nombre, modo]) => modo !== (l.CorteComun[nombre] || "racimos"));
@@ -255,7 +262,10 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
     for (const clave of ["margen", "separacion", "nombre"]) {
       if (o[clave] !== undefined) $("#" + clave).value = o[clave];
     }
-    const { kerf, juego } = r.kerf_juego;
+    const { kerf, juego, grosor } = r.material;
+    for (const campo of document.querySelectorAll("[data-real]")) {
+      if (grosor[campo.dataset.real] !== undefined) campo.value = num(grosor[campo.dataset.real]);
+    }
     for (const campo of document.querySelectorAll("[data-kerf]")) {
       const g = campo.dataset.kerf;
       if (kerf.grosor[g] !== undefined) campo.value = num(kerf.grosor[g]);

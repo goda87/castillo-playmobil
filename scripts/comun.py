@@ -64,7 +64,8 @@ def clave_numero(n):
 
 # Opciones del corte en un pedido (en un fichero, una por línea, `opción valor`; en la línea
 # de órdenes de cortar.py, `opción=valor`, que manda sobre el fichero).
-OPCIONES_PEDIDO = ("hoja", "margen", "separacion", "kerf", "juego", "corte_comun", "vectorial", "nombre")
+OPCIONES_PEDIDO = ("hoja", "margen", "separacion", "kerf", "juego", "grosor", "corte_comun", "vectorial",
+                   "nombre")
 
 
 def leer_pedido(lineas, opciones=None):
@@ -240,8 +241,11 @@ def texto_kerf(p, juego=True):
     def extra(d, sufijo=""):
         return f" ({', '.join(f'{k}{sufijo}: {v:g}' for k, v in d.items())})" if d else ""
     kerf_g = dict(sorted(p.get("KerfGrosor", {}).items(), key=lambda kv: float(kv[0])))
+    reales = ", ".join(f"madera de {g} mm: {r:g} mm" for g, r in sorted(p.get("GrosorReal", {}).items(),
+                                                                          key=lambda gr: float(gr[0])))
     return (f"kerf {p['Kerf']:g} mm{extra(kerf_g, ' mm')}"
-            + (f", juego {p.get('Juego', 0):g} mm{extra(p.get('JuegoElemento', {}))}" if juego else ""))
+            + (f", juego {p.get('Juego', 0):g} mm{extra(p.get('JuegoElemento', {}))}" if juego else "")
+            + (f", {reales}" if reales else ""))
 
 
 # Valores por defecto del VarSet `Silleria` (trama de piedra grabada, tarea 8):

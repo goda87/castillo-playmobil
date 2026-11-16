@@ -16,6 +16,10 @@ Un pedido (pedidos/*.txt, el formulario de cortar.html) lleva una línea
                                          (juego 0, 0.05, 0.1) es una prueba de encaje:
                                          el pedido se repite con cada uno y cada copia
                                          va junta con su juego grabado debajo (J0.05)
+  grosor 3=3.2                           grosor real de la madera de cada grosor del
+                                         modelo (mm): los huecos por los que entra se
+                                         ensanchan y las lengüetas que la atraviesan
+                                         se alargan (despiece_2d.ajustes_grosor)
   corte_comun racimos                    bordes compartidos: racimos, parejas o no,
                                          para todo o por elemento (abrevadero=no, …)
   vectorial sí                           copia con el grabado en vectores (Rhino)
@@ -145,15 +149,16 @@ def numero(opciones, clave):
         raise SystemExit(f"{clave} {opciones[clave]}: tiene que ser un número (mm)")
 
 
-def leer_kerf_juego(opciones, elementos=None):
-    """Las opciones kerf y juego de un pedido, ya leídas:
+def leer_material(opciones, elementos=None):
+    """Las opciones kerf, juego y grosor de un pedido, ya leídas:
       kerf 0.15            el mismo para todos los grosores
       kerf 3=0.15, 4=0.18  por grosor de madera (mm); se pueden mezclar: 0.15, 4=0.18
       juego 0.1            el de todos los elementos
       juego 0.1, silla=0.05     por elemento (lo que no se diga, el general)
       juego 0, 0.05, 0.1   varios valores generales: prueba de encaje (sin valores por elemento)
+      grosor 3=3.2, 4=3.9  grosor real de la madera de cada grosor del modelo (mm)
     → {"kerf": {"general": x | None, "grosor": {"4": x}},
-       "juego": {"general": [x…], "elemento": {"silla": x}}}"""
+       "juego": {"general": [x…], "elemento": {"silla": x}}, "grosor": {"3": 3.2}}"""
     elementos = elementos or list(comun.ELEMENTOS)
     r = {"kerf": {"general": None, "grosor": {}}, "juego": {"general": [], "elemento": {}}}
     for que, maximo in (("kerf", comun.KERF_MAX), ("juego", comun.JUEGO_MAX)):
@@ -191,12 +196,25 @@ def leer_kerf_juego(opciones, elementos=None):
             if len(generales) > 1 and por_clave:
                 raise SystemExit("juego: una prueba de encaje (varios valores) no lleva valores por elemento")
             r["juego"] = {"general": generales, "elemento": por_clave}
+    r["grosor"] = {}
+    for trozo in (opciones.get("grosor") or "").replace(";", ",").split(","):
+        trozo = trozo.strip()
+        if not trozo:
+            continue
+        clave, igual, valor = trozo.partition("=")
+        try:
+            g, real = float(clave), float(valor)
+        except ValueError:
+            raise SystemExit(f"grosor «{trozo}»: grosor del modelo=grosor real, en mm (p. ej. 3=3.2)")
+        if not igual or not abs(real - g) <= 1:
+            raise SystemExit(f"grosor «{trozo}»: el real no puede diferir más de 1 mm del del modelo")
+        r["grosor"][f"{g:g}"] = real
     return r
 
 
 def juegos_de_prueba(opciones):
     """Los juegos de una prueba de encaje (la opción juego con varios valores), o []."""
-    juegos = leer_kerf_juego(opciones)["juego"]["general"]
+    juegos = leer_material(opciones)["juego"]["general"]
     return juegos if len(juegos) > 1 else []
 
 
@@ -216,7 +234,7 @@ def parametros(despieces, opciones, avisos):
             p["CorteComun"] = comun.leer_corte_comun(opciones["corte_comun"], p["CorteComun"], list(despieces))
         except ValueError as e:
             raise SystemExit(f"corte_comun {opciones['corte_comun']}: {e}")
-    kj = leer_kerf_juego(opciones, list(despieces))
+    kj = leer_material(opciones, list(despieces))
     if kj["kerf"]["general"] is not None:
         p["Kerf"] = kj["kerf"]["general"]
     p["KerfGrosor"] = kj["kerf"]["grosor"]
@@ -226,6 +244,7 @@ def parametros(despieces, opciones, avisos):
     elif juegos:
         p["Pruebas"] = juegos
     p["JuegoElemento"] = kj["juego"]["elemento"]
+    p["GrosorReal"] = {g: r for g, r in kj["grosor"].items() if abs(r - float(g)) > 1e-9}
     if opciones.get("hoja"):
         try:
             a, b = (float(v) for v in opciones["hoja"].lower().replace("×", "x").split("x"))
@@ -248,7 +267,7 @@ def nombre_salida(pedido, opciones):
     (silla-juego0-0.1)."""
     if opciones.get("nombre"):
         return re.sub(r"[^\w.-]+", "-", opciones["nombre"]).strip("-") or "corte"
-    kj = leer_kerf_juego(opciones)
+    kj = leer_material(opciones)
     nombre = nombre_pedido(pedido)
     if kj["kerf"]["general"] is not None:
         nombre += f"-kerf{kj['kerf']['general']:g}"
@@ -309,6 +328,38 @@ def instancias(pedido, despieces, corte):
     return piezas, ids
 
 
+def ajustar_grosor(u, piezas, reales):
+    """La unidad `u` del despiece con sus piezas al grosor real de la madera (`reales`:
+    {"3": 3.2}, grosor del modelo → real): cada ajuste de su despiece (ajustes_grosor) mueve
+    los vértices de su línea, en coordenadas de la unidad: los huecos por los que entra una
+    madera más gruesa se ensanchan y las lengüetas que atraviesan una más gruesa se alargan."""
+    reglas = []
+    for q in u["piezas"]:
+        t = T2.de_lista(q["t"])
+        (a, b), (c, d) = t.r
+        for aj in piezas[q["id"]].get("ajustes_grosor", []):
+            delta = (reales.get(f"{aj['grosor']:g}", aj["grosor"]) - aj["grosor"]) * aj["factor"]
+            if abs(delta) > 1e-9:
+                dx, dy = aj["dir"]
+                reglas.append((t(aj["linea"][0]), t(aj["linea"][1]), (round((a * dx + b * dy) * delta, 6),
+                                                                      round((c * dx + d * dy) * delta, 6))))
+    if not reglas:
+        return u
+
+    def sobre(pt, p0, p1):
+        ab = (p1[0] - p0[0], p1[1] - p0[1])
+        largo = math.hypot(*ab)
+        t = ((pt[0] - p0[0]) * ab[0] + (pt[1] - p0[1]) * ab[1]) / largo
+        return abs((pt[0] - p0[0]) * ab[1] - (pt[1] - p0[1]) * ab[0]) / largo < 2e-3 and -2e-3 <= t <= largo + 2e-3
+
+    def mover(pt):
+        movs = {mov for p0, p1, mov in reglas if sobre(pt, p0, p1)}   # el mismo movimiento, una vez
+        return [round(pt[0] + sum(m[0] for m in movs), 4), round(pt[1] + sum(m[1] for m in movs), 4)]
+
+    return dict(u, trayectorias=[tr if tr["tipo"] in ("numero", "rotulo") else
+                                 dict(tr, puntos=[mover(q) for q in tr["puntos"]]) for tr in u["trayectorias"]])
+
+
 def compensar(u, desp, avisos, elemento):
     """La unidad `u` del despiece (piezas a su medida) con cada contorno desplazado `desp` mm
     hacia fuera de la pieza (comun.desplazamiento: kerf/2 − juego/4): el exterior crece y los
@@ -351,6 +402,7 @@ def unidades_pedido(pedido, despieces, ids, p, avisos, corte, grupos=None):
         por_id = {u["id"]: u for u in despieces[elemento]["unidades"]}
         etiqueta = {pz["id"]: pz.get("etiqueta", str(pz["numero"])) for pz in despieces[elemento]["piezas"]}
         modo = p.get("CorteComun", {}).get(elemento, comun.CORTE_COMUN_POR_DEFECTO)
+        piezas_despiece = {pz["id"]: pz for pz in despieces[elemento]["piezas"]}
         usar = []
 
         def poner(uid):
@@ -375,7 +427,8 @@ def unidades_pedido(pedido, despieces, ids, p, avisos, corte, grupos=None):
                 k, j = corte(elemento, copia, u["grosor"])
                 desp = comun.desplazamiento(k, j)
                 if (elemento, u["id"], desp) not in compensadas:
-                    compensadas[(elemento, u["id"], desp)] = compensar(u, desp, avisos, elemento)
+                    ajustada = ajustar_grosor(u, piezas_despiece, p.get("GrosorReal", {}))
+                    compensadas[(elemento, u["id"], desp)] = compensar(ajustada, desp, avisos, elemento)
                 c = compensadas[(elemento, u["id"], desp)]
                 x0, y0, x1, y1 = c["caja"]
                 unidades.append({

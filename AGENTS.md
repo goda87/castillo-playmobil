@@ -135,12 +135,23 @@ En local: `python3 -m http.server -d out/web` y abrir
 Un **pedido** (el formulario de `cortar.html` o un fichero de `pedidos/`,
 que la página carga y guarda) lleva elementos (`castillo 1`, `silla 2`) y, si
 hace falta, opciones del corte, una por línea (`hoja 600x400`, `margen`,
-`separacion`, `kerf`, `juego`, `corte_comun`, `vectorial`, `nombre`; por
-defecto, las de `laser.ini`). Lo lee `comun.leer_pedido`. El kerf puede ir
-por grosor de madera (`kerf 3=0.15, 4=0.18`) y el juego por elemento
-(`juego 0.1, silla=0.05`: lo que no se diga, el general;
-`cortar.leer_kerf_juego`); en `cortar.html`, un kerf por cada grosor y un
-juego en la tarjeta de cada elemento.
+`separacion`, `kerf`, `juego`, `grosor`, `corte_comun`, `vectorial`,
+`nombre`; por defecto, las de `laser.ini`). Lo lee `comun.leer_pedido`. El
+kerf puede ir por grosor de madera (`kerf 3=0.15, 4=0.18`), el juego por
+elemento (`juego 0.1, silla=0.05`: lo que no se diga, el general) y `grosor
+3=3.2, 4=3.9` es lo que mide de verdad cada madera (`cortar.leer_material`);
+en `cortar.html`, el grosor real y el kerf de cada madera y un juego en la
+tarjeta de cada elemento.
+
+**Grosor real**: si un tablero no mide lo del modelo, `cortar.py`
+(`ajustar_grosor`, antes del kerf y el juego) ensancha o estrecha los huecos
+por los que entra esa madera (el fondo de las muescas de esquina y los dos
+lados de las mortajas en T, medio cada uno) y alarga o acorta las lengüetas
+que la atraviesan, para que encaje igual. Las líneas que se mueven las
+calcula el despiece desde las juntas (`despiece_2d.ajustes_grosor`,
+`ajustes_grosor` de cada pieza en su manifiesto). El tamaño del juguete
+montado cambia lo que cambie la madera; los tableros siguen agrupados por
+el grosor del modelo.
 
 `cortar.py` es el módulo del corte, el mismo en el navegador y en el build:
 usa el despiece de cada elemento (el build lo pone al día antes) y lo demás
@@ -174,8 +185,8 @@ máquina (medido) y `juego`, cuánto más ancha que su lengüeta sale cada
 mortaja o muesca. Todas las piezas salen `juego/4` más pequeñas por lado y
 sus huecos `juego/4` más grandes; a lo ancho de la lengüeta (que también se
 corta) el juego es `juego`; en el grosor de la madera (que no se corta),
-`juego/2` más lo que el tablero sea más fino que el modelo (medir los
-tableros y poner el grosor real en `Madera`). Un error en el kerf cuenta
+`juego/2` (medir los tableros: si no miden lo del modelo, poner su grosor
+real en el pedido, opción `grosor`; ver «Grosor real»). Un error en el kerf cuenta
 doble: juego real = `juego` + 2 × (kerf real − `kerf`). Las parejas de
 corte común no se desplazan: su juego es 2 × kerf real, sea cual sea `juego`.
 Los alojamientos de comprados y las rendijas de puertas y puente llevan sus
@@ -1085,8 +1096,9 @@ subtítulos en inglés, como el PDF):
   MP4 H.264 ≤ 1080p; solo se rehace lo que ha cambiado. Los ficheros de
   la galería **no se versionan** (pesan): guardarlos también en otro sitio.
 
-- **Cortar** (`cortar.html`): configurar un pedido (cantidad y corte común
-  de cada elemento, tablero, kerf, juego —con varios valores, prueba—,
+- **Cortar** (`cortar.html`): configurar un pedido (cantidad, juego y corte
+  común de cada elemento, tablero, grosor real y kerf de cada madera, juego
+  general —con varios valores, prueba—,
   versión vectorial e instrucciones), cortarlo y descargar los SVG (cada uno,
   con vista previa, o todo en un `.zip` con `resumen.txt`, `corte.json`, el
   pedido y las instrucciones). **Todo se ejecuta en el navegador** y la web

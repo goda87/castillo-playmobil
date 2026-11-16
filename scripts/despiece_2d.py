@@ -23,6 +23,9 @@ prepara, sin saber aún en qué tablero irán:
   vectorial) ya colocado fuera del material: dentro de un hueco que se
   desecha o junto a la pieza, dentro de la caja de la unidad, a ≥ 1 mm +
   comun.KERF_MAX/2 de la pieza (a ≥ 1 mm del corte con cualquier kerf).
+- Ajustes al grosor real (`ajustes_grosor` de cada pieza, ver ajustes_grosor): qué
+  líneas del perfil se mueven si la madera no mide lo que dice el modelo (lo aplica
+  cortar.py con el grosor real del pedido).
 - Zona de trama de las piezas con `Grabado` (`zona_grabado` en el
   manifiesto, y `zona_grabado_b` para la cara de abajo si `DosCaras`): la
   trama la dibuja después el paso `grabado`.
@@ -410,6 +413,47 @@ def montar_grupo(g, piezas, caras, p):
     return fs
 
 
+def ajustes_grosor(manifiesto):
+    """Dónde cambia cada pieza si la madera no mide lo que dice el modelo (el grosor real lo
+    da el pedido; lo aplica cortar.py): {pieza: [ajuste]} en coordenadas locales 2D.
+
+    Cada ajuste es una línea («linea»: sus dos extremos) cuyos vértices se mueven en
+    «dir» (unitario) factor × (grosor real − grosor) del grosor «grosor»:
+    - el fondo de las muescas de A (junta de esquina) y los dos lados de sus mortajas (en T,
+      medio cada uno), con el grosor de B: es el hueco por el que entra B;
+    - la punta de las lengüetas de B, con el grosor de A, que atraviesan (o la mitad, si
+      entran dos por caras opuestas)."""
+    por_id = {x["id"]: x for x in manifiesto["piezas"]}
+    ajustes = {}
+
+    def linea(pl_inv, puntos):
+        return [list(map(lambda v: round(v, 4), punto2(pl_inv, q))) for q in puntos]
+
+    for j in manifiesto["juntas"]:
+        a, b = por_id[j["A"]], por_id[j["B"]]
+        d, u, m = V(*j["d"]), V(*j["u"]), V(*j["m"])
+        ia = fc_comun.placement_de_lista(a["colocacion"]).inverse()
+        ib = fc_comun.placement_de_lista(b["colocacion"]).inverse()
+        s0, s1 = j["s0"], j["s1"]
+        if j["tipo"] == "esquina":
+            sentido = 1 if j["u_interior"] > j["u_borde"] else -1
+            lados = [(j["u_interior"], u * sentido, 1.0)]
+        else:
+            lados = [(j["u0"], u * -1, 0.5), (j["u1"], u, 0.5)]
+        for uu, v, factor in lados:
+            ajustes.setdefault(a["id"], []).append({
+                "linea": linea(ia, [d * s + u * uu + m * j["plano"] for s in (s0, s1)]),
+                "dir": [round(c, 6) for c in dir2(ia.Rotation, v)[0]],
+                "grosor": b["grosor"], "factor": factor})
+        umedio = (j["u0"] + j["u1"]) / 2
+        for prof in j.get("profundidades", []):
+            ajustes.setdefault(b["id"], []).append({
+                "linea": linea(ib, [d * s + u * umedio + m * (j["plano"] - prof) for s in (s0, s1)]),
+                "dir": [round(c, 6) for c in dir2(ib.Rotation, m * -1)[0]],
+                "grosor": a["grosor"], "factor": 1.0 if prof > 0.75 * a["grosor"] else 0.5})
+    return ajustes
+
+
 def buscar_parejas(candidatas, piezas, caras, p, dentro=None):
     """Parejas de corte común (cada pieza en una como mucho), la junta más larga primero; con
     `dentro`, solo entre esas piezas. [{"colocadas": {A: T2(), B: t}, "aristas": [junta]}]."""
@@ -721,7 +765,9 @@ def main():
     }
     validos = [g for g, caras_g, _ in racimos if caras_g is not None]
 
+    ajustes = ajustes_grosor(man)
     for x in man["piezas"]:
+        x["ajustes_grosor"] = ajustes.get(x["id"], [])
         x["numero"] = numeros[x["id"]]
         x["etiqueta"] = etiquetas[x["id"]]
         x["corte_comun"] = x["id"] in en_parejas | en_racimos
