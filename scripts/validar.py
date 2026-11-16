@@ -49,6 +49,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import comun  # noqa: E402
+import cortar  # noqa: E402
 import despiece_2d  # noqa: E402
 import nesting  # noqa: E402
 import fc_comun  # noqa: E402
@@ -144,6 +145,7 @@ def validar_piezas(inf, man, formas):
 
 def validar_svg(inf, man, formas):
     p = man["parametros"]
+    reales = {g: t["real"] for g, t in p["Tableros"].items()}
     por_id = {x["id"]: x for x in man["piezas"]}
     vistos = {}
     total = comparados = 0
@@ -153,9 +155,11 @@ def validar_svg(inf, man, formas):
             continue
         ancho, alto, tr = comun.parsear_svg(ruta)
         total += len(tr)
-        inf.check(abs(ancho - p["AnchoHoja"]) < 1e-6 and abs(alto - p["AltoHoja"]) < 1e-6,
+        t = p["Tableros"][f"{h['grosor']:g}"]
+        inf.check(abs(ancho - h["ancho"]) < 1e-6 and abs(alto - h["alto"]) < 1e-6
+                  and abs(ancho - t["ancho"]) < 1e-6 and abs(alto - t["alto"]) < 1e-6,
                   f"{h['archivo']}: tamaño {ancho:g}×{alto:g} mm",
-                  f"{h['archivo']}: tamaño {ancho}×{alto} distinto del tablero")
+                  f"{h['archivo']}: tamaño {ancho}×{alto} distinto de su tablero ({t['ancho']:g}×{t['alto']:g})")
         fuera = [(x, y) for t in tr for x, y in t["puntos"]
                  if not (p["MargenHoja"] - 1e-6 <= x <= ancho - p["MargenHoja"] + 1e-6 and
                          p["MargenHoja"] - 1e-6 <= y <= alto - p["MargenHoja"] + 1e-6)]
@@ -212,9 +216,13 @@ def validar_svg(inf, man, formas):
             pz = por_id[t["pieza"]]
             if pz["hoja"]["corte_comun"]:
                 continue
-            # el perfil de la pieza 3D, desplazado como en el corte y llevado a su sitio en el tablero
+            # el perfil de la pieza 3D, ajustado al grosor real de la madera, desplazado como en
+            # el corte y llevado a su sitio en el tablero
             exterior = despiece_2d.poligonos(despiece_2d.cara_perfil(formas[pz["id"]], pz["grosor"]))[0]
-            desp = comun.desplazamiento(pz.get("kerf", p["Kerf"]), pz.get("juego", p.get("Juego", 0)))
+            reglas = cortar.reglas_grosor(pz.get("ajustes_grosor", []), reales)
+            if reglas:
+                exterior = [tuple(cortar.mover_grosor(q, reglas)) for q in exterior]
+            desp = comun.desplazamiento(pz["kerf"], pz["juego"])
             exterior = (nesting.desplazar(exterior, desp) or [exterior])[0]
             m = pz["hoja"]["matriz"]
             t2 = despiece_2d.T2(((m[0][0], m[0][1]), (m[1][0], m[1][1])), (m[0][3], m[1][3]))
@@ -286,12 +294,13 @@ def validar_grabado(inf, man, formas):
             # que deja dentro del área útil lo que ya lo estaba)
             m = x["hoja"]["matriz"]
             x0, y1 = gi["origen"]
+            hoja = por_hoja[x["hoja"]["archivo"]]
             for u, v in ((0, 0), (gi["ancho_mm"], 0), (0, gi["alto_mm"]), (gi["ancho_mm"], gi["alto_mm"])):
                 lx, ly = x0 + u, y1 - v
                 hx = m[0][0] * lx + m[0][1] * ly + m[0][3]
                 hy = m[1][0] * lx + m[1][1] * ly + m[1][3]
-                if not (p["MargenHoja"] - 1e-6 <= hx <= p["AnchoHoja"] - p["MargenHoja"] + 1e-6 and
-                        p["MargenHoja"] - 1e-6 <= hy <= p["AltoHoja"] - p["MargenHoja"] + 1e-6):
+                if not (p["MargenHoja"] - 1e-6 <= hx <= hoja["ancho"] - p["MargenHoja"] + 1e-6 and
+                        p["MargenHoja"] - 1e-6 <= hy <= hoja["alto"] - p["MargenHoja"] + 1e-6):
                     fuera_hoja.append(nombre)
                     break
             # píxeles grabados fuera de la pieza (con su margen, menos 2 px de tolerancia)
@@ -455,13 +464,14 @@ def validar_svg_vectorial(inf, man):
             # rectángulo de la imagen en la hoja (coordenadas SVG: y hacia abajo)
             m = x["hoja"]["matriz"]
             x0, y1 = gi["origen"]
+            hoja = por_hoja[x["hoja"]["archivo"]]
             hx, hy = [], []
             for u, v in ((0, 0), (gi["ancho_mm"], 0), (0, gi["alto_mm"]), (gi["ancho_mm"], gi["alto_mm"])):
                 lx, ly = x0 + u, y1 - v
                 sx = m[0][0] * lx + m[0][1] * ly + m[0][3]
-                hx.append(p["AnchoHoja"] - sx if b else sx)
-                hy.append(p["AltoHoja"] - (m[1][0] * lx + m[1][1] * ly + m[1][3]))
-            util = (p["MargenHoja"], p["MargenHoja"], p["AnchoHoja"] - p["MargenHoja"], p["AltoHoja"] - p["MargenHoja"])
+                hx.append(hoja["ancho"] - sx if b else sx)
+                hy.append(hoja["alto"] - (m[1][0] * lx + m[1][1] * ly + m[1][3]))
+            util = (p["MargenHoja"], p["MargenHoja"], hoja["ancho"] - p["MargenHoja"], hoja["alto"] - p["MargenHoja"])
             limite = (max(min(hx), util[0]), max(min(hy), util[1]), min(max(hx), util[2]), min(max(hy), util[3]))
             if caja is None or caja[0] < limite[0] - tol or caja[1] < limite[1] - tol \
                     or caja[2] > limite[2] + tol or caja[3] > limite[3] + tol:
@@ -499,7 +509,7 @@ def validar_cara_b(inf, man, svgs):
             malos.append(f"{h['archivo']}: {len(agujeros)} agujeros de registro y {len(marcas)} marcas")
             continue
         # al voltear el tablero (x → ancho − x) cada agujero cae en su marca
-        volteados = sorted((round(p["AnchoHoja"] - a, 2), round(b, 2)) for a, b in agujeros)
+        volteados = sorted((round(h["ancho"] - a, 2), round(b, 2)) for a, b in agujeros)
         if volteados != sorted((round(a, 2), round(b, 2)) for a, b in marcas):
             malos.append(f"{h['archivo']}: los agujeros de la cara B no caen en las marcas al voltear")
         _, alto, trs = comun.parsear_svg(os.path.join(comun.DIR_SVG, h["archivo"]))
@@ -508,8 +518,8 @@ def validar_cara_b(inf, man, svgs):
             dmin = min(_dist_polilinea(pt, t["puntos"], t["cerrada"]) for t in trs)
             if dmin < sep:
                 malos.append(f"{h['archivo']}: marca de registro a {dmin:.1f} mm de un corte")
-            if not (p["MargenHoja"] <= a <= p["AnchoHoja"] - p["MargenHoja"]
-                    and p["MargenHoja"] <= b <= p["AltoHoja"] - p["MargenHoja"]):
+            if not (p["MargenHoja"] <= a <= h["ancho"] - p["MargenHoja"]
+                    and p["MargenHoja"] <= b <= h["alto"] - p["MargenHoja"]):
                 malos.append(f"{h['archivo']}: marca de registro fuera del área útil")
     inf.check(not malos, f"cara B: {len(hojas)} tableros con primera pasada y registro correcto",
               f"cara B: {'; '.join(malos)}")

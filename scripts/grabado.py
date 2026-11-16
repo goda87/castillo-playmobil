@@ -854,7 +854,7 @@ def capa_registro(puntos, alto):
 
 def svg_cara_b(h, piezas, p, puntos):
     """SVG de la primera pasada: sillería/madera de la cara B y los agujeros de registro."""
-    ancho, alto = p["AnchoHoja"], p["AltoHoja"]
+    ancho, alto = h["ancho"], h["alto"]
     r = RADIO_REGISTRO
     agujeros = "\n".join(f'<circle data-capa="corte" data-tipo="registro" cx="{ancho - x:.2f}" '
                          f'cy="{alto - y:.2f}" r="{r:g}"/>' for x, y in puntos)
@@ -1055,7 +1055,7 @@ def capas_hojas(hojas, piezas, p, dir_svg, dir_vectorial, trazos, avisos):
         h.pop("cara_b", None)
         h.pop("registro", None)
         ruta = os.path.join(dir_svg, h["archivo"])
-        insertar_capa(ruta, capa_svg(h["archivo"], piezas, p["AltoHoja"]))
+        insertar_capa(ruta, capa_svg(h["archivo"], piezas, h["alto"]))
         insertar_capa(ruta, "", "registro")
         if not any(pz.get("grabado_imagen_b") and pz["hoja"]["archivo"] == h["archivo"] for pz in piezas):
             continue
@@ -1063,7 +1063,7 @@ def capas_hojas(hojas, piezas, p, dir_svg, dir_vectorial, trazos, avisos):
         if puntos is None:
             avisos.append(f"{h['archivo']}: no hay sitio para los agujeros de registro de la cara B")
             continue
-        insertar_capa(ruta, capa_registro(puntos, p["AltoHoja"]), "registro")
+        insertar_capa(ruta, capa_registro(puntos, h["alto"]), "registro")
         h["cara_b"] = h["archivo"][:-4] + SUFIJO_CARA_B
         h["registro"] = puntos
         with open(os.path.join(dir_svg, h["cara_b"]), "w", encoding="utf-8") as f:
@@ -1077,11 +1077,11 @@ def capas_hojas(hojas, piezas, p, dir_svg, dir_vectorial, trazos, avisos):
         raise SystemExit(f"faltan los trazos vectoriales de {len(sin_trazo)} imágenes de grabado "
                          f"(p. ej. {sin_trazo[0]}): vuelve a hacer el despiece")
     for h in hojas:
-        escribir_vectorial(h["archivo"], capa_svg_vectorial(h["archivo"], piezas, p["AltoHoja"], trazos),
+        escribir_vectorial(h["archivo"], capa_svg_vectorial(h["archivo"], piezas, h["alto"], trazos),
                            dir_svg, dir_vectorial)
         if h.get("cara_b"):
-            escribir_vectorial(h["cara_b"], capa_svg_vectorial(h["archivo"], piezas, p["AltoHoja"], trazos,
-                                                               "grabado_imagen_b", p["AnchoHoja"]),
+            escribir_vectorial(h["cara_b"], capa_svg_vectorial(h["archivo"], piezas, h["alto"], trazos,
+                                                               "grabado_imagen_b", h["ancho"]),
                                dir_svg, dir_vectorial)
     archivos = [a for h in hojas for a in (h["archivo"], h.get("cara_b")) if a]
     mb = sum(os.path.getsize(os.path.join(dir_vectorial, a)) for a in archivos) / 1e6

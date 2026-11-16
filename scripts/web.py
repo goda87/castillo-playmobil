@@ -252,9 +252,14 @@ def preparar_cortador(pdfs):
         if f.endswith(".txt"):
             with open(os.path.join(comun.DIR_PEDIDOS, f), encoding="utf-8") as fh:
                 pedidos[f[:-4]] = fh.read()
+    laser = comun.leer_laser()
     datos = {"pyodide": PYODIDE, "programa": programa,
              "bytes_programa": os.path.getsize(os.path.join(comun.DIR_WEB, programa)),
-             "laser": comun.leer_laser(), "modos": list(comun.MODOS_CORTE_COMUN),
+             "laser": laser, "modos": list(comun.MODOS_CORTE_COMUN),
+             # el tablero de cada grosor según laser.ini: lo que muestra el formulario por defecto
+             "tableros": {f"{g:g}": comun.tablero_de(laser, g)
+                          for g in sorted({g for e in elementos for g in e["grosores"]})},
+             "real_max": comun.REAL_MAX, "tablero_min": comun.TABLERO_MIN,
              "minimo_separacion": comun.SEPARACION_MINIMA, "kerf_max": comun.KERF_MAX,
              "juego_max": comun.JUEGO_MAX, "opciones_pedido": list(comun.OPCIONES_PEDIDO),
              "elementos": elementos, "pedidos": pedidos}
@@ -440,8 +445,9 @@ def main():
     cifras = [
         (len(piezas), "piezas de madera"),
         (len(man["grupos"]), "piezas distintas"),
-        (len(man["hojas"]), f"tableros de {man['parametros']['AnchoHoja']:g} × "
-                            f"{man['parametros']['AltoHoja']:g} mm"),
+        (len(man["hojas"]), "tableros de " + " y ".join(f"{a:g} × {b:g}" for a, b in
+                                                         sorted({(h["ancho"], h["alto"]) for h in man["hojas"]}))
+         + " mm"),
         (len(pasos), "pasos de montaje"),
         (" · ".join(f"{g:g}" for g in grosores), "grosores de madera (mm)"),
     ]

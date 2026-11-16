@@ -456,16 +456,18 @@ def main():
     regiones = list(zona["regiones"].values())
     filas = math.ceil(len(hojas) / COLUMNAS)
     cols = min(COLUMNAS, len(hojas))
-    ancho_rej = cols * p["AnchoHoja"] + (cols - 1) * SEP_TABLEROS
+    # cada grosor puede tener su tablero: la rejilla tiene la celda del más grande
+    celda_w, celda_h = max(h["ancho"] for h in hojas), max(h["alto"] for h in hojas)
+    ancho_rej = cols * celda_w + (cols - 1) * SEP_TABLEROS
     x0 = (bb[0] + bb[3]) / 2 - ancho_rej / 2
     y_tope = min(r[1] for r in regiones) - HUECO_TABLEROS
-    y0 = y_tope - filas * p["AltoHoja"] - (filas - 1) * SEP_TABLEROS
+    y0 = y_tope - filas * celda_h - (filas - 1) * SEP_TABLEROS
     origen_hoja = {}
     for h in hojas:
         c, fl = h["indice"] % COLUMNAS, h["indice"] // COLUMNAS
-        origen_hoja[h["indice"]] = (x0 + c * (p["AnchoHoja"] + SEP_TABLEROS),
-                                    y0 + (filas - 1 - fl) * (p["AltoHoja"] + SEP_TABLEROS), z_suelo)
-    tableros = [crear_tablero(raiz, *origen_hoja[h["indice"]], p["AnchoHoja"], p["AltoHoja"],
+        origen_hoja[h["indice"]] = (x0 + c * (celda_w + SEP_TABLEROS),
+                                    y0 + (filas - 1 - fl) * (celda_h + SEP_TABLEROS), z_suelo)
+    tableros = [crear_tablero(raiz, *origen_hoja[h["indice"]], h["ancho"], h["alto"],
                               h["grosor"], mat_tablero) for h in hojas]
 
     def pose_hoja(pid):
@@ -698,7 +700,7 @@ def main():
     zonas = unir(*regiones)
     c_zonas = Vector(((zonas[0] + zonas[3]) / 2, (zonas[1] + zonas[4]) / 2, (zonas[2] + zonas[5]) / 3))
     d_zonas = distancia_para(max(zonas[3] - zonas[0], zonas[4] - zonas[1]) * 1.35)
-    alto_rej = filas * p["AltoHoja"] + (filas - 1) * SEP_TABLEROS
+    alto_rej = filas * celda_h + (filas - 1) * SEP_TABLEROS
     c_hojas = Vector((x0 + ancho_rej / 2, y0 + alto_rej / 2, z_suelo))
     d_hojas = distancia_para(max(ancho_rej, alto_rej * 16 / 9) * 1.12)
     inclinacion = math.radians(22)

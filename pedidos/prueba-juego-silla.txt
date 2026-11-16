@@ -6,4 +6,4 @@
 # de la que entre con una presión suave y no se suelte sola (AGENTS.md, «Kerf y juego»).
 silla 1
 juego 0, 0.05, 0.1, 0.15
-hoja 300x200
+tablero 300x200

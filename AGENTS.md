@@ -55,8 +55,8 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 | Fichero | Descripción |
 |---|---|
 | `modelos/` | Modelos de FreeCAD (1.1.x), uno por elemento: `castillo.FCStd` (el principal) y `banco`, `mesa`, `silla`, `abrevadero`, `parapeto`, `ariete`. Binarios (zip); los cambios se versionan con commits pequeños y descriptivos. |
-| `pedidos/` | Pedidos de corte (`elemento cantidad` por línea, y opciones del corte si hacen falta: `juego 0, 0.05`, `kerf 0.12`, `hoja 300x200`, `margen`, `separacion`, `corte_comun abrevadero=parejas`, `nombre`). `completo.txt` es el que corta y documenta el build; `prueba-juego-silla.txt`, la prueba de encaje. |
-| `laser.ini` | Cortadora y tablero: kerf y juego de las juntas, corte común de cada elemento (racimos, parejas o no), tamaño del tablero, margen y separación. Solo los usa el corte (`cortar.py`): cambiarlos no rehace ningún despiece. |
+| `pedidos/` | Pedidos de corte (`elemento cantidad` por línea, y opciones del corte si hacen falta: `tablero 3: 600x600, real 3.2, kerf 0.15, juego 0.1`, `juego 0, 0.05`, `margen`, `separacion`, `corte_comun abrevadero=parejas`, `nombre`). `completo.txt` es el que corta y documenta el build; `prueba-juego-silla.txt`, la prueba de encaje. |
+| `laser.ini` | Cortadora y tableros: kerf y juego de las juntas, corte común de cada elemento (racimos, parejas o no), tamaño del tablero, margen y separación; si hace falta, el tablero de cada grosor de madera (`[tablero 3]`: medidas, grosor real, kerf y juego). Solo los usa el corte (`cortar.py`): cambiarlos no rehace ningún despiece. |
 | `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
 | `referencias/` | Imágenes de estilo (ver arriba) y fotos de las plantillas dibujadas a mano (`piedras*/`, `madera*/`, `suelos*/`, tarea 8). |
 | `scripts/` | Build automático (ver «Build»). |
@@ -134,14 +134,26 @@ En local: `python3 -m http.server -d out/web` y abrir
 
 Un **pedido** (el formulario de `cortar.html` o un fichero de `pedidos/`,
 que la página carga y guarda) lleva elementos (`castillo 1`, `silla 2`) y, si
-hace falta, opciones del corte, una por línea (`hoja 600x400`, `margen`,
-`separacion`, `kerf`, `juego`, `grosor`, `corte_comun`, `vectorial`,
-`nombre`; por defecto, las de `laser.ini`). Lo lee `comun.leer_pedido`. El
-kerf puede ir por grosor de madera (`kerf 3=0.15, 4=0.18`), el juego por
-elemento (`juego 0.1, silla=0.05`: lo que no se diga, el general) y `grosor
-3=3.2, 4=3.9` es lo que mide de verdad cada madera (`cortar.leer_material`);
-en `cortar.html`, el grosor real y el kerf de cada madera y un juego en la
-tarjeta de cada elemento.
+hace falta, opciones del corte, una por línea (`tablero`, `margen`,
+`separacion`, `juego`, `corte_comun`, `vectorial`, `nombre`; por defecto,
+las de `laser.ini`). Lo lee `comun.leer_pedido`.
+
+**Tableros**: uno por grosor de madera del modelo, cada uno con sus medidas,
+su grosor real (lo que mide de verdad la madera), el kerf del láser en esa
+madera y el juego de las juntas: `tablero 3: 600x600, real 3.2, kerf 0.15,
+juego 0.1`, una línea por grosor (`tablero 300x200`, sin grosor, para
+todos). Lo que no se diga sale de `laser.ini`: su `[tablero 3]` si lo
+tiene y, si no, `[tablero]` y `[corte]` (`comun.tablero_de`). Margen y
+separación son comunes. El juego de un elemento (`juego silla=0.05`) manda
+sobre el de su tablero; `juego 0.1`, para todos (`cortar.leer_material`).
+En `cortar.html`, la lista de tableros (los que no usa el pedido salen
+apagados) y un juego en la tarjeta de cada elemento; el pedido que escribe
+lleva entero el tablero de cada grosor que usa, así no depende de
+`laser.ini`. Cada grosor se coloca en su tablero (`cortar.p_hoja`) y cada
+hoja lleva su tamaño (`ancho`, `alto` en `hojas` del manifiesto y de
+`corte.json`): el SVG, la cara B, la validación y la animación lo leen de
+ahí. Las opciones viejas `hoja`, `kerf` y `grosor` dan un error que dice
+cómo escribirlas ahora.
 
 **Grosor real**: si un tablero no mide lo del modelo, `cortar.py`
 (`ajustar_grosor`, antes del kerf y el juego) ensancha o estrecha los huecos
@@ -186,7 +198,7 @@ mortaja o muesca. Todas las piezas salen `juego/4` más pequeñas por lado y
 sus huecos `juego/4` más grandes; a lo ancho de la lengüeta (que también se
 corta) el juego es `juego`; en el grosor de la madera (que no se corta),
 `juego/2` (medir los tableros: si no miden lo del modelo, poner su grosor
-real en el pedido, opción `grosor`; ver «Grosor real»). Un error en el kerf cuenta
+real en su tablero, `tablero 3: real 3.2`; ver «Grosor real»). Un error en el kerf cuenta
 doble: juego real = `juego` + 2 × (kerf real − `kerf`). Las parejas de
 corte común no se desplazan: su juego es 2 × kerf real, sea cual sea `juego`.
 Los alojamientos de comprados y las rendijas de puertas y puente llevan sus
@@ -442,7 +454,7 @@ el nesting y los SVG en `scripts/cortar.py` (Python puro, por pedido):
 
 - Perfil = corte de la pieza por su plano medio; arcos discretizados con
   error ≤ 0,01 mm.
-- Kerf y juego (`laser.ini` o las opciones `kerf` y `juego` del pedido):
+- Kerf y juego (los del tablero de cada grosor, de `laser.ini` o del pedido):
   `cortar.py` desplaza cada contorno con `nesting.desplazar` (Python puro)
   `kerf/2 − juego/4` hacia fuera de la pieza (el exterior crece y los
   huecos encogen; ver «Kerf y juego» en Build), con esquinas vivas (achaflanadas si el
@@ -519,7 +531,8 @@ Requisitos originales (exportación a SVG):
   cortadora). Dejar un **margen mínimo de 5 mm** en todo el perímetro →
   área útil 890 × 590 mm. Ninguna geometría (corte, marcado ni grabado)
   puede salir de esa área; el script debe fallar con un error claro si una
-  pieza no cabe.
+  pieza no cabe. (Hecho: es el tablero por defecto; cada grosor de madera
+  puede tener el suyo, ver «Tableros» en Build.)
 - Distribuir las piezas en hojas (nesting; empezar con rectángulos
   envolventes, permitir giros de 90°); una hoja = un SVG en
   `out/svg/<grosor>mm_hoja<N>.svg`. Entre piezas que no comparten línea
@@ -1097,8 +1110,9 @@ subtítulos en inglés, como el PDF):
   la galería **no se versionan** (pesan): guardarlos también en otro sitio.
 
 - **Cortar** (`cortar.html`): configurar un pedido (cantidad, juego y corte
-  común de cada elemento, tablero, grosor real y kerf de cada madera, juego
-  general —con varios valores, prueba—,
+  común de cada elemento; la lista de tableros, uno por grosor de madera,
+  con sus medidas, grosor real, kerf y juego; prueba de encaje con varios
+  juegos; margen y separación,
   versión vectorial e instrucciones), cortarlo y descargar los SVG (cada uno,
   con vista previa, o todo en un `.zip` con `resumen.txt`, `corte.json`, el
   pedido y las instrucciones). **Todo se ejecuta en el navegador** y la web

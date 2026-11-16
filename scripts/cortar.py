@@ -8,18 +8,20 @@ Se corta en la web, cortar.html, que ejecuta este módulo en el navegador
 Un pedido (pedidos/*.txt, el formulario de cortar.html) lleva una línea
 `elemento cantidad` por elemento (comun.ELEMENTOS) y, si hace falta, opciones
 (comun.OPCIONES_PEDIDO, una por línea; por defecto las de laser.ini):
-  hoja 900x600, margen 5, separacion 5   tablero (mm)
-  kerf 0.15                              lo que quema el láser (mm); por grosor de
-                                         madera: kerf 3=0.15, 4=0.18
-  juego 0.1                              juego de las juntas (mm); por elemento:
-                                         juego 0.1, silla=0.05; con varios valores
-                                         (juego 0, 0.05, 0.1) es una prueba de encaje:
-                                         el pedido se repite con cada uno y cada copia
-                                         va junta con su juego grabado debajo (J0.05)
-  grosor 3=3.2                           grosor real de la madera de cada grosor del
-                                         modelo (mm): los huecos por los que entra se
-                                         ensanchan y las lengüetas que la atraviesan
-                                         se alargan (despiece_2d.ajustes_grosor)
+  tablero 3: 600x600, real 3.2, kerf 0.15, juego 0.1
+                                         el tablero de cada grosor de madera del
+                                         modelo (uno por línea; lo que no se diga, lo
+                                         de laser.ini; sin «3:», para todos): medidas
+                                         (mm), grosor real (los huecos por los que entra
+                                         se ensanchan y las lengüetas que la atraviesan
+                                         se alargan: despiece_2d.ajustes_grosor), kerf
+                                         (lo que quema el láser) y juego de las juntas
+  margen 5, separacion 5                 en todos los tableros (mm)
+  juego silla=0.05                       juego de un elemento (manda sobre el del
+                                         tablero); juego 0.1, el de todos; con varios
+                                         valores (juego 0, 0.05, 0.1) es una prueba de
+                                         encaje: el pedido se repite con cada uno y cada
+                                         copia va junta con su juego grabado debajo (J0.05)
   corte_comun racimos                    bordes compartidos: racimos, parejas o no,
                                          para todo o por elemento (abrevadero=no, …)
   vectorial sí                           copia con el grabado en vectores (Rhino)
@@ -149,78 +151,88 @@ def numero(opciones, clave):
         raise SystemExit(f"{clave} {opciones[clave]}: tiene que ser un número (mm)")
 
 
-def leer_material(opciones, elementos=None):
-    """Las opciones kerf, juego y grosor de un pedido, ya leídas:
-      kerf 0.15            el mismo para todos los grosores
-      kerf 3=0.15, 4=0.18  por grosor de madera (mm); se pueden mezclar: 0.15, 4=0.18
-      juego 0.1            el de todos los elementos
-      juego 0.1, silla=0.05     por elemento (lo que no se diga, el general)
-      juego 0, 0.05, 0.1   varios valores generales: prueba de encaje (sin valores por elemento)
-      grosor 3=3.2, 4=3.9  grosor real de la madera de cada grosor del modelo (mm)
-    → {"kerf": {"general": x | None, "grosor": {"4": x}},
-       "juego": {"general": [x…], "elemento": {"silla": x}}, "grosor": {"3": 3.2}}"""
-    elementos = elementos or list(comun.ELEMENTOS)
-    r = {"kerf": {"general": None, "grosor": {}}, "juego": {"general": [], "elemento": {}}}
-    for que, maximo in (("kerf", comun.KERF_MAX), ("juego", comun.JUEGO_MAX)):
-        generales, por_clave = [], {}
-        for trozo in (opciones.get(que) or "").replace(";", ",").split(","):
-            trozo = trozo.strip()
-            if not trozo:
-                continue
-            clave, _, valor = trozo.rpartition("=") if "=" in trozo else ("", "", trozo)
-            try:
-                v = float(valor.strip())
-            except ValueError:
-                raise SystemExit(f"{que} {opciones[que]}: «{trozo}» no es un número (mm, con punto decimal)")
-            if not 0 <= v <= maximo:
-                raise SystemExit(f"{que} {v:g}: tiene que estar entre 0 y {maximo:g} mm")
-            clave = clave.strip().lower()
-            if not clave:
-                generales.append(v)
-            elif que == "kerf":
-                try:
-                    por_clave[f"{float(clave):g}"] = v
-                except ValueError:
-                    raise SystemExit(f"kerf «{trozo}»: delante del = va el grosor de la madera (mm)")
-            elif clave in elementos:
-                por_clave[clave] = v
-            else:
-                raise SystemExit(f"juego «{trozo}»: elemento desconocido; hay: {', '.join(elementos)}")
-        generales = list(dict.fromkeys(generales))
-        if que == "kerf":
-            if len(generales) > 1:
-                raise SystemExit("kerf: un valor (o uno por grosor: 3=0.15, 4=0.18); para probar el "
-                                 "encaje, varios valores de juego")
-            r["kerf"] = {"general": generales[0] if generales else None, "grosor": por_clave}
-        else:
-            if len(generales) > 1 and por_clave:
-                raise SystemExit("juego: una prueba de encaje (varios valores) no lleva valores por elemento")
-            r["juego"] = {"general": generales, "elemento": por_clave}
-    r["grosor"] = {}
-    for trozo in (opciones.get("grosor") or "").replace(";", ",").split(","):
+def leer_tablero(texto):
+    """Una línea `tablero` de un pedido → (grosor, {campo: valor}); grosor "*" si no lo lleva
+    (vale para todos los tableros):
+      tablero 3: 600x600, real 3.2, kerf 0.15, juego 0.1
+      tablero 300x200, kerf 0.12"""
+    m = re.fullmatch(r"\s*(?:(\d+(?:\.\d+)?)\s*(?:mm)?\s*:)?\s*(.*?)\s*", texto)
+    g = float(m.group(1)) if m.group(1) else None
+    campos = {}
+    for trozo in m.group(2).replace(";", ",").split(","):
         trozo = trozo.strip()
         if not trozo:
             continue
-        clave, igual, valor = trozo.partition("=")
+        medida = re.fullmatch(r"(\d+(?:\.\d+)?)\s*[x×X*]\s*(\d+(?:\.\d+)?)\s*(?:mm)?", trozo)
+        campo = re.fullmatch(r"(ancho|alto|real|grosor|kerf|juego)\s*[=:\s]\s*(\d+(?:\.\d+)?)\s*(?:mm)?",
+                             trozo, re.I)
+        if medida:
+            campos["ancho"], campos["alto"] = float(medida.group(1)), float(medida.group(2))
+        elif campo:
+            nombre = campo.group(1).lower()
+            campos["real" if nombre == "grosor" else nombre] = float(campo.group(2))
+        else:
+            raise SystemExit(f"tablero {texto}: no entiendo «{trozo}» (usa p. ej. tablero 3: 600x600, real 3.2, "
+                             f"kerf 0.15, juego 0.1; números con punto decimal)")
+    try:
+        comun.comprobar_tablero(campos, g, f"tablero {texto}: ")
+    except ValueError as e:
+        raise SystemExit(str(e))
+    return ("*" if g is None else f"{g:g}"), campos
+
+
+def leer_material(opciones, elementos=None):
+    """Los tableros y el juego de un pedido, ya leídos:
+      tablero 3: 600x600, real 3.2, kerf 0.15, juego 0.1
+                         el tablero de la madera de 3 mm del modelo (lo que no se diga, lo de
+                         laser.ini); sin grosor delante (tablero 300x200), para todos
+      juego 0.1          el de todos los tableros
+      juego silla=0.05   el de un elemento (manda sobre el de su tablero)
+      juego 0, 0.05, 0.1 varios valores: prueba de encaje (sin juegos por tablero ni por elemento)
+    → {"tableros": {"*": {…}, "3": {campo: valor}}, "juego": {"prueba": [x…], "elemento": {"silla": x}}}"""
+    elementos = elementos or list(comun.ELEMENTOS)
+    tableros = {}
+    for linea in opciones.get("tablero") or []:
+        g, campos = leer_tablero(linea)
+        tableros.setdefault(g, {}).update(campos)
+    generales, por_elemento = [], {}
+    for trozo in (opciones.get("juego") or "").replace(";", ",").split(","):
+        trozo = trozo.strip()
+        if not trozo:
+            continue
+        clave, _, valor = trozo.rpartition("=") if "=" in trozo else ("", "", trozo)
         try:
-            g, real = float(clave), float(valor)
+            v = float(valor.strip())
         except ValueError:
-            raise SystemExit(f"grosor «{trozo}»: grosor del modelo=grosor real, en mm (p. ej. 3=3.2)")
-        if not igual or not abs(real - g) <= 1:
-            raise SystemExit(f"grosor «{trozo}»: el real no puede diferir más de 1 mm del del modelo")
-        r["grosor"][f"{g:g}"] = real
-    return r
+            raise SystemExit(f"juego {opciones['juego']}: «{trozo}» no es un número (mm, con punto decimal)")
+        if not 0 <= v <= comun.JUEGO_MAX:
+            raise SystemExit(f"juego {v:g}: tiene que estar entre 0 y {comun.JUEGO_MAX:g} mm")
+        clave = clave.strip().lower()
+        if not clave:
+            generales.append(v)
+        elif clave in elementos:
+            por_elemento[clave] = v
+        else:
+            raise SystemExit(f"juego «{trozo}»: elemento desconocido; hay: {', '.join(elementos)}")
+    generales = list(dict.fromkeys(generales))
+    prueba = generales if len(generales) > 1 else []
+    if prueba and (por_elemento or any("juego" in t for t in tableros.values())):
+        raise SystemExit("juego: una prueba de encaje (varios valores) no lleva juegos por elemento ni "
+                         "en los tableros")
+    if len(generales) == 1:
+        tableros.setdefault("*", {}).setdefault("juego", generales[0])
+    return {"tableros": tableros, "juego": {"prueba": prueba, "elemento": por_elemento}}
 
 
 def juegos_de_prueba(opciones):
     """Los juegos de una prueba de encaje (la opción juego con varios valores), o []."""
-    juegos = leer_material(opciones)["juego"]["general"]
-    return juegos if len(juegos) > 1 else []
+    return leer_material(opciones)["juego"]["prueba"]
 
 
 def parametros(despieces, opciones, avisos):
     """Parámetros del corte: los del diseño (VarSet Laser, del despiece) y los de la
-    cortadora y el tablero (laser.ini), con las opciones del pedido."""
+    cortadora y los tableros (laser.ini), con las opciones del pedido. p["Tableros"]: el
+    tablero de cada grosor de madera del pedido (comun.tablero_de)."""
     primero = despieces[next(iter(despieces))]
     p = dict(primero["parametros"])
     for e, man in despieces.items():
@@ -228,29 +240,25 @@ def parametros(despieces, opciones, avisos):
             if abs(man["parametros"][k] - p[k]) > 1e-9:
                 avisos.append(f"{e}: {k} = {man['parametros'][k]:g} distinto de {p[k]:g} "
                               f"(rehaz su despiece: python3 scripts/despiece.py {e})")
-    p.update(comun.leer_laser())
+    laser = comun.leer_laser()
+    p.update(laser)
     if opciones.get("corte_comun"):
         try:
             p["CorteComun"] = comun.leer_corte_comun(opciones["corte_comun"], p["CorteComun"], list(despieces))
         except ValueError as e:
             raise SystemExit(f"corte_comun {opciones['corte_comun']}: {e}")
-    kj = leer_material(opciones, list(despieces))
-    if kj["kerf"]["general"] is not None:
-        p["Kerf"] = kj["kerf"]["general"]
-    p["KerfGrosor"] = kj["kerf"]["grosor"]
-    juegos = kj["juego"]["general"]
-    if len(juegos) == 1:
-        p["Juego"] = juegos[0]
-    elif juegos:
-        p["Pruebas"] = juegos
-    p["JuegoElemento"] = kj["juego"]["elemento"]
-    p["GrosorReal"] = {g: r for g, r in kj["grosor"].items() if abs(r - float(g)) > 1e-9}
-    if opciones.get("hoja"):
-        try:
-            a, b = (float(v) for v in opciones["hoja"].lower().replace("×", "x").split("x"))
-        except ValueError:
-            raise SystemExit(f"hoja {opciones['hoja']}: usa ANCHOxALTO en mm, p. ej. 900x600")
-        p["AnchoHoja"], p["AltoHoja"] = a, b
+    material = leer_material(opciones, list(despieces))
+    grosores = sorted({pz["grosor"] for man in despieces.values() for pz in man["piezas"]})
+    for g in material["tableros"]:
+        if g != "*" and g not in {f"{x:g}" for x in grosores}:
+            avisos.append(f"tablero {g}: ninguna pieza del pedido es de madera de {g} mm (se ignora)")
+    # los generales de laser.ini quedan solo en p["Tableros"], ya resueltos por grosor
+    for k in ("Kerf", "Juego", "AnchoHoja", "AltoHoja"):
+        p.pop(k)
+    p["Tableros"] = {f"{g:g}": comun.tablero_de(laser, g, material["tableros"]) for g in grosores}
+    if material["juego"]["prueba"]:
+        p["Pruebas"] = material["juego"]["prueba"]
+    p["JuegoElemento"] = material["juego"]["elemento"]
     if opciones.get("margen"):
         p["MargenHoja"] = numero(opciones, "margen")
     if opciones.get("separacion"):
@@ -263,29 +271,30 @@ def parametros(despieces, opciones, avisos):
 
 
 def nombre_salida(pedido, opciones):
-    """Nombre del corte: `nombre`, o el pedido y el kerf y el juego generales que fija
-    (silla-juego0-0.1)."""
+    """Nombre del corte: `nombre`, o el pedido y los juegos de la prueba (silla-juego0-0.1)."""
     if opciones.get("nombre"):
         return re.sub(r"[^\w.-]+", "-", opciones["nombre"]).strip("-") or "corte"
-    kj = leer_material(opciones)
-    nombre = nombre_pedido(pedido)
-    if kj["kerf"]["general"] is not None:
-        nombre += f"-kerf{kj['kerf']['general']:g}"
-    if kj["juego"]["general"]:
-        nombre += "-juego" + "-".join(f"{v:g}" for v in kj["juego"]["general"])
-    return nombre
+    prueba = juegos_de_prueba(opciones)
+    return nombre_pedido(pedido) + ("-juego" + "-".join(f"{v:g}" for v in prueba) if prueba else "")
+
+
+def tablero_de(p, grosor):
+    """El tablero de la madera de `grosor` mm: {ancho, alto, real, kerf, juego}."""
+    return p["Tableros"][f"{grosor:g}"]
+
+
+def p_hoja(p, grosor):
+    """`p` con el tamaño del tablero de `grosor` mm (AnchoHoja, AltoHoja): lo que usa el nesting."""
+    t = tablero_de(p, grosor)
+    return dict(p, AnchoHoja=t["ancho"], AltoHoja=t["alto"])
 
 
 # --- piezas e instancias ------------------------------------------------------------
 
-def kerf_de(p, grosor):
-    """El kerf de la madera de `grosor` mm: el de su grosor, si el pedido lo dice, o el general."""
-    return p.get("KerfGrosor", {}).get(f"{grosor:g}", p["Kerf"])
-
-
-def juego_de(p, elemento):
-    """El juego de las juntas de `elemento`: el suyo, si el pedido lo dice, o el general."""
-    return p.get("JuegoElemento", {}).get(elemento, p["Juego"])
+def juego_de(p, elemento, grosor):
+    """El juego de las juntas de `elemento` en la madera de `grosor` mm: el suyo, si el pedido
+    lo dice, o el de su tablero."""
+    return p.get("JuegoElemento", {}).get(elemento, tablero_de(p, grosor)["juego"])
 
 
 def corte_por_copia(pedido, p):
@@ -294,10 +303,10 @@ def corte_por_copia(pedido, p):
     segundo…"""
     juegos = p.get("Pruebas")
     if not juegos:
-        return pedido, lambda e, c, g: (kerf_de(p, g), juego_de(p, e))
+        return pedido, lambda e, c, g: (tablero_de(p, g)["kerf"], juego_de(p, e, g))
     cuantos = dict(pedido)
     return ([(e, n * len(juegos)) for e, n in pedido],
-            lambda e, c, g: (kerf_de(p, g), juegos[(c - 1) // cuantos[e]]))
+            lambda e, c, g: (tablero_de(p, g)["kerf"], juegos[(c - 1) // cuantos[e]]))
 
 
 def instancias(pedido, despieces, corte):
@@ -328,36 +337,49 @@ def instancias(pedido, despieces, corte):
     return piezas, ids
 
 
+def reglas_grosor(ajustes, reales, t=None):
+    """[(p0, p1, (dx, dy))]: las líneas de una pieza que se mueven con el grosor real de la
+    madera (`ajustes`: sus ajustes_grosor del despiece; `reales`: {"3": 3.2}, grosor del
+    modelo → real) y cuánto, llevadas con `t` (T2) de la pieza a donde esté."""
+    reglas = []
+    for aj in ajustes:
+        delta = (reales.get(f"{aj['grosor']:g}", aj["grosor"]) - aj["grosor"]) * aj["factor"]
+        if abs(delta) < 1e-9:
+            continue
+        dx, dy = aj["dir"]
+        if t is None:
+            reglas.append((tuple(aj["linea"][0]), tuple(aj["linea"][1]), (round(dx * delta, 6), round(dy * delta, 6))))
+        else:
+            (a, b), (c, d) = t.r
+            reglas.append((t(aj["linea"][0]), t(aj["linea"][1]), (round((a * dx + b * dy) * delta, 6),
+                                                                  round((c * dx + d * dy) * delta, 6))))
+    return reglas
+
+
+def mover_grosor(pt, reglas):
+    """`pt` movido por las reglas (reglas_grosor) de las líneas sobre las que está (el mismo
+    movimiento, una vez: en el borde compartido de un racimo las dos piezas lo piden)."""
+    def sobre(p0, p1):
+        ab = (p1[0] - p0[0], p1[1] - p0[1])
+        largo = math.hypot(*ab)
+        s = ((pt[0] - p0[0]) * ab[0] + (pt[1] - p0[1]) * ab[1]) / largo
+        return abs((pt[0] - p0[0]) * ab[1] - (pt[1] - p0[1]) * ab[0]) / largo < 2e-3 and -2e-3 <= s <= largo + 2e-3
+    movs = {mov for p0, p1, mov in reglas if sobre(p0, p1)}
+    return [round(pt[0] + sum(m[0] for m in movs), 4), round(pt[1] + sum(m[1] for m in movs), 4)]
+
+
 def ajustar_grosor(u, piezas, reales):
     """La unidad `u` del despiece con sus piezas al grosor real de la madera (`reales`:
     {"3": 3.2}, grosor del modelo → real): cada ajuste de su despiece (ajustes_grosor) mueve
     los vértices de su línea, en coordenadas de la unidad: los huecos por los que entra una
     madera más gruesa se ensanchan y las lengüetas que atraviesan una más gruesa se alargan."""
-    reglas = []
-    for q in u["piezas"]:
-        t = T2.de_lista(q["t"])
-        (a, b), (c, d) = t.r
-        for aj in piezas[q["id"]].get("ajustes_grosor", []):
-            delta = (reales.get(f"{aj['grosor']:g}", aj["grosor"]) - aj["grosor"]) * aj["factor"]
-            if abs(delta) > 1e-9:
-                dx, dy = aj["dir"]
-                reglas.append((t(aj["linea"][0]), t(aj["linea"][1]), (round((a * dx + b * dy) * delta, 6),
-                                                                      round((c * dx + d * dy) * delta, 6))))
+    reglas = [r for q in u["piezas"]
+              for r in reglas_grosor(piezas[q["id"]].get("ajustes_grosor", []), reales, T2.de_lista(q["t"]))]
     if not reglas:
         return u
-
-    def sobre(pt, p0, p1):
-        ab = (p1[0] - p0[0], p1[1] - p0[1])
-        largo = math.hypot(*ab)
-        t = ((pt[0] - p0[0]) * ab[0] + (pt[1] - p0[1]) * ab[1]) / largo
-        return abs((pt[0] - p0[0]) * ab[1] - (pt[1] - p0[1]) * ab[0]) / largo < 2e-3 and -2e-3 <= t <= largo + 2e-3
-
-    def mover(pt):
-        movs = {mov for p0, p1, mov in reglas if sobre(pt, p0, p1)}   # el mismo movimiento, una vez
-        return [round(pt[0] + sum(m[0] for m in movs), 4), round(pt[1] + sum(m[1] for m in movs), 4)]
-
     return dict(u, trayectorias=[tr if tr["tipo"] in ("numero", "rotulo") else
-                                 dict(tr, puntos=[mover(q) for q in tr["puntos"]]) for tr in u["trayectorias"]])
+                                 dict(tr, puntos=[mover_grosor(q, reglas) for q in tr["puntos"]])
+                                 for tr in u["trayectorias"]])
 
 
 def compensar(u, desp, avisos, elemento):
@@ -408,7 +430,7 @@ def unidades_pedido(pedido, despieces, ids, p, avisos, corte, grupos=None):
         def poner(uid):
             u = por_id[uid]
             x0, y0, x1, y1 = u["caja"]
-            if u["comun"] and not nesting.cabe({"w": x1 - x0, "h": y1 - y0}, p):
+            if u["comun"] and not nesting.cabe({"w": x1 - x0, "h": y1 - y0}, p_hoja(p, u["grosor"])):
                 avisos.append(f"{elemento}: {'el racimo' if u['tipo'] == 'racimo' else 'la pareja'} "
                               f"{'+'.join(etiqueta[q['id']] for q in u['piezas'])} no cabe "
                               f"{'junto' if u['tipo'] == 'racimo' else 'junta'} en el "
@@ -422,12 +444,13 @@ def unidades_pedido(pedido, despieces, ids, p, avisos, corte, grupos=None):
 
         for uid in despieces[elemento]["planes"][modo]:
             poner(uid)
+        reales = {g: t["real"] for g, t in p["Tableros"].items()}
         for copia in range(1, n + 1):
             for u in usar:
                 k, j = corte(elemento, copia, u["grosor"])
                 desp = comun.desplazamiento(k, j)
                 if (elemento, u["id"], desp) not in compensadas:
-                    ajustada = ajustar_grosor(u, piezas_despiece, p.get("GrosorReal", {}))
+                    ajustada = ajustar_grosor(u, piezas_despiece, reales)
                     compensadas[(elemento, u["id"], desp)] = compensar(ajustada, desp, avisos, elemento)
                 c = compensadas[(elemento, u["id"], desp)]
                 x0, y0, x1, y1 = c["caja"]
@@ -445,6 +468,7 @@ def unidades_pedido(pedido, despieces, ids, p, avisos, corte, grupos=None):
 def bloque(us, p, rotulo, nombre):
     """Las unidades `us` (una copia de un elemento, un grosor) en una sola unidad, lo más
     compacta posible, con `rotulo` grabado debajo (pruebas de kerf o de juego)."""
+    p = p_hoja(p, us[0]["grosor"])
     sep, altura = p["SeparacionPiezas"], p["AlturaTexto"]
     util_w = p["AnchoHoja"] - 2 * p["MargenHoja"] - 2 * HUECO_BLOQUE
     util_h = p["AltoHoja"] - 2 * p["MargenHoja"] - altura - HUECO_ROTULO - 2 * HUECO_BLOQUE
@@ -506,10 +530,13 @@ def bloques_pruebas(unidades):
 # --- tableros -------------------------------------------------------------------------
 
 def tableros(unidades, piezas, p, dir_svg, titulo):
-    """Nesting por grosor y SVG de cada tablero. Anota `hoja` en cada pieza. Devuelve las hojas."""
+    """Nesting por grosor (cada uno en su tablero) y SVG de cada tablero. Anota `hoja` en cada
+    pieza. Devuelve las hojas (con su `ancho` y su `alto`)."""
     por_id = {pz["id"]: pz for pz in piezas}
     hojas = []
+    p_general = p
     for grosor in sorted({u["grosor"] for u in unidades}):
+        p = p_hoja(p_general, grosor)
         grupo = [u for u in unidades if u["grosor"] == grosor]
         n_hojas = nesting.anidar(grupo, p)
         for h in range(n_hojas):
@@ -541,7 +568,8 @@ def tableros(unidades, piezas, p, dir_svg, titulo):
                                  f"{titulo} - {grosor:g} mm - hoja {h + 1}", lista)
             corte = sum(comun.longitud(t["puntos"], t["cerrada"]) for t in lista if t["capa"] == "corte")
             marcado = sum(comun.longitud(t["puntos"], t["cerrada"]) for t in lista if t["capa"] == "marcado")
-            hojas.append({"archivo": nombre, "grosor": grosor, "indice": len(hojas), "piezas": ids_hoja,
+            hojas.append({"archivo": nombre, "grosor": grosor, "ancho": p["AnchoHoja"], "alto": p["AltoHoja"],
+                          "indice": len(hojas), "piezas": ids_hoja,
                           "trayectorias": len(lista), "longitud_corte": corte, "longitud_marcado": marcado,
                           "ocupacion": sum(u["w"] * u["h"] for u in grupo if u["hoja"] == h)
                           / ((p["AnchoHoja"] - 2 * m) * (p["AltoHoja"] - 2 * m))})
@@ -593,16 +621,11 @@ def escribir_resumen(ruta, pedido, p, hojas, piezas, comprados, avisos, carpeta,
     lineas = [f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}"
               + (f", una vez con cada juego de prueba: {', '.join(f'{v:g}' for v in pruebas)} mm "
                  f"(cada copia va junta, con su juego grabado debajo: J{pruebas[0]:g}…)" if pruebas else ""),
-              f"Tablero: {p['AnchoHoja']:g} × {p['AltoHoja']:g} mm, margen {p['MargenHoja']:g} mm, "
-              f"separación {p['SeparacionPiezas']:g} mm, "
-              + comun.texto_kerf(p, juego=not pruebas),
-              f"SVG en {carpeta}",
-              "Instrucciones de montaje: " + (", ".join(f"instrucciones/{i['archivo']}" for i in instrucciones)
-                                              or "ninguna"), ""]
-    for grosor in sorted({h["grosor"] for h in hojas}):
-        n = sum(1 for h in hojas if h["grosor"] == grosor)
-        lineas.append(f"Madera de {grosor:g} mm: {n} {'tablero' if n == 1 else 'tableros'}")
-    lineas.append("")
+              f"Tableros (margen {p['MargenHoja']:g} mm, separación {p['SeparacionPiezas']:g} mm):"]
+    lineas += [f"    {t}" for t in comun.texto_tableros(p, juego=not pruebas, hojas=hojas)]
+    lineas += [f"SVG en {carpeta}",
+               "Instrucciones de montaje: " + (", ".join(f"instrucciones/{i['archivo']}" for i in instrucciones)
+                                               or "ninguna"), ""]
     posibles = [e for e, _ in pedido
                 if any(despieces[e]["planes"][m] != despieces[e]["planes"]["no"] for m in ("parejas", "racimos"))]
     if posibles:
@@ -855,9 +878,10 @@ def ejecutar(pedido, opciones, salida, comprobar=True, documentacion=False):
     despieces = {e: cargar_despiece(e, vectorial) for e, _ in pedido}
     avisos = []
     p = parametros(despieces, opciones, avisos)
-    print(f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}, {comun.texto_kerf(p, juego=not p.get('Pruebas'))}"
+    print(f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}"
           + (f", con cada juego de prueba: {', '.join(f'{v:g}' for v in p['Pruebas'])} mm" if p.get("Pruebas")
-             else ""), flush=True)
+             else "") + "".join(f"\n  {t}" for t in comun.texto_tableros(p, juego=not p.get("Pruebas"))),
+          flush=True)
     pedido_corte, corte = corte_por_copia(pedido, p)
     piezas, ids = instancias(pedido_corte, despieces, corte)
     grupos = {}
@@ -866,13 +890,14 @@ def ejecutar(pedido, opciones, salida, comprobar=True, documentacion=False):
         unidades = [bloque(us, p, f"J{us[0]['juego']:g}", f"{e} {c} ({g:g} mm, juego {us[0]['juego']:g})")
                     for (e, c, g), us in bloques_pruebas(unidades)]
 
-    grandes = sorted({(u["nombre"].rsplit(" (", 1)[0], u["elemento"], round(u["w"], 1), round(u["h"], 1))
-                      for u in unidades if not nesting.cabe(u, p)})
+    grandes = sorted({(u["grosor"], u["nombre"].rsplit(" (", 1)[0], u["elemento"], round(u["w"], 1),
+                       round(u["h"], 1)) for u in unidades if not nesting.cabe(u, p_hoja(p, u["grosor"]))})
     if grandes:
-        raise SystemExit(f"✗ No caben en el tablero útil de {p['AnchoHoja']:g} × {p['AltoHoja']:g} mm "
-                         f"(margen {p['MargenHoja']:g} mm):\n  "
-                         + "\n  ".join(f"{n} ({e}): {w:g} × {h:g} mm" for n, e, w, h in grandes)
-                         + "\nUsa un tablero más grande (hoja=ANCHOxALTO).")
+        raise SystemExit(f"✗ No caben en su tablero (margen {p['MargenHoja']:g} mm):\n  "
+                         + "\n  ".join(f"{n} ({e}): {w:g} × {h:g} mm, en el tablero de {g:g} mm de "
+                                        f"{tablero_de(p, g)['ancho']:g} × {tablero_de(p, g)['alto']:g} mm"
+                                        for g, n, e, w, h in grandes)
+                         + "\nUsa un tablero más grande para ese grosor.")
     for d in (dir_svg, dir_vec):
         if d == dir_svg or vectorial:
             os.makedirs(d, exist_ok=True)

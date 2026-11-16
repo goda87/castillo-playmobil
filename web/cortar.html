@@ -11,26 +11,25 @@ WebAssembly): la primera vez descarga unos {mb_inicio} MB. Nada sale de tu orden
 <form id="formulario" class="cortador" autocomplete="off">
 <fieldset class="bloque"><legend>Elementos <span class="en">Toys</span></legend>
 <div id="elementos" class="elementos"></div></fieldset>
-<fieldset class="bloque"><legend>Tablero <span class="en">Board</span></legend>
+<fieldset class="bloque"><legend>Tableros <span class="en">Boards</span></legend>
+<p class="ayuda">Un tablero por cada grosor de madera del modelo, con la madera que tengas. Los que no
+usa el pedido salen apagados. <b>Grosor real</b>: lo que mide de verdad (con el calibre); si no es el del
+modelo, los huecos por los que entra esa madera se ensanchan (o estrechan) y las lengüetas que la
+atraviesan se alargan, para que encaje. <b>Kerf</b>: lo que quema el láser en esa madera (medido).
+<b>Juego</b>: cuánto más ancha que su lengüeta sale cada mortaja (0 = a presión); cada elemento puede
+llevar el suyo en su tarjeta.</p>
+<div id="tableros"></div>
 <div class="campos">
-<label>Ancho (mm)<input type="number" id="ancho" min="10" step="any" required></label>
-<label>Alto (mm)<input type="number" id="alto" min="10" step="any" required></label>
 <label>Margen (mm)<input type="number" id="margen" min="0" step="any" required></label>
 <label>Separación (mm)<input type="number" id="separacion" min="{sep_min}" step="any" required></label>
-</div></fieldset>
-<fieldset class="bloque"><legend>Láser y encaje <span class="en">Laser and fit</span></legend>
-<div class="campos">
-<div id="kerfs" class="campos-contenido"></div>
-<label>Juego general (mm)<input type="text" id="juego" inputmode="decimal" required></label>
+<label>Prueba de encaje (juegos)<input type="text" id="prueba" inputmode="decimal"
+ placeholder="p. ej. 0, 0.05, 0.1"></label>
 </div>
-<p class="ayuda"><b>Grosor real</b>: lo que mide de verdad cada tablero (con el calibre); si no es el
-del modelo, los huecos por los que entra esa madera se ensanchan (o estrechan) y las lengüetas que la
-atraviesan se alargan, para que encaje. <b>Kerf</b>: lo que quema el láser (medido), para cada grosor de
-madera. <b>Juego</b>:
-cuánto más ancha que su lengüeta sale cada mortaja (0 = a presión); el general vale para todos los
-elementos y cada uno puede llevar el suyo en su tarjeta. Con varios juegos generales separados por comas
-(p. ej. <code>0, 0.05, 0.1, 0.15</code>) es una <b>prueba de encaje</b>: el pedido se repite con cada uno y
-cada copia lleva su juego grabado debajo (J0.05).</p>
+<p class="ayuda">Margen y separación valen para todos los tableros. <b>Prueba de encaje</b>: con varios
+juegos separados por comas (p. ej. <code>0, 0.05, 0.1, 0.15</code>) el pedido se repite con cada uno y
+cada copia lleva su juego grabado debajo (J0.05); vacío, se corta normal.</p>
+</fieldset>
+<fieldset class="bloque"><legend>Ficheros <span class="en">Files</span></legend>
 <label class="casilla"><input type="checkbox" id="vectorial"> Versión vectorial del grabado (para
 Rhino; descarga los trazos: <span id="mb-vectorial">?</span> MB más)</label>
 <!--pdf--><label class="casilla"><input type="checkbox" id="con-instrucciones" checked> Incluir las

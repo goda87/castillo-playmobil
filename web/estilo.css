@@ -203,5 +203,12 @@ button.boton:disabled { opacity: 0.45; cursor: not-allowed; }
 .aviso ul { margin: 0.3rem 0 0; padding-left: 1.2rem; }
 #hojas figure img { width: 100%; height: auto; background: #fff; border: 1px solid var(--borde); }
 pre { white-space: pre-wrap; font-size: 0.8rem; max-height: 28rem; overflow: auto; margin: 0.5rem 0 0; }
-.campos-contenido { display: contents; }
+.tablero { border-top: 1px solid var(--borde); padding: 0.6rem 0 0.8rem; }
+.tablero:first-child { border-top: 0; padding-top: 0; }
+.tablero-titulo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; margin-bottom: 0.4rem; }
+.tablero-titulo b { color: var(--madera); }
+.tablero-titulo small { color: var(--suave); }
+.tablero.apagado { opacity: 0.55; }
+#tableros + .campos { border-top: 1px solid var(--borde); padding-top: 0.6rem; }
+.tablero .campos { grid-template-columns: repeat(auto-fill, minmax(min(110px, 100%), 1fr)); }
 .cortador input:disabled { opacity: 0.45; cursor: not-allowed; }

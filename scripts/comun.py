@@ -62,17 +62,21 @@ def clave_numero(n):
     return (letras, int(cifras) if cifras else -1)
 
 
-# Opciones del corte en un pedido (en un fichero, una por línea, `opción valor`; en la línea
-# de órdenes de cortar.py, `opción=valor`, que manda sobre el fichero).
-OPCIONES_PEDIDO = ("hoja", "margen", "separacion", "kerf", "juego", "grosor", "corte_comun", "vectorial",
-                   "nombre")
+# Opciones del corte en un pedido (una por línea, `opción valor`). `tablero` puede ir varias
+# veces (una por grosor de madera): queda una lista.
+OPCIONES_PEDIDO = ("tablero", "margen", "separacion", "juego", "corte_comun", "vectorial", "nombre")
+OPCIONES_REPETIBLES = ("tablero",)
+# Opciones que ya no existen: ahora van en la lista de tableros.
+OPCIONES_RETIRADAS = {"hoja": "tablero 900x600 (para todos) o tablero 3: 600x600",
+                      "kerf": "tablero 3: kerf 0.15 (o tablero kerf 0.15, para todos)",
+                      "grosor": "tablero 3: real 3.2"}
 
 
 def leer_pedido(lineas, opciones=None):
     """[(elemento, cantidad)] de líneas `elemento [cantidad]`, `elemento=cantidad` o
     `elemento:cantidad` (# empieza un comentario). Un elemento repetido suma. Las líneas
-    `opción valor` (OPCIONES_PEDIDO: `juego 0, 0.05, 0.1`, `hoja 300x200`…) van a
-    `opciones` (dict); sin él, son un error."""
+    `opción valor` (OPCIONES_PEDIDO: `juego 0, 0.05, 0.1`, `tablero 3: 600x600`…) van a
+    `opciones` (dict; las de OPCIONES_REPETIBLES, en una lista); sin él, son un error."""
     import re as _re
     pedido = {}
     for linea in lineas:
@@ -80,10 +84,17 @@ def leer_pedido(lineas, opciones=None):
         if not linea:
             continue
         m = _re.fullmatch(r"([A-Za-z_]+)\s*[=:\s]\s*(.+)", linea)
+        if m and m.group(1).lower() in OPCIONES_RETIRADAS:
+            raise ValueError(f"«{linea}»: la opción {m.group(1).lower()} ya no existe; ahora va en la lista "
+                             f"de tableros: {OPCIONES_RETIRADAS[m.group(1).lower()]}")
         if m and m.group(1).lower() in OPCIONES_PEDIDO:
             if opciones is None:
                 raise ValueError(f"«{linea}»: las opciones del corte solo valen en un fichero de pedido")
-            opciones[m.group(1).lower()] = m.group(2).strip()
+            clave = m.group(1).lower()
+            if clave in OPCIONES_REPETIBLES:
+                opciones.setdefault(clave, []).append(m.group(2).strip())
+            else:
+                opciones[clave] = m.group(2).strip()
             continue
         for trozo in linea.split(","):
             trozo = trozo.strip()
@@ -144,6 +155,43 @@ PARAMETROS_CORTE = {          # nombre en el manifiesto: (sección, clave, por d
 # pieza a su medida, así quedan a ≥ 1 mm del corte con cualquier kerf hasta este.
 KERF_MAX = 0.5
 JUEGO_MAX = 1.0
+REAL_MAX = 1.0      # lo que puede diferir el grosor real de una madera del del modelo (mm)
+TABLERO_MIN = 10.0  # mm
+# Lo que lleva cada tablero (uno por grosor de madera del modelo): `tablero 3: 600x600, real 3.2,
+# kerf 0.15, juego 0.1` en un pedido, [tablero 3] en laser.ini.
+CAMPOS_TABLERO = ("ancho", "alto", "real", "kerf", "juego")
+
+
+def comprobar_tablero(campos, grosor=None, donde=""):
+    """Error (ValueError) si algún campo de un tablero está fuera de rango."""
+    for campo, v in campos.items():
+        if campo not in CAMPOS_TABLERO:
+            raise ValueError(f"{donde}{campo}: no es un campo del tablero ({', '.join(CAMPOS_TABLERO)})")
+        if campo in ("ancho", "alto") and v < TABLERO_MIN:
+            raise ValueError(f"{donde}{campo} {v:g}: el tablero tiene que medir al menos {TABLERO_MIN:g} mm")
+        if campo == "kerf" and not 0 <= v <= KERF_MAX:
+            raise ValueError(f"{donde}kerf {v:g}: tiene que estar entre 0 y {KERF_MAX:g} mm")
+        if campo == "juego" and not 0 <= v <= JUEGO_MAX:
+            raise ValueError(f"{donde}juego {v:g}: tiene que estar entre 0 y {JUEGO_MAX:g} mm")
+        if campo == "real":
+            if grosor is None:
+                raise ValueError(f"{donde}real: el grosor real va en el tablero de su grosor (tablero 3: real 3.2)")
+            if abs(v - grosor) > REAL_MAX + 1e-9:
+                raise ValueError(f"{donde}real {v:g}: no puede diferir más de {REAL_MAX:g} mm de {grosor:g}")
+
+
+def tablero_de(laser, grosor, pedido=None):
+    """El tablero de la madera de `grosor` mm del modelo: {ancho, alto, real, kerf, juego}. De
+    menos a más prioridad: lo general de laser.ini ([tablero] y [corte]), su [tablero <grosor>],
+    las líneas `tablero …` del pedido sin grosor (todos) y su `tablero <grosor>: …` (`pedido`:
+    {"*": {…}, "3": {…}}, ver cortar.leer_material)."""
+    g = f"{grosor:g}"
+    t = {"ancho": laser["AnchoHoja"], "alto": laser["AltoHoja"], "real": float(grosor),
+         "kerf": laser["Kerf"], "juego": laser["Juego"]}
+    t.update(laser.get("Tableros", {}).get(g, {}))
+    for clave in ("*", g):
+        t.update((pedido or {}).get(clave, {}))
+    return t
 
 
 def si_no(texto, donde=""):
@@ -197,7 +245,8 @@ def leer_corte_comun(texto, base, elementos=None):
 
 def leer_laser(ruta=None):
     """Parámetros del corte de laser.ini: Kerf, Juego, AnchoHoja, AltoHoja, MargenHoja,
-    SeparacionPiezas y CorteComun ({elemento: "no" | "parejas" | "racimos"})."""
+    SeparacionPiezas, CorteComun ({elemento: "no" | "parejas" | "racimos"}) y Tableros
+    ({"3": {campo: valor}}, lo que dicen sus secciones [tablero 3]; ver tablero_de)."""
     import configparser
     ruta = ruta or LASER_INI
     nombre_ini = os.path.relpath(ruta, RAIZ)
@@ -219,6 +268,18 @@ def leer_laser(ruta=None):
         raise SystemExit(f"{nombre_ini}: kerf {p['Kerf']:g} fuera de 0–{KERF_MAX:g} mm")
     if not 0 <= p["Juego"] <= JUEGO_MAX:
         raise SystemExit(f"{nombre_ini}: juego {p['Juego']:g} fuera de 0–{JUEGO_MAX:g} mm")
+    p["Tableros"] = {}
+    for seccion in ini.sections():
+        m = re.fullmatch(r"tablero\s+(\d+(?:[.,]\d+)?)\s*(?:mm)?", seccion.strip().lower())
+        if not m:
+            continue
+        g = float(m.group(1).replace(",", "."))
+        campos = {k: numero(seccion, k, v) for k, v in ini.items(seccion)}
+        try:
+            comprobar_tablero(campos, g)
+        except ValueError as e:
+            raise SystemExit(f"{nombre_ini}: [{seccion}] {e}")
+        p["Tableros"][f"{g:g}"] = campos
     p["CorteComun"] = {e: CORTE_COMUN_POR_DEFECTO for e in ELEMENTOS}
     if ini.has_section("corte_comun"):
         try:
@@ -236,16 +297,19 @@ def desplazamiento(kerf, juego):
     return kerf / 2 - juego / 4
 
 
-def texto_kerf(p, juego=True):
-    """«kerf 0.15 mm (4 mm: 0.18), juego 0.1 mm (silla: 0.05)», para resúmenes y la web."""
-    def extra(d, sufijo=""):
-        return f" ({', '.join(f'{k}{sufijo}: {v:g}' for k, v in d.items())})" if d else ""
-    kerf_g = dict(sorted(p.get("KerfGrosor", {}).items(), key=lambda kv: float(kv[0])))
-    reales = ", ".join(f"madera de {g} mm: {r:g} mm" for g, r in sorted(p.get("GrosorReal", {}).items(),
-                                                                          key=lambda gr: float(gr[0])))
-    return (f"kerf {p['Kerf']:g} mm{extra(kerf_g, ' mm')}"
-            + (f", juego {p.get('Juego', 0):g} mm{extra(p.get('JuegoElemento', {}))}" if juego else "")
-            + (f", {reales}" if reales else ""))
+def texto_tableros(p, juego=True, hojas=None):
+    """[«madera de 3 mm: tablero 600 × 600 mm, grosor real 3.2 mm, kerf 0.15 mm, juego 0.1 mm»…]
+    de los tableros del corte (p["Tableros"]; con `hojas`, cuántos salen de cada uno) y, si hay,
+    el juego de cada elemento."""
+    lineas = []
+    for g, t in sorted(p["Tableros"].items(), key=lambda gt: float(gt[0])):
+        n = sum(1 for h in hojas or [] if f"{h['grosor']:g}" == g)
+        lineas.append(f"madera de {g} mm: tablero {t['ancho']:g} × {t['alto']:g} mm, grosor real {t['real']:g} mm, "
+                      f"kerf {t['kerf']:g} mm" + (f", juego {t['juego']:g} mm" if juego else "")
+                      + (f": {n} {'tablero' if n == 1 else 'tableros'}" if hojas is not None else ""))
+    if juego and p.get("JuegoElemento"):
+        lineas.append("juego por elemento: " + ", ".join(f"{e} {v:g} mm" for e, v in p["JuegoElemento"].items()))
+    return lineas
 
 
 # Valores por defecto del VarSet `Silleria` (trama de piedra grabada, tarea 8):
