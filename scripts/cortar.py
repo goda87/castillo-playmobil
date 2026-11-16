@@ -1,70 +1,61 @@
 #!/usr/bin/env python3
 """SVG de corte de un pedido: qué elementos, cuántos de cada uno y en qué tablero.
 
-    python3 scripts/cortar.py castillo silla=2 ariete=3
-    python3 scripts/cortar.py silla=8 banco=6 --hoja 600x400
-    python3 scripts/cortar.py --pedido pedidos/completo.txt --nombre feria
-    python3 scripts/cortar.py --pedido pedidos/prueba-juego-silla.txt
-    python3 scripts/cortar.py silla --juego 0,0.05,0.1,0.15 --hoja 300x200
-    python3 scripts/cortar.py silla --kerf 0 --juego 0        # para medir el kerf
+La forma sencilla de usarlo es la página cortar.html de la web, que lo ejecuta en
+el navegador (cortar_texto). En la línea de órdenes, el pedido se escribe igual
+que en un fichero de pedido (pedidos/*.txt), y se le pueden pasar ficheros:
 
-Elementos: castillo, banco, mesa, silla, abrevadero, parapeto y ariete (ver
-comun.ELEMENTOS); `silla` solo es `silla=1`. Un fichero de pedido lleva una
-línea `elemento cantidad` por elemento (# para comentarios) y, si hace falta,
-las opciones del corte, una por línea: `juego 0, 0.05, 0.1`, `kerf 0.12`,
-`hoja 300x200`, `margen 5`, `separacion 5`, `corte_comun abrevadero=parejas`,
-`nombre …` (las de la línea de órdenes mandan). Sin --nombre, la carpeta se llama como el fichero.
+    python3 scripts/cortar.py castillo silla=2 ariete=3
+    python3 scripts/cortar.py silla=8 banco=6 hoja=600x400 nombre=feria
+    python3 scripts/cortar.py pedidos/prueba-juego-silla.txt juego=0.08
+    python3 scripts/cortar.py silla kerf=0 juego=0        # para medir el kerf
+
+Elementos (comun.ELEMENTOS): `silla` es `silla=1`. Opciones (comun.OPCIONES_PEDIDO;
+en un fichero, una por línea, `opción valor`), por defecto las de laser.ini:
+  hoja=900x600  margen=5  separacion=5   tablero (mm)
+  kerf=0.15                              lo que quema el láser (mm)
+  juego=0.1                              juego de las juntas (mm); con varios valores
+                                         (juego=0,0.05,0.1) es una prueba de encaje: el
+                                         pedido se repite con cada uno y cada copia va
+                                         junta con su juego grabado debajo (J0.05)
+  corte_comun=racimos                    bordes compartidos: racimos, parejas o no,
+                                         para todo o por elemento (abrevadero=no,…)
+  vectorial=sí                           copia con el grabado en vectores (Rhino)
+  nombre=…                               carpeta de salida (por defecto, el pedido o
+                                         el nombre del fichero)
+Lo de la línea de órdenes manda sobre los ficheros.
 
 Usa el despiece ya calculado de cada elemento (out/elementos/<elemento>/, ver
-despiece.py): si falta o el modelo ha cambiado, lo rehace antes (solo el de
-ese elemento; con --sin-actualizar, falla). No necesita FreeCAD ni recalcula
-nada más: compensa el kerf y el juego, coloca las piezas en los tableros (nesting
-MaxRects con giros de 90°, por grosor), escribe los SVG con su grabado y
-comprueba que todo queda dentro del área útil y que cada pieza está una vez.
+despiece.py): si falta o el modelo ha cambiado, lo rehace antes (solo el de ese
+elemento). Lo demás es Python puro y tarda
+segundos: desplaza cada contorno kerf/2 − juego/4 (comun.desplazamiento), coloca
+las piezas en los tableros (nesting MaxRects con giros de 90°, por grosor, con
+el plan de corte común de cada elemento; lo que no cabe se parte), escribe los
+SVG con su grabado y comprueba que todo queda dentro del área útil y que cada
+pieza está una vez.
 
-Kerf, juego y tablero salen de laser.ini (no del modelo: no cambian ningún
-despiece). Cada contorno se desplaza kerf/2 − juego/4 hacia fuera de la pieza
-(comun.desplazamiento): la pieza sale a su medida menos juego/4 por lado, así
-que una lengüeta entra en su mortaja con `juego` mm de juego (el modelo no
-lleva holgura). --kerf, --juego, --hoja, --margen y --separacion los cambian
-para un corte. Con varios valores de --juego (o de --kerf) es una prueba: el
-pedido se repite con cada uno y cada copia va junta en el tablero, con el
-valor grabado debajo (J0.05, K0.15), para comparar cómo encajan.
-
-Salida en out/corte/<nombre>/ (por defecto el nombre sale del pedido o de su fichero):
+Salida en out/corte/<nombre>/:
   svg/<grosor>mm_hoja<N>.svg        corte (rojo), números (azul) y grabado (imagen)
   svg/<grosor>mm_hoja<N>_caraB.svg  primera pasada, tablero boca abajo (si hace falta)
   svg_vectorial/                    los mismos con el grabado en vectores (Rhino)
-  instrucciones/                    el PDF de montaje de cada elemento del pedido (copiado
-                                    de su despiece: no se genera al cortar)
-  corte.json                        pedido, tableros y dónde va cada pieza
-  resumen.txt                       lo mismo para leerlo: tableros, piezas y comprados
+  instrucciones/                    el PDF de montaje de cada elemento del pedido
+  corte.json, resumen.txt           pedido, tableros, piezas, corte común y comprados
 
-Corte común, elemento por elemento ([corte_comun] de laser.ini; para un corte,
---corte-comun parejas o --corte-comun abrevadero=no): las piezas unidas por un
-peine de esquina van encajadas y su borde común se corta una vez (juntas
-flojas en 2 × kerf: se encolan), en racimos (desplegadas como el desarrollo de
-una caja) o en parejas; con no, van sueltas. El despiece tiene los tres planes,
-así que no se rehace nada; un racimo que no cabe en el tablero se parte en sus
-parejas y una pareja que no cabe, en sus piezas. resumen.txt dice qué piezas
-van juntas.
-
-Los números grabados son los del despiece de cada elemento, con su prefijo
-(S3 = pieza 3 de la silla; el castillo no lleva): coinciden con los de las
+Los números grabados son los del despiece de cada elemento, con su prefijo (S3 =
+pieza 3 de la silla; el castillo no lleva): coinciden con los de las
 instrucciones aunque se mezclen elementos en un tablero.
 
---documentacion (lo usa build.py): escribe en out/ (svg/, svg_vectorial/, pdf/
-con las instrucciones de cada elemento) y
-además compone out/manifest.json, out/piezas/ y out/grabado/atlas.png con
-todas las piezas del pedido colocadas en una escena (el castillo y, a su
-izquierda, los demás elementos) para los pasos de montaje, el PDF, la
-animación, la web y la validación.
+--documentacion (lo usa build.py): escribe en out/ (svg/, svg_vectorial/, pdf/ con
+las instrucciones) y compone out/manifest.json, out/piezas/ y out/grabado/atlas.png
+con todas las piezas del pedido en una escena (el castillo y, a su izquierda, los
+demás elementos) para el montaje, el PDF, la animación, la web y la validación.
 """
 
 import argparse
 import copy
 import math
 import os
+import re
 import shutil
 import sys
 import time
@@ -72,14 +63,13 @@ import time
 DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, DIR)
 import comun  # noqa: E402
-import kerf  # noqa: E402
 import nesting  # noqa: E402
 from nesting import T2  # noqa: E402
 
 TIPO_CAPA = {"rotulo": "marcado", "numero": "marcado", "hueco": "corte", "compartido": "corte",
              "exterior": "corte"}
 ORDEN_TIPO = ("rotulo", "numero", "hueco", "compartido", "exterior")
-HUECO_ROTULO = 1.5       # mm entre el bloque de una prueba de kerf y su rótulo
+HUECO_ROTULO = 1.5       # mm entre el bloque de una prueba de encaje y su rótulo
 HUECO_BLOQUE = 5.0       # mm libres alrededor de cada bloque (además de la separación): así
                          # está claro de qué bloque es cada rótulo
 HUECO_CASTILLO = 80.0    # mm entre el castillo y los elementos sueltos de la escena
@@ -89,62 +79,55 @@ TOL = 1e-6
 
 # --- pedido y despieces -----------------------------------------------------------
 
-def leer_pedido_args(op):
-    """Pedido de la línea de órdenes y del fichero --pedido. Las opciones del corte que
-    lleve el fichero (comun.OPCIONES_PEDIDO) se ponen en `op` si no se han dado en la
-    línea de órdenes; sin --nombre, la carpeta se llama como el fichero."""
-    pedido = comun.leer_pedido(op.elementos)
-    if op.pedido:
-        opciones = {}
-        with open(op.pedido, encoding="utf-8") as f:
-            pedido = comun.leer_pedido([f"{e} {n}" for e, n in pedido] + f.read().splitlines(), opciones)
-        for clave, texto in opciones.items():
-            if getattr(op, clave) is not None:
-                continue            # la línea de órdenes manda
-            if clave in ("margen", "separacion"):
-                try:
-                    texto = float(texto)
-                except ValueError:
-                    raise SystemExit(f"{op.pedido}: {clave} {texto}: tiene que ser un número (mm)")
-            setattr(op, clave, texto)
-        if op.nombre is None and not op.elementos:
-            op.nombre = os.path.splitext(os.path.basename(op.pedido))[0]
-    if not pedido:
-        raise SystemExit("pedido vacío: di qué elementos cortar (p. ej. castillo silla=2)")
-    return pedido
+def leer_orden(argumentos):
+    """(pedido, opciones) de los argumentos: ficheros de pedido (pedidos/*.txt) y líneas de
+    pedido (`silla=2`, `hoja=300x200`), que mandan sobre los ficheros. Sin `nombre`, si los
+    elementos son solo los de un fichero, la carpeta se llama como él."""
+    ficheros = [a for a in argumentos if os.path.isfile(a)]
+    opciones, de_ficheros = {}, {}
+    pedido = comun.leer_pedido([a for a in argumentos if a not in ficheros], opciones)
+    if len(ficheros) == 1 and not pedido:
+        de_ficheros["nombre"] = os.path.splitext(os.path.basename(ficheros[0]))[0]
+    for f in ficheros:
+        with open(f, encoding="utf-8") as fh:
+            pedido += comun.leer_pedido(fh.read().splitlines(), de_ficheros)
+    return comun.leer_pedido([f"{e} {n}" for e, n in pedido]), {**de_ficheros, **opciones}
 
 
 def nombre_pedido(pedido):
     return "-".join(e if n == 1 else f"{e}{n}" for e, n in pedido)
 
 
-def asegurar_despieces(elementos, actualizar):
+def asegurar_despieces(elementos):
     """Rehace el despiece de los elementos cuyo corte no está al día (el modelo ha cambiado):
     entero, instrucciones incluidas. Si solo están viejas las instrucciones (han cambiado sus
     scripts), no las rehace: se avisa al copiarlas."""
     import despiece
-    viejos = {e: despiece.desfasados(e, despiece.PASOS_CORTE) for e in elementos}
-    viejos = {e: p for e, p in viejos.items() if p}
+    viejos = [e for e in elementos if despiece.desfasados(e, despiece.PASOS_CORTE)]
     if not viejos:
         return
-    if not actualizar:
-        raise SystemExit("despiece pendiente de " + "; ".join(f"{e} ({', '.join(p)})" for e, p in viejos.items())
-                         + f". Hazlo con: python3 scripts/despiece.py {' '.join(viejos)}")
     print(f"Despiece pendiente de {', '.join(viejos)}: se rehace.", flush=True)
-    despiece.actualizar(list(viejos))
+    despiece.actualizar(viejos)
 
 
-def copiar_instrucciones(pedido, despieces, destino, avisos, obligatorio=False):
+def copiar_instrucciones(pedido, despieces, destino, avisos, obligatorio=False, comprobar=True):
     """Copia a `destino` el PDF de instrucciones de cada elemento del pedido (no se generan
-    aquí: son parte del despiece). Devuelve [{elemento, archivo, paginas}]."""
-    import despiece
+    aquí: son parte del despiece). Sin `comprobar` (la web) copia los que haya, sin
+    mirar si están al día ni avisar de los que falten. Devuelve [{elemento, archivo, paginas}]."""
     os.makedirs(destino, exist_ok=True)
     for f in os.listdir(destino):
         if f.startswith("instrucciones-") and f.endswith(".pdf"):
             os.remove(os.path.join(destino, f))
     copiados = []
     for elemento, _ in pedido:
-        pdf = despiece.pdf_instrucciones(elemento)
+        pdf = os.path.join(comun.dir_elemento(elemento), "pdf", f"instrucciones-{elemento}.pdf")
+        if not comprobar:
+            if os.path.exists(pdf):
+                shutil.copyfile(pdf, os.path.join(destino, os.path.basename(pdf)))
+                copiados.append({"elemento": elemento, "archivo": os.path.basename(pdf),
+                                 "paginas": despieces[elemento].get("salidas", {}).get("pdf", {}).get("paginas")})
+            continue
+        import despiece
         if not os.path.exists(pdf):
             mensaje = (f"{elemento}: no hay instrucciones; hazlas con: "
                        f"python3 scripts/despiece.py {elemento}")
@@ -165,45 +148,45 @@ def copiar_instrucciones(pedido, despieces, destino, avisos, obligatorio=False):
     return copiados
 
 
-def cargar_despiece(elemento):
+def cargar_despiece(elemento, vectorial=True):
     d = comun.dir_elemento(elemento)
     man = comun.leer_json(os.path.join(d, "manifest.json"))
     datos = comun.leer_json(os.path.join(d, "unidades.json"))
     man["unidades"], man["planes"] = datos["unidades"], datos["planes"]
     import grabado
     man["trazos"] = grabado.leer_trazos(os.path.join(d, "grabado", "trazos.json"),
-                                        os.path.relpath(d, comun.OUT_RAIZ) + os.sep)
+                                        os.path.relpath(d, comun.OUT_RAIZ) + os.sep) if vectorial else {}
     return man
 
 
-LIMITES = {"kerf": comun.KERF_MAX, "juego": comun.JUEGO_MAX}
-ROTULO = {"kerf": "K", "juego": "J"}
-
-
-def leer_valores(texto, que):
-    """Valores de --kerf o --juego («0.12» o «0,0.05,0.1»), sin repetir."""
+def leer_valores(texto, que, maximo):
+    """Valores de kerf o juego («0.12» o «0,0.05,0.1»), sin repetir."""
     try:
         valores = [float(v) for v in texto.replace(";", ",").split(",") if v.strip()]
     except ValueError:
         valores = []
-    if not valores or any(not 0 <= v <= LIMITES[que] for v in valores):
-        raise SystemExit(f"--{que} {texto}: {que} en mm entre 0 y {LIMITES[que]:g}, con punto decimal y "
-                         f"separados por comas (p. ej. 0.1 o 0,0.05,0.1)")
+    if not valores or any(not 0 <= v <= maximo for v in valores):
+        raise SystemExit(f"{que} {texto}: en mm entre 0 y {maximo:g}, con punto decimal y separados por "
+                         f"comas (p. ej. 0.1 o 0,0.05,0.1)")
     return list(dict.fromkeys(valores))
 
 
-def pruebas_pedidas(op):
-    """{que: valores} de --kerf y --juego, y el que varía si es una prueba (o None)."""
-    pedidos = {que: leer_valores(getattr(op, que), que) for que in ("kerf", "juego") if getattr(op, que)}
-    varian = [que for que, v in pedidos.items() if len(v) > 1]
-    if len(varian) > 1:
-        raise SystemExit("prueba con varios kerf y varios juegos a la vez: varía uno solo")
-    return pedidos, (varian[0] if varian else None)
+def numero(opciones, clave):
+    try:
+        return float(opciones[clave].replace(",", "."))
+    except ValueError:
+        raise SystemExit(f"{clave} {opciones[clave]}: tiene que ser un número (mm)")
 
 
-def parametros(despieces, op, avisos):
+def juegos_de_prueba(opciones):
+    """Los juegos de una prueba de encaje (la opción juego con varios valores), o []."""
+    juegos = leer_valores(opciones["juego"], "juego", comun.JUEGO_MAX) if opciones.get("juego") else []
+    return juegos if len(juegos) > 1 else []
+
+
+def parametros(despieces, opciones, avisos):
     """Parámetros del corte: los del diseño (VarSet Laser, del despiece) y los de la
-    cortadora y el tablero (laser.ini), con lo que se pida en la línea de órdenes."""
+    cortadora y el tablero (laser.ini), con las opciones del pedido."""
     primero = despieces[next(iter(despieces))]
     p = dict(primero["parametros"])
     for e, man in despieces.items():
@@ -212,28 +195,33 @@ def parametros(despieces, op, avisos):
                 avisos.append(f"{e}: {k} = {man['parametros'][k]:g} distinto de {p[k]:g} "
                               f"(rehaz su despiece: python3 scripts/despiece.py {e})")
     p.update(comun.leer_laser())
-    if op.corte_comun:
+    if opciones.get("corte_comun"):
         try:
-            p["CorteComun"] = comun.leer_corte_comun(op.corte_comun, p["CorteComun"], list(despieces))
+            p["CorteComun"] = comun.leer_corte_comun(opciones["corte_comun"], p["CorteComun"], list(despieces))
         except ValueError as e:
-            raise SystemExit(f"--corte-comun {op.corte_comun}: {e}")
-    pedidos, varia = pruebas_pedidas(op)
-    for que, valores in pedidos.items():
-        clave = que.capitalize()
-        if que == varia:
-            p["Pruebas"] = {"parametro": que, "valores": valores}
+            raise SystemExit(f"corte_comun {opciones['corte_comun']}: {e}")
+    if opciones.get("kerf"):
+        kerfs = leer_valores(opciones["kerf"], "kerf", comun.KERF_MAX)
+        if len(kerfs) > 1:
+            raise SystemExit("kerf: un solo valor (lo que quema el láser); para probar el encaje, "
+                             "varios valores de juego")
+        p["Kerf"] = kerfs[0]
+    if opciones.get("juego"):
+        juegos = leer_valores(opciones["juego"], "juego", comun.JUEGO_MAX)
+        if len(juegos) == 1:
+            p["Juego"] = juegos[0]
         else:
-            p[clave], p[clave + "Grosor"] = valores[0], {}
-    if op.hoja:
+            p["Pruebas"] = juegos
+    if opciones.get("hoja"):
         try:
-            a, b = (float(v) for v in op.hoja.lower().replace("×", "x").split("x"))
+            a, b = (float(v) for v in opciones["hoja"].lower().replace("×", "x").split("x"))
         except ValueError:
-            raise SystemExit(f"--hoja {op.hoja}: usa ANCHOxALTO en mm, p. ej. 900x600")
+            raise SystemExit(f"hoja {opciones['hoja']}: usa ANCHOxALTO en mm, p. ej. 900x600")
         p["AnchoHoja"], p["AltoHoja"] = a, b
-    if op.margen is not None:
-        p["MargenHoja"] = op.margen
-    if op.separacion is not None:
-        p["SeparacionPiezas"] = op.separacion
+    if opciones.get("margen"):
+        p["MargenHoja"] = numero(opciones, "margen")
+    if opciones.get("separacion"):
+        p["SeparacionPiezas"] = numero(opciones, "separacion")
     if p["SeparacionPiezas"] < comun.SEPARACION_MINIMA:
         avisos.append(f"SeparacionPiezas = {p['SeparacionPiezas']:g} mm; se usa el mínimo de "
                       f"{comun.SEPARACION_MINIMA:g} mm")
@@ -241,20 +229,28 @@ def parametros(despieces, op, avisos):
     return p
 
 
+def nombre_salida(pedido, opciones):
+    """Carpeta del corte: `nombre`, o el pedido y el kerf y el juego que fija (silla-juego0-0.1)."""
+    if opciones.get("nombre"):
+        return re.sub(r"[^\w.-]+", "-", opciones["nombre"]).strip("-") or "corte"
+    nombre = nombre_pedido(pedido)
+    for que, maximo in (("kerf", comun.KERF_MAX), ("juego", comun.JUEGO_MAX)):
+        if opciones.get(que):
+            nombre += f"-{que}" + "-".join(f"{v:g}" for v in leer_valores(opciones[que], que, maximo))
+    return nombre
+
+
 # --- piezas e instancias ------------------------------------------------------------
 
 def corte_por_copia(pedido, p):
-    """(pedido del corte, corte(elemento, copia, grosor) → (kerf, juego)). En una prueba el
-    pedido se repite con cada valor: las copias 1…n llevan el primero, n+1…2n el segundo…"""
-    pruebas = p.get("Pruebas")
-    if not pruebas:
-        return pedido, lambda e, c, g: (comun.kerf_de(p, g), comun.juego_de(p, g))
-    cuantos, valores = dict(pedido), pruebas["valores"]
-
-    def corte(e, c, g):
-        v = valores[(c - 1) // cuantos[e]]
-        return (v, comun.juego_de(p, g)) if pruebas["parametro"] == "kerf" else (comun.kerf_de(p, g), v)
-    return [(e, n * len(valores)) for e, n in pedido], corte
+    """(pedido del corte, corte(elemento, copia, grosor) → (kerf, juego)). En una prueba de
+    encaje el pedido se repite con cada juego: las copias 1…n llevan el primero, n+1…2n el
+    segundo…"""
+    juegos = p.get("Pruebas")
+    if not juegos:
+        return pedido, lambda e, c, g: (p["Kerf"], p["Juego"])
+    cuantos = dict(pedido)
+    return [(e, n * len(juegos)) for e, n in pedido], lambda e, c, g: (p["Kerf"], juegos[(c - 1) // cuantos[e]])
 
 
 def instancias(pedido, despieces, corte):
@@ -296,7 +292,7 @@ def compensar(u, desp, avisos, elemento):
     for tr in u["trayectorias"]:
         if abs(desp) > 1e-9 and not u["comun"] and tr["cerrada"] and tr["tipo"] in ("exterior", "hueco"):
             d = desp if tr["tipo"] == "exterior" else -desp
-            lazos = kerf.desplazar(tr["puntos"], d)
+            lazos = nesting.desplazar(tr["puntos"], d)
             # El exterior que crece puede cerrar un paso más estrecho que el kerf (lo que queda
             # dentro, hueco) y el hueco que encoge, partirse; al revés, solo vale un lazo.
             if lazos is not None and (desp < 0 and len(lazos) > 1):
@@ -473,7 +469,7 @@ def tableros(unidades, piezas, p, dir_svg, titulo):
     return hojas
 
 
-def comprobar(piezas, hojas, unidades, p):
+def comprobar_corte(piezas, hojas, unidades, p):
     """Cada pieza en una sola hoja y las unidades de una hoja sin solaparse (con la separación)."""
     errores = []
     vistas = {}
@@ -513,17 +509,15 @@ def escribir_resumen(ruta, pedido, p, hojas, piezas, comprados, avisos, carpeta,
                      despieces, grupos):
     por_id = {pz["id"]: pz for pz in piezas}
     pruebas = p.get("Pruebas")
-    que = pruebas["parametro"] if pruebas else None
-    fijo = comun.texto_kerf(p, [x for x in ("kerf", "juego") if x != que])
     lineas = [f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}"
-              + (f", una vez con cada {que} de prueba: {', '.join(f'{v:g}' for v in pruebas['valores'])} mm "
-                 f"(cada copia va junta, con el valor grabado debajo: {ROTULO[que]}{pruebas['valores'][0]:g}…)"
-                 if pruebas else ""),
+              + (f", una vez con cada juego de prueba: {', '.join(f'{v:g}' for v in pruebas)} mm "
+                 f"(cada copia va junta, con su juego grabado debajo: J{pruebas[0]:g}…)" if pruebas else ""),
               f"Tablero: {p['AnchoHoja']:g} × {p['AltoHoja']:g} mm, margen {p['MargenHoja']:g} mm, "
-              f"separación {p['SeparacionPiezas']:g} mm, {fijo}",
+              f"separación {p['SeparacionPiezas']:g} mm, "
+              + (f"kerf {p['Kerf']:g} mm" if pruebas else comun.texto_kerf(p)),
               f"SVG en {carpeta}",
               "Instrucciones de montaje: " + (", ".join(f"instrucciones/{i['archivo']}" for i in instrucciones)
-                                              or "ninguna (ver avisos)"), ""]
+                                              or "ninguna"), ""]
     for grosor in sorted({h["grosor"] for h in hojas}):
         n = sum(1 for h in hojas if h["grosor"] == grosor)
         lineas.append(f"Madera de {grosor:g} mm: {n} {'tablero' if n == 1 else 'tableros'}")
@@ -552,10 +546,10 @@ def escribir_resumen(ruta, pedido, p, hojas, piezas, comprados, avisos, carpeta,
         for gid in h["piezas"]:
             pz = por_id[gid]
             clave = (comun.clave_numero(pz["numero"]), pz["numero"], pz["label"], pz["elemento"],
-                     pz[que] if pruebas else None)
+                     pz["juego"] if pruebas else None)
             cuenta[clave] = cuenta.get(clave, 0) + 1
         for (_, num, label, elemento, valor), k in sorted(cuenta.items()):
-            lineas.append(f"    {num:>5}  {label} ({elemento})" + (f" {ROTULO[que]}{valor:g}" if pruebas else "")
+            lineas.append(f"    {num:>5}  {label} ({elemento})" + (f" J{valor:g}" if pruebas else "")
                           + (f" × {k}" if k > 1 else ""))
     if comprados:
         lineas += ["", "Elementos comprados:"]
@@ -762,57 +756,33 @@ def sumar_resumen(acc, d, mapa):
 
 # --- main ---------------------------------------------------------------------------------
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("elementos", nargs="*", help="elemento[=cantidad] … (p. ej. castillo silla=2)")
-    ap.add_argument("--pedido", help="fichero con una línea «elemento cantidad» por elemento (y opciones "
-                                     "del corte: «juego 0, 0.05», «hoja 300x200»…)")
-    ap.add_argument("--hoja", help="tamaño del tablero ANCHOxALTO en mm (por defecto el de laser.ini)")
-    ap.add_argument("--margen", type=float, help="margen libre en el borde del tablero (mm)")
-    ap.add_argument("--separacion", type=float, help=f"separación entre piezas (mm, mínimo {comun.SEPARACION_MINIMA:g})")
-    ap.add_argument("--kerf", help="kerf en mm para este corte (por defecto el de laser.ini); con varios "
-                                   "separados por comas (0.10,0.15,0.20) es una prueba: el pedido se repite "
-                                   "con cada uno y cada copia lleva su kerf grabado")
-    ap.add_argument("--juego", help="juego de las juntas en mm para este corte (por defecto el de laser.ini); "
-                                    "con varios (0,0.05,0.1) es una prueba de encaje, como --kerf")
-    ap.add_argument("--corte-comun", dest="corte_comun",
-                    help="bordes de corte compartidos en este corte: racimos, parejas o no (todos los "
-                         "elementos del pedido) o elemento=modo,… (por defecto, [corte_comun] de laser.ini)")
-    ap.add_argument("--nombre", help="carpeta de salida dentro de out/corte/ (por defecto, el pedido o el "
-                                     "nombre de su fichero)")
-    ap.add_argument("--salida", help="carpeta de salida (en lugar de out/corte/<nombre>)")
-    ap.add_argument("--sin-actualizar", action="store_true",
-                    help="no rehace los despieces pendientes: falla si alguno no está al día")
-    ap.add_argument("--documentacion", action="store_true", help=argparse.SUPPRESS)
-    op = ap.parse_args()
-    inicio = time.time()
-    try:
-        pedido = leer_pedido_args(op)
-    except ValueError as e:
-        ap.error(str(e))
-    pedidos, varia = pruebas_pedidas(op)
-    if op.documentacion and varia:
-        ap.error(f"--{varia} con varios valores es una prueba de corte: no vale con --documentacion")
-    if op.documentacion:
-        salida = comun.OUT_RAIZ
-    else:
-        sufijo = "".join(f"-{que}" + "-".join(f"{v:g}" for v in valores) for que, valores in pedidos.items())
-        salida = op.salida or os.path.join(comun.DIR_CORTES, op.nombre or nombre_pedido(pedido) + sufijo)
-    dir_svg, dir_vec = os.path.join(salida, "svg"), os.path.join(salida, "svg_vectorial")
-    print(f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}"
-          + "".join(f", con cada {que} de prueba: {', '.join(f'{v:g}' for v in valores)} mm" if que == varia
-                    else f", {que} {valores[0]:g} mm" for que, valores in pedidos.items()), flush=True)
+def ejecutar(pedido, opciones, salida, comprobar=True, documentacion=False):
+    """Corta `pedido` ([(elemento, cantidad)]) con `opciones` (las de un pedido) en `salida`.
 
-    asegurar_despieces([e for e, _ in pedido], not op.sin_actualizar)
-    despieces = {e: cargar_despiece(e) for e, _ in pedido}
+    `comprobar`: mira si los despieces están al día y rehace los que no; sin él se usan tal
+    como están (la web: no hay FreeCAD ni modelos). Devuelve {hojas, avisos}."""
+    inicio = time.time()
+    if documentacion and juegos_de_prueba(opciones):
+        raise SystemExit("juego con varios valores es una prueba de encaje: no vale para la documentación")
+    try:
+        vectorial = comun.si_no(opciones.get("vectorial", "sí"), "vectorial ")
+    except ValueError as e:
+        raise SystemExit(str(e))
+    dir_svg, dir_vec = os.path.join(salida, "svg"), os.path.join(salida, "svg_vectorial")
+    if comprobar:
+        asegurar_despieces([e for e, _ in pedido])
+    despieces = {e: cargar_despiece(e, vectorial) for e, _ in pedido}
     avisos = []
-    p = parametros(despieces, op, avisos)
+    p = parametros(despieces, opciones, avisos)
+    print(f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}, kerf {p['Kerf']:g} mm, "
+          + (f"con cada juego de prueba: {', '.join(f'{v:g}' for v in p['Pruebas'])} mm" if p.get("Pruebas")
+             else f"juego {p['Juego']:g} mm"), flush=True)
     pedido_corte, corte = corte_por_copia(pedido, p)
     piezas, ids = instancias(pedido_corte, despieces, corte)
     grupos = {}
     unidades = unidades_pedido(pedido_corte, despieces, ids, p, avisos, corte, grupos)
-    if varia:
-        unidades = [bloque(us, p, f"{ROTULO[varia]}{us[0][varia]:g}", f"{e} {c} ({g:g} mm, {varia} {us[0][varia]:g})")
+    if p.get("Pruebas"):
+        unidades = [bloque(us, p, f"J{us[0]['juego']:g}", f"{e} {c} ({g:g} mm, juego {us[0]['juego']:g})")
                     for (e, c, g), us in bloques_pruebas(unidades)]
 
     grandes = sorted({(u["nombre"].rsplit(" (", 1)[0], u["elemento"], round(u["w"], 1), round(u["h"], 1))
@@ -821,15 +791,16 @@ def main():
         raise SystemExit(f"✗ No caben en el tablero útil de {p['AnchoHoja']:g} × {p['AltoHoja']:g} mm "
                          f"(margen {p['MargenHoja']:g} mm):\n  "
                          + "\n  ".join(f"{n} ({e}): {w:g} × {h:g} mm" for n, e, w, h in grandes)
-                         + "\nUsa un tablero más grande (--hoja ANCHOxALTO).")
+                         + "\nUsa un tablero más grande (hoja=ANCHOxALTO).")
     for d in (dir_svg, dir_vec):
-        os.makedirs(d, exist_ok=True)
-        for f in os.listdir(d):
+        if d == dir_svg or vectorial:
+            os.makedirs(d, exist_ok=True)
+        for f in os.listdir(d) if os.path.isdir(d) else []:
             if f.endswith(".svg"):
                 os.remove(os.path.join(d, f))
-    titulo = "Castillo Playmobil" + ("" if op.documentacion else f" - {nombre_pedido(pedido)}")
+    titulo = "Castillo Playmobil" + ("" if documentacion else f" - {nombre_pedido(pedido)}")
     hojas = tableros(unidades, piezas, p, dir_svg, titulo)
-    errores = comprobar(piezas, hojas, unidades, p)
+    errores = comprobar_corte(piezas, hojas, unidades, p)
     if errores:
         raise SystemExit("✗ El corte no es correcto:\n  " + "\n  ".join(errores))
 
@@ -837,14 +808,16 @@ def main():
     trazos = {}
     for man in despieces.values():
         trazos.update(man["trazos"])
-    resumen_grabado = grabado.capas_hojas(hojas, piezas, p, dir_svg, dir_vec, trazos, avisos)
+    resumen_grabado = grabado.capas_hojas(hojas, piezas, p, dir_svg, dir_vec if vectorial else None,
+                                          trazos, avisos)
 
     comprados = comprados_pedido(pedido_corte, despieces)
-    if op.documentacion:
+    if documentacion:
         instrucciones = copiar_instrucciones(pedido, despieces, comun.DIR_PDF, avisos, obligatorio=True)
         componer(pedido, despieces, piezas, ids, hojas, unidades, p, avisos, resumen_grabado, instrucciones)
     else:
-        instrucciones = copiar_instrucciones(pedido, despieces, os.path.join(salida, "instrucciones"), avisos)
+        instrucciones = copiar_instrucciones(pedido, despieces, os.path.join(salida, "instrucciones"), avisos,
+                                             comprobar=comprobar)
         comun.escribir_json(os.path.join(salida, "corte.json"), {
             "pedido": [{"elemento": e, "cantidad": n} for e, n in pedido], "parametros": p, "hojas": hojas,
             "piezas": [{k: pz.get(k) for k in ("id", "elemento", "copia", "pieza", "numero", "nombre", "label",
@@ -860,6 +833,55 @@ def main():
           + f") en {time.time() - inicio:.0f} s → {os.path.relpath(salida, comun.RAIZ)}/", flush=True)
     for a in avisos:
         print("AVISO:", a)
+    return {"hojas": hojas, "avisos": avisos}
+
+
+def cortar_texto(texto, base=None, vectorial=None):
+    """Lo que hace cortar.html en el navegador (web/cortar.js, con Pyodide): corta el
+    pedido `texto` (formato de pedidos/*.txt) en <base>/<nombre>/ con los despieces tal como
+    están. `vectorial`, si el pedido no lo dice. Devuelve {ok, error, nombre, carpeta, archivos
+    (rutas relativas), zip (bytes con la carpeta)}."""
+    import io
+    import zipfile
+    base = base or os.path.join(comun.OUT_RAIZ, "corte_web")
+    try:
+        opciones = {}
+        pedido = comun.leer_pedido(texto.splitlines(), opciones)
+        if not pedido:
+            raise SystemExit("pedido vacío: pon al menos un elemento")
+        if vectorial is not None:
+            opciones.setdefault("vectorial", "sí" if vectorial else "no")
+        nombre = nombre_salida(pedido, opciones)
+        carpeta = os.path.join(base, nombre)
+        shutil.rmtree(carpeta, ignore_errors=True)
+        ejecutar(pedido, opciones, carpeta, comprobar=False)
+    except (SystemExit, ValueError) as e:
+        return {"ok": False, "error": str(e.code if isinstance(e, SystemExit) else e), "nombre": "",
+                "carpeta": "", "archivos": [], "zip": b""}
+    archivos = sorted(os.path.relpath(os.path.join(r, f), carpeta).replace(os.sep, "/")
+                      for r, _, fs in os.walk(carpeta) for f in fs)
+    datos = io.BytesIO()
+    with zipfile.ZipFile(datos, "w", zipfile.ZIP_DEFLATED) as z:
+        for a in archivos:
+            z.write(os.path.join(carpeta, a), f"{nombre}/{a}")
+    return {"ok": True, "error": "", "nombre": nombre, "carpeta": carpeta, "archivos": archivos,
+            "zip": datos.getvalue()}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("orden", nargs="*", metavar="pedido.txt|elemento|opción",
+                    help="ficheros de pedido, elementos (castillo silla=2) y opciones (hoja=600x400 juego=0,0.1…)")
+    ap.add_argument("--documentacion", action="store_true", help=argparse.SUPPRESS)
+    op = ap.parse_args(argv)
+    try:
+        pedido, opciones = leer_orden(op.orden)
+    except ValueError as e:
+        ap.error(str(e))
+    if not pedido:
+        ap.error("pedido vacío: di qué elementos cortar (p. ej. castillo silla=2)")
+    salida = comun.OUT_RAIZ if op.documentacion else os.path.join(comun.DIR_CORTES, nombre_salida(pedido, opciones))
+    ejecutar(pedido, opciones, salida, documentacion=op.documentacion)
     return 0
 
 

@@ -1046,9 +1046,10 @@ def capas_hojas(hojas, piezas, p, dir_svg, dir_vectorial, trazos, avisos):
     Capa `grabado` con las imágenes; primera pasada (cara B) con sus agujeros de registro
     si alguna pieza de la hoja se graba por las dos caras (anota `cara_b` y `registro` en
     la hoja); y la copia de cada SVG en dir_vectorial con el grabado en vectores (`trazos`:
-    {archivo de imagen: subtrayectorias}). Devuelve el resumen.
+    {archivo de imagen: subtrayectorias}; sin ella si dir_vectorial es None). Devuelve el resumen.
     """
-    os.makedirs(dir_vectorial, exist_ok=True)
+    if dir_vectorial is not None:
+        os.makedirs(dir_vectorial, exist_ok=True)
     caras_b = []
     for h in hojas:
         h.pop("cara_b", None)
@@ -1068,6 +1069,8 @@ def capas_hojas(hojas, piezas, p, dir_svg, dir_vectorial, trazos, avisos):
         with open(os.path.join(dir_svg, h["cara_b"]), "w", encoding="utf-8") as f:
             f.write(svg_cara_b(h, piezas, p, puntos))
         caras_b.append(h["cara_b"])
+    if dir_vectorial is None:
+        return {"caras_b": caras_b}
     sin_trazo = sorted({gi["archivo"] for pz in piezas for c in ("grabado_imagen", "grabado_imagen_b")
                         for gi in [pz.get(c)] if gi and gi["archivo"] not in trazos})
     if sin_trazo:

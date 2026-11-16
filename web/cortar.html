@@ -1,0 +1,58 @@
+<!-- Cuerpo de la página cortar.html (lo mete scripts/web.py en la plantilla común de la web;
+     {mb_inicio} y {sep_min} los rellena él). La lógica está en cortar.js. -->
+<p class="intro">Elige qué juguetes quieres y cuántos, el tablero y el láser: la página coloca las
+piezas en los tableros y te da los SVG para la cortadora, con los números de pieza y el grabado.
+<i>Pick the toys, the board and the laser settings; the page nests the parts and gives you the
+SVG cutting files.</i></p>
+<p class="nota">Todo se calcula en tu navegador, con el mismo programa que el build (Python en
+WebAssembly): la primera vez descarga unos {mb_inicio} MB. Nada sale de tu ordenador.</p>
+<div id="estado" class="estado" role="status">Cargando…</div>
+<noscript><p class="vacio">Esta página necesita JavaScript.</p></noscript>
+<form id="formulario" class="cortador" autocomplete="off">
+<fieldset class="bloque"><legend>Elementos <span class="en">Toys</span></legend>
+<div id="elementos" class="elementos"></div></fieldset>
+<fieldset class="bloque"><legend>Tablero <span class="en">Board</span></legend>
+<div class="campos">
+<label>Ancho (mm)<input type="number" id="ancho" min="10" step="any" required></label>
+<label>Alto (mm)<input type="number" id="alto" min="10" step="any" required></label>
+<label>Margen (mm)<input type="number" id="margen" min="0" step="any" required></label>
+<label>Separación (mm)<input type="number" id="separacion" min="{sep_min}" step="any" required></label>
+</div></fieldset>
+<fieldset class="bloque"><legend>Láser y encaje <span class="en">Laser and fit</span></legend>
+<div class="campos">
+<label>Kerf (mm)<input type="number" id="kerf" min="0" max="0.5" step="any" required></label>
+<label>Juego (mm)<input type="text" id="juego" inputmode="decimal" required></label>
+</div>
+<p class="ayuda"><b>Kerf</b>: lo que quema el láser (medido). <b>Juego</b>: cuánto más ancha que su
+lengüeta sale cada mortaja (0 = a presión). Con varios juegos separados por comas (p. ej.
+<code>0, 0.05, 0.1, 0.15</code>) es una <b>prueba de encaje</b>: el pedido se repite con cada uno y
+cada copia lleva su juego grabado debajo (J0.05).</p>
+<label class="casilla"><input type="checkbox" id="vectorial"> Versión vectorial del grabado (para
+Rhino; descarga los trazos: <span id="mb-vectorial">?</span> MB más)</label>
+<!--pdf--><label class="casilla"><input type="checkbox" id="con-instrucciones" checked> Incluir las
+instrucciones de montaje (PDF) en el .zip</label><!--/pdf-->
+</fieldset>
+<fieldset class="bloque"><legend>Pedido <span class="en">Order file</span></legend>
+<div class="campos">
+<label>Nombre (opcional)<input type="text" id="nombre" pattern="[A-Za-z0-9_.-]*"
+ placeholder="sale de los elementos"></label>
+<label>Pedidos del proyecto<select id="guardados"><option value="">—</option></select></label>
+<label>Cargar un fichero<input type="file" id="fichero" accept=".txt,text/plain"></label>
+</div>
+<p class="ayuda">El mismo formato que <code>pedidos/*.txt</code> y <code>scripts/cortar.py
+pedido.txt</code>. Puedes editarlo y aplicarlo, o guardarlo para cortar en la línea de órdenes.</p>
+<textarea id="texto" rows="8" spellcheck="false"></textarea>
+<div class="botones"><button type="button" class="boton secundario" id="aplicar">Aplicar el texto</button>
+<a class="boton secundario" id="guardar" download="pedido.txt" href="#">Descargar pedido.txt</a></div>
+</fieldset>
+<div class="botones"><button type="submit" class="boton grande" id="cortar" disabled>Cortar</button></div>
+</form>
+<section id="resultado" hidden>
+<h2>Resultado</h2><p class="en">Result</p><hr class="raya">
+<div id="avisos"></div>
+<div class="botones" id="descargas"></div>
+<div id="hojas" class="tableros"></div>
+<details><summary>resumen.txt</summary><pre id="resumen"></pre></details>
+</section>
+<details><summary>Registro del corte</summary><pre id="registro"></pre></details>
+<script src="cortar.js"></script>

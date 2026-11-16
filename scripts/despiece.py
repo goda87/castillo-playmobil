@@ -51,7 +51,7 @@ FREECAD, PYTHON, BLENDER = ["freecadcmd"], ["python3"], ["blender", "-b", "-P"]
 #  pasos cuyo resultado lee). Las salidas con {e} llevan el nombre del elemento.
 PASOS = [
     ("preparar", FREECAD, "preparar.py",
-     ["etiquetar.py", "crear_accesorios.py", "crear_asedio.py", "crear_playmobil.py",
+     ["etiquetar.py", "crear_accesorios.py", "crear_asedio.py",
       "crear_puertas.py", "crear_puente.py"], [], []),
     ("juntas", FREECAD, "juntas.py", ["perfiles.py", "planificador.py"], ["manifest.json"], []),
     ("perfiles", FREECAD, "despiece_2d.py", ["nesting.py"], ["unidades.json"], ["juntas"]),

@@ -31,7 +31,6 @@ import FreeCAD as App  # noqa: E402
 import comun  # noqa: E402
 import crear_accesorios  # noqa: E402
 import crear_asedio  # noqa: E402
-import crear_playmobil  # noqa: E402
 import etiquetar  # noqa: E402
 import fc_comun  # noqa: E402
 
@@ -167,7 +166,7 @@ def main():
         cambios += asegurar_varset(doc, "Suelos", comun.PARAMETROS_SUELOS)
         cambios += crear_puertas.actualizar(doc)
         cambios += crear_puente.actualizar(doc)
-        cambios += crear_playmobil.actualizar(doc, elemento)
+        cambios += crear_accesorios.actualizar_figura(doc, elemento)
     else:
         cambios += sincronizar_compartidos(doc, elemento)
         doc.recompute()
@@ -179,7 +178,7 @@ def main():
             raise SystemExit(f"no sé crear el modelo de «{elemento}»: dibújalo en FreeCAD y guárdalo "
                              f"como {os.path.relpath(comun.FCSTD, comun.RAIZ)}")
         if elemento == "silla":
-            cambios += crear_playmobil.actualizar(doc, elemento)
+            cambios += crear_accesorios.actualizar_figura(doc, elemento)
         cambios += etiquetar.etiquetar(doc)
     if nuevo:
         doc.recompute()

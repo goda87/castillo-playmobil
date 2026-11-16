@@ -50,6 +50,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import comun  # noqa: E402
 import despiece_2d  # noqa: E402
+import nesting  # noqa: E402
 import fc_comun  # noqa: E402
 
 RANGO_TIPO = {"rotulo": 0, "numero": 0, "hueco": 1, "compartido": 2, "exterior": 3}
@@ -146,7 +147,6 @@ def validar_svg(inf, man, formas):
     por_id = {x["id"]: x for x in man["piezas"]}
     vistos = {}
     total = comparados = 0
-    sin_comprobar = []
     for h in man["hojas"]:
         ruta = os.path.join(comun.DIR_SVG, h["archivo"])
         if not inf.check(os.path.exists(ruta), f"{h['archivo']} existe", f"falta {h['archivo']}"):
@@ -212,28 +212,19 @@ def validar_svg(inf, man, formas):
             pz = por_id[t["pieza"]]
             if pz["hoja"]["corte_comun"]:
                 continue
-            cara = despiece_2d.cara_perfil(formas[pz["id"]], pz["grosor"])
-            # el corte desplaza cada contorno kerf/2 − juego/4 (kerf.py); aquí, lo mismo con OCC
-            k = pz.get("kerf", comun.kerf_de(p, pz["grosor"]))
-            j = pz.get("juego", comun.juego_de(p, pz["grosor"]))
-            ancho = 2 * comun.desplazamiento(k, j)
-            if ancho < -1e-9:
-                sin_comprobar.append(pz["nombre"])     # compensar_kerf solo agranda
-                continue
-            cara = despiece_2d.compensar_kerf(cara, ancho, pz["id"], []) if ancho > 1e-9 else cara
+            # el perfil de la pieza 3D, desplazado como en el corte y llevado a su sitio en el tablero
+            exterior = despiece_2d.poligonos(despiece_2d.cara_perfil(formas[pz["id"]], pz["grosor"]))[0]
+            desp = comun.desplazamiento(pz.get("kerf", p["Kerf"]), pz.get("juego", p.get("Juego", 0)))
+            exterior = (nesting.desplazar(exterior, desp) or [exterior])[0]
             m = pz["hoja"]["matriz"]
             t2 = despiece_2d.T2(((m[0][0], m[0][1]), (m[1][0], m[1][1])), (m[0][3], m[1][3]))
-            colocada = despiece_2d.transformar_cara(cara, t2)
             cx, cy, a = centroide_poligono(t["puntos"])
-            ext = exterior_cara(colocada)
-            err_c = math.hypot(cx - ext[0], cy - ext[1])
+            ex, ey, ea = centroide_poligono([t2(q) for q in exterior])
+            err_c = math.hypot(cx - ex, cy - ey)
             comparados += 1
-            if abs(abs(a) - ext[2]) > max(0.5, 0.002 * ext[2]) or err_c > 0.05:
+            if abs(abs(a) - abs(ea)) > max(0.5, 0.002 * abs(ea)) or err_c > 0.05:
                 inf.errores.append(f"{pz['nombre']}: el contorno del SVG no coincide con la pieza "
-                                   f"(área {abs(a):.2f} vs {ext[2]:.2f}, centro a {err_c:.3f} mm)")
-    if sin_comprobar:
-        inf.avisos.append(f"svg: {len(sin_comprobar)} contornos sin comparar con OCC (el juego pasa del "
-                          f"doble del kerf: las piezas encogen)")
+                                   f"(área {abs(a):.2f} vs {abs(ea):.2f}, centro a {err_c:.3f} mm)")
     faltan = [por_id[i]["nombre"] for i in por_id if i not in vistos]
     repetidas = [por_id[i]["nombre"] for i, hs in vistos.items() if len(hs) > 1]
     inf.check(not faltan and not repetidas, f"las {len(por_id)} piezas están en exactamente una hoja",
@@ -570,14 +561,6 @@ def separacion_minima(trayectorias, man):
     return d_min, par
 
 
-def exterior_cara(cara):
-    """(cx, cy, área) del contorno exterior de una cara 2D."""
-    import Part
-    ext = Part.Face(cara.OuterWire)
-    c = ext.CenterOfMass
-    return c.x, c.y, ext.Area
-
-
 def validar_grupos(inf, man):
     """Piezas con el mismo número: mismo grosor y misma área."""
     por_num = {}
@@ -717,9 +700,9 @@ def validar_animacion(inf, man, total_svg, exigir_video):
 
 def validar_web(inf, man):
     web = comun.DIR_WEB
-    paginas = ["index.html", "instrucciones.html", "tutorial.html", "galeria.html"]
+    paginas = ["index.html", "instrucciones.html", "cortar.html", "tutorial.html", "galeria.html"]
     faltan = [p for p in paginas if not os.path.exists(os.path.join(web, p))]
-    if not inf.check(not faltan, "web: 4 páginas generadas", f"web: faltan {', '.join(faltan)}"):
+    if not inf.check(not faltan, f"web: {len(paginas)} páginas generadas", f"web: faltan {', '.join(faltan)}"):
         return
     rotos = set()
     for p in paginas:
@@ -735,8 +718,6 @@ def validar_web(inf, man):
               for i in man.get("instrucciones", [])]
     copias.append((os.path.join(comun.DIR_PDF, "tutorial-freecad.pdf"),
                    os.path.join(web, "descargas", "tutorial-freecad.pdf")))
-    copias += [(os.path.join(comun.DIR_SVG, a), os.path.join(web, "descargas", "svg", a))
-               for a in comun.archivos_svg(man)]
     distintas = [os.path.basename(a) for a, b in copias
                  if not os.path.exists(b) or not filecmp.cmp(a, b, shallow=False)]
     inf.check(not distintas, f"web: descargas al día ({len(copias)} ficheros)",
@@ -750,6 +731,7 @@ def validar_web(inf, man):
                     if f.lower().endswith(".mp4") and not os.path.relpath(raiz, web).startswith("galeria"))
     inf.check(not videos, "web: sin vídeo de la animación",
               f"web: no se debe subir el vídeo: {', '.join(videos)}")
+
 
 
 def main():

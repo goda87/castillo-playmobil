@@ -4,7 +4,7 @@ Lee el manifiesto del elemento y sus piezas con juntas (piezas/*.brep) y
 prepara, sin saber aún en qué tablero irán:
 
 - Perfil 2D de cada pieza (corte por su plano medio), a su medida: el kerf
-  lo compensa cortar.py (kerf.py), así que no depende del láser.
+  lo compensa cortar.py (nesting.desplazar), así que no depende del láser.
 - Número de pieza: las piezas iguales (mismo perfil, girado o volteado)
   comparten número; delante va el prefijo del elemento (S3 = pieza 3 de la
   silla; el castillo no lleva prefijo).
@@ -15,7 +15,7 @@ prepara, sin saber aún en qué tablero irán:
   `no` (todas sueltas), `parejas` (de dos en dos, cada pieza en una como
   mucho) y `racimos` (árboles de juntas desplegadas, como el desarrollo de
   una caja); cuál se usa lo decide el corte, elemento por elemento
-  ([corte_comun] de laser.ini, --corte-comun). Cada racimo tiene de reserva
+  ([corte_comun] de laser.ini o la opción corte_comun del pedido). Cada racimo tiene de reserva
   sus parejas (y sus piezas sueltas) y cada pareja sus dos piezas, por si no
   caben en el tablero que se pida.
 - Unidades de nesting: una pieza suelta, una pareja o un racimo, con sus
@@ -94,82 +94,6 @@ def transformar_cara(cara, t):
     f = cara.copy()
     f.transformShape(m)
     return f
-
-
-def _es_circulo(hilo):
-    return len(hilo.Edges) == 1 and isinstance(hilo.Edges[0].Curve, Part.Circle)
-
-
-def _offset_circulo(hilo, delta):
-    c = hilo.Edges[0].Curve
-    return Part.Wire([Part.Circle(c.Center, V(0, 0, 1), c.Radius + delta).toShape()])
-
-
-def compensar_kerf(cara, kerf, pid, avisos):
-    """Contorno hacia fuera kerf/2 (huecos hacia dentro), con OCC.
-
-    El corte usa kerf.desplazar (Python puro); esta la usa validar.py para
-    comprobar los contornos de los SVG con un cálculo independiente.
-
-    Los hilos circulares completos se compensan analíticamente (r ± kerf/2), porque
-    `makeOffset2D` de OCC invierte el sentido de los círculos cuyo eje apunta en −z
-    (agrandando esos taladros en vez de encogerlos, o encogiendo los discos volteados).
-    En el resto se prueba primero con esquinas vivas y, si OCC falla, con esquinas
-    redondeadas (radio kerf/2, despreciable), con la cara tal cual y dada la vuelta y
-    en los dos sentidos, comprobando que el contorno crezca y los huecos encojan.
-    """
-    ow = cara.OuterWire
-    huecos = [w for w in cara.Wires if not w.isSame(ow)]
-    huecos_circ = [w for w in huecos if _es_circulo(w) and w.Edges[0].Curve.Radius > kerf / 2]
-    huecos_otros = [w for w in huecos if w not in huecos_circ]
-
-    if _es_circulo(ow) and not huecos_otros:
-        hilos = [_offset_circulo(ow, kerf / 2)] + [_offset_circulo(w, -kerf / 2) for w in huecos_circ]
-        f = Part.makeFace(hilos, "Part::FaceMakerBullseye")
-        if f.normalAt(0, 0).z < 0:
-            f.reverse()
-        return f
-
-    base = Part.makeFace([ow] + huecos_otros, "Part::FaceMakerBullseye") if huecos_circ else cara
-    if base.normalAt(0, 0).z < 0:
-        base.reverse()
-    a_ext0 = Part.Face(base.OuterWire).Area
-    a_huecos0 = a_ext0 - base.Area
-    invertida = base.copy()
-    invertida.reverse()
-    for union in (2, 0):
-        for c, d in ((base, kerf / 2), (base, -kerf / 2), (invertida, kerf / 2), (invertida, -kerf / 2)):
-            try:
-                resultado = c.makeOffset2D(d, join=union)
-            except Exception:
-                continue
-            if len(resultado.Faces) != 1 or resultado.Faces[0].Area <= base.Area:
-                continue      # tiene que crecer
-            f = resultado.Faces[0]
-            a_ext1 = Part.Face(f.OuterWire).Area
-            if a_ext1 <= a_ext0 or (huecos_otros and a_ext1 - f.Area >= a_huecos0):
-                continue      # el contorno tiene que crecer y los huecos encoger
-            if huecos_circ:
-                hilos = list(f.Wires) + [_offset_circulo(w, -kerf / 2) for w in huecos_circ]
-                f = Part.makeFace(hilos, "Part::FaceMakerBullseye")
-            if f.normalAt(0, 0).z < 0:
-                f.reverse()
-            return f
-    # Último recurso: el polígono discretizado con shapely, esquinas en inglete.
-    from shapely.geometry import Polygon
-    ext, huecos_pts = poligonos(cara)
-    poly = Polygon(ext, huecos_pts).buffer(kerf / 2, join_style=2, mitre_limit=10)
-    if poly.geom_type == "Polygon" and poly.area > cara.Area:
-        f = cara_desde_puntos(list(poly.exterior.coords)[:-1])
-        for h in poly.interiors:
-            f = f.cut(cara_desde_puntos(list(h.coords)[:-1]))
-        if len(f.Faces) == 1:
-            f = f.Faces[0]
-            if f.normalAt(0, 0).z < 0:
-                f.reverse()
-            return f
-    avisos.append(f"{pid}: sin compensación de kerf (falló el offset)")
-    return cara
 
 
 # --- Número de pieza -----------------------------------------------------------

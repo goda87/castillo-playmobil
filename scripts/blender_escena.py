@@ -293,18 +293,6 @@ def mm(v):
     return Vector(v) * 0.001
 
 
-def encuadre_castillo(man, azimut_grados, elevacion_grados=28, margen=1.25, lente=50):
-    """Posición de cámara que encuadra el castillo desde un azimut dado."""
-    bb = man["castillo"]["bbox"]
-    c = Vector(man["castillo"]["centro"])
-    radio = 0.5 * math.dist(bb[:3], bb[3:]) * margen
-    fov = 2 * math.atan(18 / lente)
-    dist = radio / math.sin(fov / 2)
-    az, el = math.radians(azimut_grados), math.radians(elevacion_grados)
-    pos = c + Vector((math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el))) * dist
-    return mm(pos), mm(c)
-
-
 def configurar_render(ancho, alto, muestras=32):
     esc = bpy.context.scene
     esc.render.engine = "BLENDER_EEVEE"

@@ -1,21 +1,31 @@
 """Paso 5b: web del proyecto (sitio estático) → out/web/.
 
-Cuatro páginas con enlaces relativos (funciona en cualquier carpeta del
-servidor y abriendo index.html en local):
+Cinco páginas con enlaces relativos (funciona en cualquier carpeta del
+servidor y abriendo index.html en local; cortar.html necesita servirse por
+http, p. ej. python3 -m http.server -d out/web):
 
   index.html          imagen fija del castillo montado (el render de la
                       portada de sus instrucciones; el vídeo de la animación
                       no se sube, ocupa demasiado), descripción
                       (web/inicio.html) y cifras del manifiesto
-  instrucciones.html  descargas (un PDF de instrucciones por elemento, SVG del
-                      pedido completo sueltos y en .zip), mapa de tableros,
-                      lista de piezas y los pasos de montaje de cada elemento
+  instrucciones.html  descargas (un PDF de instrucciones por elemento) y los
+                      pasos de montaje de cada elemento
                       con las mismas imágenes y textos que su PDF (salen de su
                       despiece, out/elementos/<elemento>/)
   tutorial.html       tutorial para rehacer el modelo en FreeCAD: descarga
                       del PDF, capítulos con su isométrica y los parámetros
                       (sale del paso `tutorial`)
   galeria.html        fotos y vídeos del montaje real (web/galeria/)
+  cortar.html         configurar un pedido (elementos, tablero, kerf, juego, corte
+                      común), cortarlo y descargar los SVG: todo en el navegador.
+                      Ejecuta cortar.py con Pyodide (Python en WebAssembly, desde
+                      jsDelivr) en un worker (web/cortar.js: cortar.cortar_texto)
+                      sobre el despiece publicado en
+                      cortar/: programa.zip (scripts del corte y laser.ini),
+                      elementos/<elemento>.zip (manifiesto, unidades e imágenes de
+                      grabado) y <elemento>-vectorial.zip (trazos, solo si se pide
+                      la versión vectorial), y datos.json (elementos, valores de
+                      laser.ini y los pedidos de pedidos/)
 
 Las imágenes y vídeos se convierten con ffmpeg (WebP / MP4 H.264) y solo se
 rehacen si el original es más reciente; los ficheros que ya no se generan
@@ -30,6 +40,7 @@ Publicar:     python3 scripts/publicar_web.py
 """
 
 import datetime
+import json
 import os
 import re
 import shutil
@@ -44,6 +55,12 @@ import comun  # noqa: E402
 import instrucciones  # noqa: E402
 
 TITULO = "Castillo gótico Playmobil"
+# Pyodide (Python en WebAssembly) para cortar en el navegador: versión fija, desde jsDelivr
+# (empaquetado ocuparía ~15 MB de los 50 del hosting).
+PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/"
+# Lo que necesita cortar.py en el navegador (grabado.py importa leer_piedras y plantilla_piedras).
+SCRIPTS_CORTE = ["comun.py", "cortar.py", "nesting.py", "grabado.py",
+                 "leer_piedras.py", "plantilla_piedras.py"]
 IMAGENES = {".jpg", ".jpeg", ".png", ".webp"}
 VIDEOS = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
 ANCHO_FOTO, ANCHO_MINIATURA, ANCHO_PASO = 1600, 600, 1000
@@ -122,7 +139,7 @@ def tam_legible(ruta):
 
 def pagina(activa, titulo, cuerpo, pie, antes_main=""):
     enlaces = [("index.html", "Inicio"), ("instrucciones.html", "Instrucciones"),
-               ("tutorial.html", "Tutorial FreeCAD"), ("galeria.html", "Galería")]
+               ("cortar.html", "Cortar"), ("tutorial.html", "Tutorial FreeCAD"), ("galeria.html", "Galería")]
     nav = "".join(f'<a href="{h}"' + (' aria-current="page"' if h == activa else "") + f">{t}</a>"
                   for h, t in enlaces)
     return f"""<!DOCTYPE html>
@@ -156,8 +173,8 @@ def encabezado(es, en, ancla=""):
 # --- Contenidos --------------------------------------------------------------
 
 def preparar_descargas(man):
-    """PDF de instrucciones de cada elemento y del tutorial, SVG de corte y un .zip con todos
-    los SVG. Devuelve ([(elemento, ruta del PDF, páginas)], zip)."""
+    """PDF de instrucciones de cada elemento y del tutorial. Devuelve [(elemento, ruta del PDF,
+    páginas)]. (Los SVG de corte salen de cortar.html, para cualquier pedido.)"""
     pdfs = []
     for i in man.get("instrucciones", []):
         pdf = os.path.join(comun.DIR_PDF, i["archivo"])
@@ -171,16 +188,79 @@ def preparar_descargas(man):
     if not os.path.exists(tutorial) or "tutorial" not in man.get("salidas", {}):
         raise SystemExit("Falta el tutorial de FreeCAD: ejecuta antes el paso 'tutorial'.")
     copiar(tutorial, "descargas/tutorial-freecad.pdf")
-    svgs = [os.path.join(comun.DIR_SVG, a) for a in comun.archivos_svg(man)]
-    for s in svgs:
-        copiar(s, f"descargas/svg/{os.path.basename(s)}")
-    zip_rel = "descargas/castillo-svg.zip"
-    destino = ruta_web(zip_rel)
-    if not os.path.exists(destino) or any(not actualizado(s, destino) for s in svgs):
-        with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED) as z:
-            for s in svgs:
-                z.write(s, os.path.basename(s))
-    return pdfs, zip_rel
+    return pdfs
+
+
+def zip_fijo(rel, entradas):
+    """out/web/<rel>: un .zip con `entradas` [(nombre en el zip, fichero)], con fecha fija: el
+    mismo contenido da el mismo .zip y publicar_web.py no lo vuelve a subir. Solo se rehace si
+    algún fichero es más reciente."""
+    destino = ruta_web(rel)
+    if os.path.exists(destino) and all(actualizado(f, destino) for _, f in entradas):
+        return rel
+    tmp = destino + ".tmp"
+    with zipfile.ZipFile(tmp, "w") as z:
+        for nombre, fichero in sorted(entradas):
+            info = zipfile.ZipInfo(nombre, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            with open(fichero, "rb") as f:
+                z.writestr(info, f.read(), compresslevel=9)
+    os.replace(tmp, destino)
+    return rel
+
+
+def preparar_cortador(pdfs):
+    """out/web/cortar/: lo que necesita cortar.html para cortar en el navegador (ver el
+    principio). Devuelve datos.json como dict."""
+    entradas = [(f"scripts/{s}", os.path.join(comun.RAIZ, "scripts", s)) for s in SCRIPTS_CORTE]
+    entradas.append(("laser.ini", comun.LASER_INI))
+    programa = zip_fijo("cortar/programa.zip", entradas)
+    con_pdf = {e: os.path.basename(pdf) for e, pdf, _ in pdfs}
+    elementos = []
+    for nombre, info in comun.ELEMENTOS.items():
+        d = comun.dir_elemento(nombre)
+        if not all(os.path.exists(os.path.join(d, f)) for f in ("manifest.json", "unidades.json")):
+            print(f"AVISO: {nombre} sin despiece: no sale en cortar.html")
+            continue
+        man = comun.leer_json(os.path.join(d, "manifest.json"))
+        planes = comun.leer_json(os.path.join(d, "unidades.json"))["planes"]
+        imagenes = sorted({gi["archivo"] for pz in man["piezas"] for c in ("grabado_imagen", "grabado_imagen_b")
+                           for gi in [pz.get(c)] if gi})
+        datos_zip = zip_fijo(f"cortar/elementos/{nombre}.zip",
+                             [(f, os.path.join(d, f)) for f in ["manifest.json", "unidades.json"] + imagenes])
+        trazos = os.path.join(d, "grabado", "trazos.json")
+        vectorial = zip_fijo(f"cortar/elementos/{nombre}-vectorial.zip",
+                             [("grabado/trazos.json", trazos)]) if imagenes and os.path.exists(trazos) else None
+        portada = os.path.join(d, "tmp", "pasos", "portada.png")
+        caja = man["castillo"]["bbox"]
+        elementos.append({
+            "nombre": nombre, "titulo": info["titulo"], "titulo_en": info["titulo_en"],
+            "prefijo": info["prefijo"], "piezas": len(man["piezas"]), "distintas": len(man.get("grupos", [])),
+            "grosores": sorted({p["grosor"] for p in man["piezas"]}),
+            "medidas": [round(caja[i + 3] - caja[i]) for i in range(3)],
+            "grabado": bool(imagenes),
+            "corte_comun": any(planes[m] != planes["no"] for m in ("parejas", "racimos")),
+            "zip": datos_zip, "bytes": os.path.getsize(os.path.join(comun.DIR_WEB, datos_zip)),
+            "vectorial": vectorial,
+            "bytes_vectorial": os.path.getsize(os.path.join(comun.DIR_WEB, vectorial)) if vectorial else 0,
+            "instrucciones": f"descargas/{con_pdf[nombre]}" if nombre in con_pdf else None,
+            "imagen": imagen_webp(portada, f"media/elementos/{nombre}.webp", 480) if os.path.exists(portada) else None,
+        })
+    pedidos = {}
+    for f in sorted(os.listdir(comun.DIR_PEDIDOS)):
+        if f.endswith(".txt"):
+            with open(os.path.join(comun.DIR_PEDIDOS, f), encoding="utf-8") as fh:
+                pedidos[f[:-4]] = fh.read()
+    datos = {"pyodide": PYODIDE, "programa": programa,
+             "bytes_programa": os.path.getsize(os.path.join(comun.DIR_WEB, programa)),
+             "laser": comun.leer_laser(), "modos": list(comun.MODOS_CORTE_COMUN),
+             "minimo_separacion": comun.SEPARACION_MINIMA, "kerf_max": comun.KERF_MAX,
+             "juego_max": comun.JUEGO_MAX, "opciones_pedido": list(comun.OPCIONES_PEDIDO),
+             "elementos": elementos, "pedidos": pedidos}
+    escribir("cortar/datos.json", json.dumps(datos, ensure_ascii=False, indent=1))
+    copiar(os.path.join(comun.FUENTE_WEB, "cortar.js"), "cortar.js")
+    return datos
 
 
 def pasos_elemento(elemento):
@@ -189,17 +269,6 @@ def pasos_elemento(elemento):
     man = comun.leer_json(os.path.join(d, "manifest.json"))
     por_id = {p["id"]: dict(p, numero=p.get("etiqueta", p["numero"])) for p in man["piezas"]}
     return man, por_id, os.path.join(d, "tmp", "pasos")
-
-
-def mapas_tableros(man, por_id):
-    """Miniatura de cada tablero con los números de pieza (como en el PDF)."""
-    ancho = 180.0
-    for hoja in man["hojas"]:
-        alto = ancho * man["parametros"]["AltoHoja"] / man["parametros"]["AnchoHoja"]
-        dib, alto_dib = instrucciones.mapa_hoja(0, 0, ancho, alto, hoja, por_id)
-        escribir(f"media/tableros/{hoja['archivo']}",
-                 f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 {ancho + 2:.2f} {alto_dib + 2:.2f}">'
-                 f"{dib}</svg>")
 
 
 def galeria():
@@ -347,7 +416,6 @@ visor.addEventListener("click", e => { if (e.target === visor || e.target.tagNam
 def main():
     man = comun.leer_manifiesto()
     piezas = man["piezas"]
-    por_id = {p["id"]: p for p in piezas}
     pasos = man["montaje"]["pasos"]
     os.makedirs(comun.DIR_WEB, exist_ok=True)
     fecha = datetime.date.today().isoformat()
@@ -356,8 +424,8 @@ def main():
            f"versión {escape(version)} · {fecha}")
 
     copiar(os.path.join(comun.FUENTE_WEB, "estilo.css"), "estilo.css")
-    pdfs, zip_rel = preparar_descargas(man)
-    mapas_tableros(man, por_id)
+    pdfs = preparar_descargas(man)
+    cortador = preparar_cortador(pdfs)
     elementos = [e for e, _, _ in pdfs]
     portada_el = "castillo" if "castillo" in elementos else elementos[0]
     portada = imagen_webp(os.path.join(pasos_elemento(portada_el)[2], "portada.png"), "media/portada.webp", 1400)
@@ -389,6 +457,8 @@ def main():
         + '<div class="secciones">'
         '<a class="seccion" href="instrucciones.html"><h3>Instrucciones de montaje</h3>'
         "<p>Paso a paso y planos de corte en SVG<!--pdf--> y el PDF para imprimir<!--/pdf-->.</p></a>"
+        '<a class="seccion" href="cortar.html"><h3>Cortar un pedido</h3>'
+        "<p>Elige juguetes, tablero y láser y descarga los SVG para la cortadora.</p></a>"
         '<a class="seccion" href="tutorial.html"><h3>Tutorial de FreeCAD</h3>'
         "<p>Cómo rehacer el modelo paramétrico paso a paso, pieza a pieza.</p></a>"
         '<a class="seccion" href="galeria.html"><h3>Galería</h3>'
@@ -398,26 +468,6 @@ def main():
     escribir("index.html", pagina("index.html", TITULO, cuerpo, pie, hero))
 
     # --- Instrucciones ---
-    total_corte = sum(h["longitud_corte"] for h in man["hojas"]) / 1000
-    filas_hojas = "".join(
-        f"<tr><td>{h['indice'] + 1}</td><td>{h['grosor']:g} mm</td><td>{len(h['piezas'])}</td>"
-        f"<td>{h['longitud_corte'] / 1000:.1f} m</td>"
-        f'<td><a href="descargas/svg/{h["archivo"]}" download>{h["archivo"]}</a>'
-        + (f'<br><a href="descargas/svg/{h["cara_b"]}" download>{h["cara_b"]}</a> '
-           f'<small>(1.ª pasada, boca abajo)</small>' if h.get("cara_b") else "")
-        + '</td></tr>'
-        for h in man["hojas"])
-    mapas = "".join(
-        f'<figure><a href="descargas/svg/{h["archivo"]}"><img src="media/tableros/{h["archivo"]}" '
-        f'alt="Tablero {h["indice"] + 1}" loading="lazy"></a><figcaption><b>Tablero {h["indice"] + 1}</b> · '
-        f"{h['grosor']:g} mm · {len(h['piezas'])} piezas</figcaption></figure>"
-        for h in man["hojas"])
-    filas_piezas = []
-    for g in man["grupos"]:
-        hojas_g = sorted({por_id[i]["hoja"]["indice"] + 1 for i in g["piezas"]})
-        filas_piezas.append(f"<tr><td class=\"num\">{g['numero']}</td><td>{escape(g['nombre'])}</td>"
-                            f"<td>×{len(g['piezas'])}</td><td>{g['grosor']:g} mm</td>"
-                            f"<td>{', '.join(map(str, hojas_g))}</td></tr>")
     # Pasos de montaje de cada elemento, de su despiece (los mismos que su PDF)
     secciones_pasos, indice_elementos = [], []
     for elemento in elementos:
@@ -453,20 +503,9 @@ def main():
         encabezado("Descargas", "Downloads", "descargas")
         + '<p>Instrucciones de montaje de cada juguete · <i>Assembly instructions for each toy</i>:</p>'
         + f'<!--pdf--><div class="botones">{botones_pdf}</div><!--/pdf-->'
-        + '<div class="botones">'
-        f'<a class="boton secundario" href="{zip_rel}" download>Todos los planos de corte (.zip, '
-        f"{tam_legible(os.path.join(comun.DIR_WEB, zip_rel))})</a></div>"
-        f"<p>Un SVG por tablero de {man['parametros']['AnchoHoja']:g} × {man['parametros']['AltoHoja']:g} mm "
-        f"(unidades en mm). Rojo: corte · azul: marcado (números de pieza). Kerf "
-        f"{comun.texto_kerf(man['parametros'])}. Longitud total de corte: {total_corte:.0f} m.</p>"
-        '<div class="tabla"><table><tr><th>Tablero</th><th>Grosor</th><th>Piezas</th><th>Corte</th>'
-        f"<th>Fichero</th></tr>{filas_hojas}</table></div>"
-        + encabezado("Mapa de tableros", "Board layout — find each part by its number", "tableros")
-        + f'<div class="tableros">{mapas}</div>'
-        + "<details><summary>Lista de piezas · Parts list "
-        f"({len(man['grupos'])} distintas, {len(piezas)} en total)</summary>"
-        '<div class="tabla"><table><tr><th>Nº</th><th>Pieza</th><th>Cant.</th><th>Grosor</th>'
-        f"<th>Tablero</th></tr>{''.join(filas_piezas)}</table></div></details>"
+        + '<p>Los <b>planos de corte</b> (SVG para la cortadora, con los números de pieza y el grabado) '
+        'salen de <a href="cortar.html">Cortar</a>: elige los juguetes —o el pedido completo— y el tablero, '
+        'y descárgalos. <i>The SVG cutting files come from the Cut page, for any order.</i></p>'
         + encabezado("Antes de empezar", "Before you start")
         + "<ul>"
         "<li>El montaje lo hace un adulto. Hay piezas pequeñas: no apto para menores de 3 años.</li>"
@@ -484,6 +523,14 @@ def main():
     # --- Tutorial de FreeCAD ---
     escribir("tutorial.html", pagina("tutorial.html", f"Tutorial FreeCAD · {TITULO}",
                                      cuerpo_tutorial(man), pie))
+
+    # --- Cortar un pedido (en el navegador) ---
+    mb_inicio = (cortador["bytes_programa"] + max(e["bytes"] for e in cortador["elementos"])) / 1e6 + 12
+    with open(os.path.join(comun.FUENTE_WEB, "cortar.html"), encoding="utf-8") as f:
+        formulario = re.sub(r"<!--(?!pdf|/pdf).*?-->", "", f.read(), flags=re.S).strip()
+    cuerpo = (encabezado("Cortar un pedido", "Cut your own order")
+              + formulario.replace("{mb_inicio}", f"{mb_inicio:.0f}").replace("{sep_min}", f"{comun.SEPARACION_MINIMA:g}"))
+    escribir("cortar.html", pagina("cortar.html", f"Cortar · {TITULO}", cuerpo, pie))
 
     # --- Galería ---
     if fotos:
@@ -505,10 +552,11 @@ def main():
 
     total = sum(os.path.getsize(os.path.join(comun.DIR_WEB, r)) for r in generados)
     man.setdefault("salidas", {})["web"] = {
-        "directorio": comun.DIR_WEB, "paginas": ["index.html", "instrucciones.html", "tutorial.html", "galeria.html"],
+        "directorio": comun.DIR_WEB,
+        "paginas": ["index.html", "instrucciones.html", "cortar.html", "tutorial.html", "galeria.html"],
         "archivos": len(generados), "galeria": len(fotos), "bytes": total}
     comun.escribir_manifiesto(man)
-    print(f"{comun.DIR_WEB}: 4 páginas, {len(generados)} ficheros ({total / 1e6:.1f} MB), "
+    print(f"{comun.DIR_WEB}: 5 páginas, {len(generados)} ficheros ({total / 1e6:.1f} MB), "
           f"{len(fotos)} elementos en la galería")
 
 

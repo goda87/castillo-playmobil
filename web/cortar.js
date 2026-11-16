@@ -1,0 +1,396 @@
+// cortar.html: configurar un pedido, cortarlo en el navegador y descargar los SVG.
+// Lo copia tal cual scripts/web.py. Todo lo que no es la página lo hace Python (Pyodide, en un
+// worker que se arranca desde la función `trabajador` de este mismo fichero): leer un pedido de
+// texto (comun.leer_pedido) y cortarlo (cortar.cortar_texto, el mismo cortar.py de la línea de
+// órdenes). Aquí, el formulario, su texto de pedido, la descarga del despiece de cada elemento
+// y los resultados.
+"use strict";
+
+// --- worker: Pyodide con los scripts del corte --------------------------------------------
+// Mensajes (con `id`; la respuesta lleva el mismo id, y `error` si algo falla):
+//   iniciar {pyodide, programa}  carga Pyodide y Pillow y monta programa.zip en /castillo
+//   zip {url, destino}           descarga un .zip y lo descomprime en `destino`
+//   fichero {ruta, datos}        escribe un fichero (ArrayBuffer); sin datos, lo borra
+//   leer {texto}                 el pedido leído por comun.leer_pedido → {datos: JSON}
+//   cortar {pedido, vectorial}   cortar.cortar_texto → {ok, nombre, archivos, zip}
+// y {tipo: "linea", texto} por cada línea que escribe Python.
+function trabajador() {
+  let py = null;
+  const linea = (texto) => postMessage({ tipo: "linea", texto });
+
+  async function montarZip(url, destino) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`no se puede descargar ${url} (${r.status})`);
+    py.FS.writeFile("/tmp/descarga.zip", new Uint8Array(await r.arrayBuffer()));
+    py.globals.set("_destino", destino);
+    py.runPython("import zipfile\nzipfile.ZipFile('/tmp/descarga.zip').extractall(_destino)");
+    py.FS.unlink("/tmp/descarga.zip");
+  }
+
+  const acciones = {
+    async iniciar(m) {
+      importScripts(m.pyodide + "pyodide.js");
+      py = await loadPyodide({ indexURL: m.pyodide, stdout: linea, stderr: linea });
+      await py.loadPackage("pillow", { messageCallback: () => {} });
+      await montarZip(m.programa, "/castillo");
+      py.runPython("import sys\nsys.path.insert(0, '/castillo/scripts')\nimport comun, cortar, json");
+      linea("Python " + py.runPython("sys.version.split()[0]") + " listo");
+    },
+    zip: (m) => montarZip(m.url, m.destino),
+    fichero(m) {
+      if (m.datos) {
+        py.FS.mkdirTree(m.ruta.slice(0, m.ruta.lastIndexOf("/")));
+        py.FS.writeFile(m.ruta, new Uint8Array(m.datos));
+      } else if (py.FS.analyzePath(m.ruta).exists) {
+        py.FS.unlink(m.ruta);
+      }
+    },
+    leer(m) {
+      py.globals.set("_texto", m.texto);
+      return [{ datos: py.runPython(`
+_op = {}
+try:
+    _pd = comun.leer_pedido(_texto.splitlines(), _op)
+    _modos = (comun.leer_corte_comun(_op["corte_comun"], comun.leer_laser()["CorteComun"],
+              [e for e, _ in _pd] or None) if _op.get("corte_comun") else None)
+    _r = {"pedido": _pd, "opciones": _op, "modos": _modos, "fallo": ""}
+except ValueError as e:
+    _r = {"fallo": str(e)}
+json.dumps(_r)`) }, []];
+    },
+    cortar(m) {
+      py.globals.set("_pedido", m.pedido);
+      py.globals.set("_vectorial", !!m.vectorial);
+      const r = py.runPython(`
+_r = cortar.cortar_texto(_pedido, vectorial=_vectorial)
+if _r["ok"]:
+    open("/tmp/corte.zip", "wb").write(_r["zip"])
+json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
+      const res = JSON.parse(r);
+      if (!res.ok) throw new Error(res.error);
+      const archivos = res.archivos.map((ruta) => ({ ruta, datos: py.FS.readFile(`${res.carpeta}/${ruta}`).buffer }));
+      const zip = py.FS.readFile("/tmp/corte.zip").buffer;
+      return [{ nombre: res.nombre, archivos, zip }, [zip, ...archivos.map((a) => a.datos)]];
+    },
+  };
+
+  self.onmessage = async (e) => {
+    const m = e.data;
+    try {
+      const [respuesta, transferir] = (await acciones[m.tipo](m)) || [{}, []];
+      postMessage({ id: m.id, ...respuesta }, transferir);
+    } catch (err) {
+      postMessage({ id: m.id, error: String((err && err.message) || err) });
+    }
+  };
+}
+
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const estado = $("#estado"), registro = $("#registro"), formulario = $("#formulario");
+  const NOMBRES_MODO = { racimos: "racimos", parejas: "parejas", no: "sin corte común" };
+  let datos = null, worker = null, listo = false, ocupado = false;
+  const montados = new Set(), conPdf = new Set();
+  let siguiente = 1;
+  const pendientes = new Map();
+  const urls = [];
+
+  const url = (rel) => new URL(rel, location.href).href;
+  const mb = (bytes) => (bytes / 1e6).toFixed(bytes < 1e6 ? 2 : 1);
+  const num = (v) => String(+(+v).toFixed(4));   // 0.10 → "0.1", como :g en Python
+
+  function decir(texto, clase = "") {
+    estado.textContent = texto;
+    estado.className = "estado " + clase;
+  }
+
+  function anotar(texto) {
+    registro.textContent += texto + "\n";
+    if (texto.startsWith("[progreso]")) decir(texto.replace("[progreso] ", "Cortando… "), "trabajando");
+  }
+
+  function llamar(tipo, carga = {}, transferir = []) {
+    const id = siguiente++;
+    return new Promise((ok, mal) => {
+      pendientes.set(id, { ok, mal });
+      worker.postMessage({ id, tipo, ...carga }, transferir);
+    });
+  }
+
+  function alRecibir(e) {
+    const m = e.data;
+    if (m.tipo === "linea") return anotar(m.texto);
+    const p = pendientes.get(m.id);
+    if (!p) return;
+    pendientes.delete(m.id);
+    if (m.error) p.mal(new Error(m.error));
+    else p.ok(m);
+  }
+
+  // --- formulario ------------------------------------------------------------------------
+
+  function pintarElementos() {
+    const caja = $("#elementos");
+    for (const el of datos.elementos) {
+      const tarjeta = document.createElement("div");
+      tarjeta.className = "elemento";
+      const modos = el.corte_comun ? datos.modos.map((m) => `<option value="${m}">${NOMBRES_MODO[m] || m}</option>`).join("")
+        : `<option value="no">no hace falta</option>`;
+      tarjeta.innerHTML = `
+        ${el.imagen ? `<img src="${el.imagen}" alt="" loading="lazy">` : `<div class="sin-imagen"></div>`}
+        <div class="datos">
+          <b>${el.titulo}</b> <span class="en">${el.titulo_en}</span>
+          <small>${el.piezas} piezas${el.prefijo ? ` (${el.prefijo}1…)` : ""} · ${el.grosores.join(" y ")} mm ·
+            ${el.medidas[0]} × ${el.medidas[1]} × ${el.medidas[2]} mm</small>
+          <div class="controles">
+            <label>Cantidad <input type="number" min="0" max="999" step="1" value="0" data-cantidad="${el.nombre}"></label>
+            <label${el.corte_comun ? "" : ' class="apagado" title="Este elemento no tiene piezas que puedan compartir borde"'}>Corte común
+              <select data-modo="${el.nombre}"${el.corte_comun ? "" : " disabled"}>${modos}</select></label>
+          </div>
+        </div>`;
+      caja.appendChild(tarjeta);
+    }
+    const sel = $("#guardados");
+    for (const nombre of Object.keys(datos.pedidos)) {
+      sel.insertAdjacentHTML("beforeend", `<option value="${nombre}">${nombre}</option>`);
+    }
+    $("#mb-vectorial").textContent = mb(datos.elementos.reduce((s, e) => s + e.bytes_vectorial, 0));
+  }
+
+  function porDefecto() {
+    const l = datos.laser;
+    $("#ancho").value = l.AnchoHoja;
+    $("#alto").value = l.AltoHoja;
+    $("#margen").value = l.MargenHoja;
+    $("#separacion").value = l.SeparacionPiezas;
+    $("#kerf").value = num(l.Kerf);
+    $("#juego").value = num(l.Juego);
+    $("#nombre").value = "";
+    for (const el of datos.elementos) {
+      document.querySelector(`[data-cantidad="${el.nombre}"]`).value = 0;
+      if (el.corte_comun) document.querySelector(`[data-modo="${el.nombre}"]`).value = l.CorteComun[el.nombre] || "racimos";
+    }
+  }
+
+  const valoresLista = (texto) => texto.split(/[,;]/).map((v) => v.trim()).filter((v) => v !== "");
+  const mismaLista = (texto, valor) => {
+    const v = valoresLista(texto);
+    return v.length === 1 && Math.abs(+v[0] - valor) < 1e-9;
+  };
+
+  function cantidades() {
+    return datos.elementos.map((el) => [el.nombre, Math.max(0, Math.floor(+document.querySelector(
+      `[data-cantidad="${el.nombre}"]`).value || 0))]).filter(([, n]) => n > 0);
+  }
+
+  // El pedido del formulario, en el formato de pedidos/*.txt (solo lo que cambia de laser.ini).
+  function textoPedido() {
+    const l = datos.laser;
+    const lineas = ["# Pedido hecho en cortar.html (mismo formato que pedidos/*.txt)"];
+    for (const [nombre, n] of cantidades()) lineas.push(`${nombre} ${n}`);
+    const ancho = +$("#ancho").value, alto = +$("#alto").value;
+    if (ancho !== l.AnchoHoja || alto !== l.AltoHoja) lineas.push(`hoja ${num(ancho)}x${num(alto)}`);
+    if (+$("#margen").value !== l.MargenHoja) lineas.push(`margen ${num($("#margen").value)}`);
+    if (+$("#separacion").value !== l.SeparacionPiezas) lineas.push(`separacion ${num($("#separacion").value)}`);
+    if (+$("#kerf").value !== l.Kerf) lineas.push(`kerf ${num($("#kerf").value)}`);
+    if (!mismaLista($("#juego").value, l.Juego)) lineas.push(`juego ${valoresLista($("#juego").value).join(", ")}`);
+    const modos = datos.elementos.filter((el) => el.corte_comun)
+      .map((el) => [el.nombre, document.querySelector(`[data-modo="${el.nombre}"]`).value])
+      .filter(([nombre, modo]) => modo !== (l.CorteComun[nombre] || "racimos"));
+    if (modos.length) lineas.push(`corte_comun ${modos.map(([e, m]) => `${e}=${m}`).join(", ")}`);
+    const nombre = $("#nombre").value.trim();
+    if (nombre) lineas.push(`nombre ${nombre}`);
+    return lineas.join("\n") + "\n";
+  }
+
+  function actualizarTexto() {
+    const texto = textoPedido();
+    $("#texto").value = texto;
+    const enlace = $("#guardar");
+    if (enlace.dataset.url) URL.revokeObjectURL(enlace.dataset.url);
+    enlace.dataset.url = URL.createObjectURL(new Blob([texto], { type: "text/plain" }));
+    enlace.href = enlace.dataset.url;
+    enlace.download = ($("#nombre").value.trim() || "pedido") + ".txt";
+    $("#cortar").disabled = !listo || ocupado || cantidades().length === 0;
+  }
+
+  // Un pedido en texto (pedidos/*.txt) → el formulario. Lo lee comun.leer_pedido, en Python.
+  async function aplicarTexto(texto) {
+    if (!listo) return decir("Espera a que termine de cargar Python para leer el pedido.", "error");
+    const r = JSON.parse((await llamar("leer", { texto })).datos);
+    if (r.fallo) return decir(r.fallo, "error");
+    porDefecto();
+    for (const [nombre, n] of r.pedido) {
+      const campo = document.querySelector(`[data-cantidad="${nombre}"]`);
+      if (campo) campo.value = n;
+    }
+    const o = r.opciones;
+    if (o.hoja) {
+      const [a, b] = o.hoja.toLowerCase().replace("×", "x").split("x");
+      $("#ancho").value = a.trim();
+      $("#alto").value = (b || "").trim();
+    }
+    for (const clave of ["margen", "separacion", "kerf", "juego", "nombre"]) {
+      if (o[clave] === undefined) continue;
+      $("#" + clave).value = o[clave];
+    }
+    if (o.vectorial !== undefined) $("#vectorial").checked = !/^(no|n|false|0)$/i.test(o.vectorial.trim());
+    for (const [nombre, modo] of Object.entries(r.modos || {})) {
+      const sel = document.querySelector(`[data-modo="${nombre}"]`);
+      if (sel && !sel.disabled) sel.value = modo;
+    }
+    actualizarTexto();
+    decir("Pedido aplicado. Listo para cortar.", "listo");
+  }
+
+  // --- corte -------------------------------------------------------------------------------
+
+  async function prepararElementos(nombres, vectorial, instrucciones) {
+    const porNombre = Object.fromEntries(datos.elementos.map((e) => [e.nombre, e]));
+    for (const nombre of nombres) {
+      const el = porNombre[nombre];
+      const destino = `/castillo/out/elementos/${nombre}`;
+      if (!montados.has(nombre)) {
+        decir(`Descargando el despiece de ${el.titulo.toLowerCase()} (${mb(el.bytes)} MB)…`, "trabajando");
+        await llamar("zip", { url: url(el.zip), destino });
+        montados.add(nombre);
+      }
+      if (vectorial && el.vectorial && !montados.has(nombre + ":vectorial")) {
+        decir(`Descargando los trazos vectoriales de ${el.titulo.toLowerCase()} (${mb(el.bytes_vectorial)} MB)…`, "trabajando");
+        await llamar("zip", { url: url(el.vectorial), destino });
+        montados.add(nombre + ":vectorial");
+      }
+      const pdf = `${destino}/pdf/instrucciones-${nombre}.pdf`;
+      if (instrucciones && el.instrucciones && !conPdf.has(nombre)) {
+        decir(`Descargando las instrucciones de ${el.titulo.toLowerCase()}…`, "trabajando");
+        const r = await fetch(url(el.instrucciones));
+        if (r.ok) {
+          const buf = await r.arrayBuffer();
+          await llamar("fichero", { ruta: pdf, datos: buf }, [buf]);
+          conPdf.add(nombre);
+        }
+      } else if (!instrucciones && conPdf.has(nombre)) {
+        await llamar("fichero", { ruta: pdf });
+        conPdf.delete(nombre);
+      }
+    }
+  }
+
+  async function cortar(ev) {
+    ev.preventDefault();
+    if (!listo || ocupado) return;
+    if (!formulario.reportValidity()) return;
+    const pedido = cantidades().map(([n]) => n);
+    if (!pedido.length) return decir("Pon al menos un elemento con cantidad mayor que 0.", "error");
+    const texto = textoPedido();
+    $("#texto").value = texto;
+    const vectorial = $("#vectorial").checked;
+    const casilla = $("#con-instrucciones");
+    ocupado = true;
+    actualizarTexto();
+    registro.textContent = "";
+    const inicio = performance.now();
+    try {
+      await prepararElementos(pedido, vectorial, !!(casilla && casilla.checked));
+      decir("Cortando… (colocando las piezas en los tableros)", "trabajando");
+      const r = await llamar("cortar", { pedido: texto, vectorial });
+      mostrar(r, (performance.now() - inicio) / 1000);
+    } catch (err) {
+      $("#resultado").hidden = true;
+      // los mensajes de cortar.py hablan de la línea de órdenes
+      decir(err.message.replace(/\s*\(hoja=ANCHOxALTO\)/, " (Ancho y Alto, en Tablero)"), "error");
+    } finally {
+      ocupado = false;
+      actualizarTexto();
+    }
+  }
+
+  function enlaceDescarga(datosArchivo, nombre, tipo, texto, clase = "boton secundario") {
+    const u = URL.createObjectURL(new Blob([datosArchivo], { type: tipo }));
+    urls.push(u);
+    return `<a class="${clase}" href="${u}" download="${nombre}">${texto}</a>`;
+  }
+
+  function mostrar(r, segundos) {
+    while (urls.length) URL.revokeObjectURL(urls.pop());
+    const dec = new TextDecoder();
+    const archivos = Object.fromEntries(r.archivos.map((a) => [a.ruta, a.datos]));
+    const resumen = archivos["resumen.txt"] ? dec.decode(archivos["resumen.txt"]) : "";
+    const avisos = resumen.includes("\nAvisos:\n") ? resumen.split("\nAvisos:\n")[1].trim().split("\n").map((s) => s.trim()) : [];
+    const svgs = r.archivos.filter((a) => a.ruta.startsWith("svg/"));
+    const vectoriales = r.archivos.filter((a) => a.ruta.startsWith("svg_vectorial/"));
+    const pdfs = r.archivos.filter((a) => a.ruta.startsWith("instrucciones/"));
+    $("#resumen").textContent = resumen;
+    $("#avisos").innerHTML = avisos.length
+      ? `<div class="aviso"><b>Avisos</b><ul>${avisos.map((a) => `<li>${a.replace(/</g, "&lt;")}</li>`).join("")}</ul></div>` : "";
+    $("#descargas").innerHTML =
+      enlaceDescarga(r.zip, `${r.nombre}.zip`, "application/zip", `Descargar todo (${r.nombre}.zip, ${mb(r.zip.byteLength)} MB)`, "boton")
+      + pdfs.map((a) => enlaceDescarga(archivos[a.ruta], a.ruta.split("/").pop(), "application/pdf", a.ruta.split("/").pop())).join("")
+      + enlaceDescarga(archivos["resumen.txt"] || new Uint8Array(), "resumen.txt", "text/plain", "resumen.txt")
+      + enlaceDescarga(new TextEncoder().encode($("#texto").value), `${r.nombre}.txt`, "text/plain", "pedido (.txt)");
+    $("#hojas").innerHTML = svgs.map((a) => {
+      const nombre = a.ruta.split("/").pop();
+      const u = URL.createObjectURL(new Blob([a.datos], { type: "image/svg+xml" }));
+      urls.push(u);
+      // vista previa: los cortes (0,1 mm) no se verían en pequeño; se engordan y el grabado se aclara
+      const vista = URL.createObjectURL(new Blob([dec.decode(a.datos)
+        .replace(/(<svg[^>]*>)/, '$1<style>#corte path,#marcado path,#registro *{vector-effect:non-scaling-stroke;' +
+          'stroke-width:1.3px}</style>')
+        .replace('<g id="grabado"', '<g id="grabado" opacity="0.3"')], { type: "image/svg+xml" }));
+      urls.push(vista);
+      const vec = vectoriales.find((v) => v.ruta.endsWith("/" + nombre));
+      return `<figure><a href="${u}" target="_blank" rel="noopener"><img src="${vista}" alt="${nombre}"></a>
+        <figcaption><b>${nombre}</b> · ${mb(a.datos.byteLength)} MB<br>
+        <a href="${u}" download="${nombre}">Descargar SVG</a>${vec ? " · " + enlaceDescarga(vec.datos, nombre.replace(/\.svg$/, "_vectorial.svg"), "image/svg+xml", "vectorial", "") : ""}
+        </figcaption></figure>`;
+    }).join("");
+    $("#resultado").hidden = false;
+    const tableros = svgs.filter((a) => !a.ruta.includes("_caraB")).length;
+    decir(`Hecho en ${segundos.toFixed(0)} s: ${tableros} ${tableros === 1 ? "tablero" : "tableros"}` +
+      (avisos.length ? `, ${avisos.length} ${avisos.length === 1 ? "aviso" : "avisos"}` : "") + ".", "listo");
+    $("#resultado").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // --- arranque ------------------------------------------------------------------------------
+
+  async function arrancar() {
+    try {
+      datos = await (await fetch("cortar/datos.json")).json();
+    } catch (err) {
+      return decir("No se pueden leer los datos del cortador (cortar/datos.json). Abre la web desde un " +
+        "servidor (p. ej. python3 -m http.server -d out/web), no como fichero.", "error");
+    }
+    pintarElementos();
+    porDefecto();
+    actualizarTexto();
+    formulario.addEventListener("input", (e) => {
+      if (e.target.id === "texto" || e.target.id === "fichero" || e.target.id === "guardados") return;
+      actualizarTexto();
+    });
+    formulario.addEventListener("submit", cortar);
+    $("#aplicar").addEventListener("click", () => aplicarTexto($("#texto").value));
+    $("#guardados").addEventListener("change", (e) => {
+      if (e.target.value) aplicarTexto(datos.pedidos[e.target.value]);
+    });
+    $("#fichero").addEventListener("change", async (e) => {
+      const f = e.target.files[0];
+      if (f) aplicarTexto(await f.text());
+      e.target.value = "";
+    });
+    decir(`Cargando Python en el navegador (~12 MB la primera vez; luego queda en la caché)…`, "trabajando");
+    const codigo = `(${trabajador.toString()})()`;
+    worker = new Worker(URL.createObjectURL(new Blob([codigo], { type: "text/javascript" })));
+    worker.onmessage = alRecibir;
+    worker.onerror = (e) => decir("Error en el worker: " + e.message, "error");
+    try {
+      await llamar("iniciar", { pyodide: datos.pyodide, programa: url(datos.programa) });
+      listo = true;
+      decir("Listo. Elige los elementos y pulsa Cortar.", "listo");
+    } catch (err) {
+      decir("No se ha podido cargar Python: " + err.message + " (hace falta conexión con cdn.jsdelivr.net).", "error");
+    }
+    actualizarTexto();
+  }
+
+  arrancar();
+})();

@@ -63,9 +63,9 @@ def clave_numero(n):
     return (letras, int(cifras) if cifras else -1)
 
 
-# Opciones del corte que puede llevar un fichero de pedido (una por línea, `opción valor`;
-# las de la línea de órdenes de cortar.py mandan sobre ellas).
-OPCIONES_PEDIDO = ("hoja", "margen", "separacion", "kerf", "juego", "corte_comun", "nombre")
+# Opciones del corte en un pedido (en un fichero, una por línea, `opción valor`; en la línea
+# de órdenes de cortar.py, `opción=valor`, que manda sobre el fichero).
+OPCIONES_PEDIDO = ("hoja", "margen", "separacion", "kerf", "juego", "corte_comun", "vectorial", "nombre")
 
 
 def leer_pedido(lineas, opciones=None):
@@ -197,8 +197,7 @@ def leer_corte_comun(texto, base, elementos=None):
 
 def leer_laser(ruta=None):
     """Parámetros del corte de laser.ini: Kerf, Juego, AnchoHoja, AltoHoja, MargenHoja,
-    SeparacionPiezas, KerfGrosor y JuegoGrosor ({"4": 0.18}: el de un grosor concreto) y
-    CorteComun ({elemento: "no" | "parejas" | "racimos"}: bordes compartidos)."""
+    SeparacionPiezas y CorteComun ({elemento: "no" | "parejas" | "racimos"})."""
     import configparser
     ruta = ruta or LASER_INI
     nombre_ini = os.path.relpath(ruta, RAIZ)
@@ -216,19 +215,10 @@ def leer_laser(ruta=None):
     for nombre, (seccion, clave, defecto) in PARAMETROS_CORTE.items():
         texto = ini.get(seccion, clave, fallback=None)
         p[nombre] = numero(seccion, clave, texto) if texto else defecto
-    p["KerfGrosor"], p["JuegoGrosor"] = {}, {}
-    if ini.has_section("corte"):
-        for clave, texto in ini.items("corte"):
-            m = re.fullmatch(r"(kerf|juego)_(\d+(?:[.,]\d+)?)", clave)
-            if m:
-                grosor = f"{float(m.group(2).replace(',', '.')):g}"
-                p["KerfGrosor" if m.group(1) == "kerf" else "JuegoGrosor"][grosor] = numero("corte", clave, texto)
-    for k in [p["Kerf"]] + list(p["KerfGrosor"].values()):
-        if not 0 <= k <= KERF_MAX:
-            raise SystemExit(f"{nombre_ini}: kerf {k:g} fuera de 0–{KERF_MAX:g} mm")
-    for j in [p["Juego"]] + list(p["JuegoGrosor"].values()):
-        if not 0 <= j <= JUEGO_MAX:
-            raise SystemExit(f"{nombre_ini}: juego {j:g} fuera de 0–{JUEGO_MAX:g} mm")
+    if not 0 <= p["Kerf"] <= KERF_MAX:
+        raise SystemExit(f"{nombre_ini}: kerf {p['Kerf']:g} fuera de 0–{KERF_MAX:g} mm")
+    if not 0 <= p["Juego"] <= JUEGO_MAX:
+        raise SystemExit(f"{nombre_ini}: juego {p['Juego']:g} fuera de 0–{JUEGO_MAX:g} mm")
     p["CorteComun"] = {e: CORTE_COMUN_POR_DEFECTO for e in ELEMENTOS}
     if ini.has_section("corte_comun"):
         try:
@@ -239,16 +229,6 @@ def leer_laser(ruta=None):
     return p
 
 
-def kerf_de(p, grosor):
-    """Kerf de la madera de `grosor` mm: el de su grosor en laser.ini o el general."""
-    return p.get("KerfGrosor", {}).get(f"{grosor:g}", p["Kerf"])
-
-
-def juego_de(p, grosor):
-    """Juego de las juntas en la madera de `grosor` mm: el de su grosor o el general."""
-    return p.get("JuegoGrosor", {}).get(f"{grosor:g}", p.get("Juego", 0.0))
-
-
 def desplazamiento(kerf, juego):
     """Cuánto se desplaza cada contorno al cortar (mm; hacia fuera de la pieza): kerf/2
     para que salga a su medida, menos juego/4 para que cada lengüeta adelgace juego/4 por
@@ -256,15 +236,9 @@ def desplazamiento(kerf, juego):
     return kerf / 2 - juego / 4
 
 
-def texto_kerf(p, partes=("kerf", "juego")):
-    """«kerf 0.15 mm, juego 0.1 mm» (con lo de cada grosor si lo hay), para resúmenes y la web."""
-    textos = []
-    for que in partes:
-        clave = que.capitalize()
-        extra = ", ".join(f"{g} mm: {v:g}" for g, v in sorted(p.get(clave + "Grosor", {}).items(),
-                                                             key=lambda gv: float(gv[0])))
-        textos.append(f"{que} {p.get(clave, 0):g} mm" + (f" ({extra})" if extra else ""))
-    return ", ".join(textos)
+def texto_kerf(p):
+    """«kerf 0.15 mm, juego 0.1 mm», para resúmenes y la web."""
+    return f"kerf {p['Kerf']:g} mm, juego {p.get('Juego', 0):g} mm"
 
 
 # Valores por defecto del VarSet `Silleria` (trama de piedra grabada, tarea 8):
@@ -329,7 +303,7 @@ PARAMETROS_SUELOS = {
     "Semilla": (1, "App::PropertyInteger", "Semilla del reparto de dibujos (mismo valor = misma trama)"),
 }
 # Mínimo obligatorio entre piezas que no comparten línea de corte: si laser.ini
-# o --separacion dicen menos, se usa este.
+# o el pedido dicen menos, se usa este.
 SEPARACION_MINIMA = 5.0
 
 COLOR_CORTE = "#FF0000"
@@ -369,10 +343,6 @@ def mat_aplicar(m, p):
     """Aplica una matriz 4x4 (lista de filas) a un punto 3D."""
     x, y, z = p
     return tuple(m[i][0] * x + m[i][1] * y + m[i][2] * z + m[i][3] for i in range(3))
-
-
-def mat_mult(a, b):
-    return [[sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
 
 
 # --- SVG ---------------------------------------------------------------------

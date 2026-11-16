@@ -83,7 +83,7 @@ td { border-bottom: 1px solid var(--borde); padding: 0.4rem 0.6rem; }
 tr:nth-child(even) td { background: #f4efe8; }
 td.num { font-weight: bold; }
 
-.tableros { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }
+.tableros { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 1rem; }
 .tableros figure { margin: 0; background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 8px; padding: 0.7rem; }
 .tableros figcaption { font-size: 0.9rem; margin-top: 0.4rem; }
 
@@ -156,3 +156,50 @@ footer { border-top: 1px solid var(--borde); color: var(--suave); font-size: 0.8
 .pag { color: var(--acento); font-size: 0.85rem; margin-left: 0.5rem; white-space: nowrap; }
 .parametros details { margin: 0.4rem 0; }
 .parametros summary { cursor: pointer; }
+
+/* Cortar un pedido (cortar.html) */
+.intro { max-width: 46rem; font-size: 1.05rem; }
+.nota { color: var(--suave); font-size: 0.9rem; max-width: 46rem; }
+.estado {
+  position: sticky; top: 0; z-index: 2; margin: 1rem 0; padding: 0.6rem 1rem; border-radius: 6px;
+  background: var(--tablero); border: 1px solid var(--borde); color: var(--madera); font-weight: 600;
+}
+.estado.trabajando::before {
+  content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.6em; vertical-align: -0.05em;
+  border: 2px solid var(--acento); border-right-color: transparent; border-radius: 50%; animation: girar 0.8s linear infinite;
+}
+.estado.listo { background: #e8f3e3; border-color: #b9d8ad; color: #2f5a22; }
+.estado.error { background: #fbe6e1; border-color: #eab3a6; color: #8a2a12; white-space: pre-wrap; }
+@keyframes girar { to { transform: rotate(360deg); } }
+.cortador .bloque { border: 1px solid var(--borde); border-radius: 8px; background: var(--tarjeta); margin: 1rem 0; padding: 0.8rem 1.1rem 1rem; }
+.cortador legend { font: bold 1.2rem var(--titulos); color: var(--madera); padding: 0 0.4rem; }
+.cortador legend .en { font: italic 0.85rem var(--cuerpo); }
+.elementos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 0.8rem; }
+.elemento { display: flex; gap: 0.8rem; align-items: center; border: 1px solid var(--borde); border-radius: 8px; padding: 0.5rem; background: var(--papel); }
+.elemento img, .elemento .sin-imagen { width: 96px; height: 72px; object-fit: contain; flex: none; background: #fff; border-radius: 4px; }
+.elemento .datos { min-width: 0; }
+.elemento small { display: block; color: var(--suave); font-size: 0.8rem; line-height: 1.35; }
+.elemento .en { font-size: 0.8rem; }
+.controles { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; margin-top: 0.3rem; font-size: 0.85rem; }
+.controles input { width: 4.2rem; }
+.apagado { opacity: 0.5; }
+.campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.6rem 1rem; }
+.cortador label { font-size: 0.9rem; color: var(--madera-2); }
+.campos label { display: flex; flex-direction: column; gap: 0.2rem; }
+.cortador input, .cortador select, .cortador textarea {
+  font: inherit; font-size: 0.95rem; padding: 0.3rem 0.45rem; border: 1px solid #cdbfa9; border-radius: 4px; background: #fff; color: var(--texto);
+}
+.cortador input:focus, .cortador select:focus, .cortador textarea:focus { outline: 2px solid var(--acento); outline-offset: 1px; }
+.cortador input:invalid { border-color: #c0392b; }
+.cortador textarea { width: 100%; font-family: ui-monospace, "DejaVu Sans Mono", monospace; font-size: 0.85rem; }
+.casilla { display: block; margin: 0.4rem 0; }
+.casilla input { margin-right: 0.4rem; }
+.ayuda { color: var(--suave); font-size: 0.85rem; margin: 0.5rem 0; max-width: 52rem; }
+button.boton { border: 0; font: inherit; font-weight: bold; cursor: pointer; }
+button.boton.secundario { border: 2px solid var(--acento); }
+button.boton:disabled { opacity: 0.45; cursor: not-allowed; }
+.boton.grande { font-size: 1.15rem; padding: 0.75rem 2.2rem; }
+.aviso { background: #fff6e0; border: 1px solid #ecd38f; border-radius: 8px; padding: 0.6rem 1rem; margin: 0.8rem 0; font-size: 0.9rem; }
+.aviso ul { margin: 0.3rem 0 0; padding-left: 1.2rem; }
+#hojas figure img { width: 100%; height: auto; background: #fff; border: 1px solid var(--borde); }
+pre { white-space: pre-wrap; font-size: 0.8rem; max-height: 28rem; overflow: auto; margin: 0.5rem 0 0; }
