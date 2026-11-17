@@ -4,7 +4,7 @@ Son juguetes sueltos, como los accesorios: cada uno es un modelo propio
 (modelos/parapeto.FCStd y modelos/ariete.FCStd) con una sola unidad sobre la
 mesa (z = 0), en el origen; cuántos se cortan lo dice el pedido (cortar.py).
 Se generan a partir de los VarSets `Parapeto` y `Ariete` (más `Madera`,
-`Tablazon` y `Hembrilla`, que se editan en el castillo); `preparar.py` los
+`Tablazon`, `Hembrilla`, `Bisagra` y `Playmobil`, que se editan en el castillo); `preparar.py` los
 regenera en cada build. No editar a mano los objetos del grupo `Asedio`: se
 sobrescriben.
 
@@ -26,23 +26,33 @@ Parapeto (mantelete), visto por detrás y de lado:
 
 Ariete, visto de frente y de lado:
 
-          /\                 ___________________   cumbrera (cuelga el tronco)
-         /||\               |    :         :    |
-        / || \   pórtico    |  --:---------:--  |  correas
-       /  ()  \             | ===:=========:====|> tronco, colgado de 2 cadenas
-      /________\            |____:_________:____|  suelo (tarima)
-     o|        |o             (o)    (o)    (o)    ruedas en ejes de varilla
+            /\               _____________________   tejado: dos placas unidas por
+           //\\             /                     \  bisagras en la cumbre
+          // ||\\  pórtico |      cumbrera         |
+         /  \||/ \         |  --:-----------:--    |  correas (cuelgan el tronco)
+        /    ()   \        | ===:===========:======|> tronco, colgado de 4 cadenas en V
+       /__________ \       |____:___________:______|  suelo (tarima)
+      o|          |o         (o)     (o)     (o)     ruedas en ejes de varilla
 
 - Suelo sobre dos largueros que llevan los ejes (varilla comprada); las
   ruedas (discos pegados entre sí y a la varilla) giran con el eje.
 - Madera grabada con los dibujos de la tarea 8: tarima en el suelo, una
-  viga en cumbrera, correas y largueros, y tablones con bandas de hierro en
-  el disco de fuera de cada rueda.
+  viga en cumbrera, correas y largueros, tablones con bandas de hierro en
+  el disco de fuera de cada rueda y en el tejado (bajando por la pendiente).
 - Dos pórticos en A sobre el suelo, unidos por la cumbrera y dos correas.
-  Los lados quedan abiertos para meter las figuras, de pie a los lados del
-  tronco.
-- El tronco es un palo redondo comprado: cuelga de la cumbrera con dos
-  cadenas enganchadas a dos hembrillas, así que se balancea de verdad.
+  Las figuras van de pie a los lados del tronco, bajo el tejado.
+- El tronco es un palo redondo comprado con dos hembrillas; de cada una
+  salen dos cadenas en V, una a cada correa: se balancea de verdad hacia
+  delante y hacia atrás, pero no se va de lado. Las cadenas pasan por
+  encima de la cabeza de las figuras (`HolguraCabeza`): lo comprueban dos
+  figuras de referencia de pie junto al tronco (`ArieteFiguras`, no se
+  fabrican).
+- Tejado de quita y pon que llega casi hasta el suelo (`AlturaAlero`): dos
+  placas apoyadas en las barras de los pórticos y unidas por dentro, en la
+  cumbre, por bisagras compradas (VarSet `Bisagra`). Las figuras se meten
+  levantando una mitad, que gira en las bisagras, o quitándolo. Son las únicas piezas inclinadas: solo giran alrededor de X,
+  así que siguen siendo prismas a lo largo de X para el planificador
+  (perfiles.py), y no llevan juntas.
 
 Uso: CASTILLO_ELEMENTO=ariete freecadcmd scripts/crear_asedio.py   (o desde preparar.py)
 """
@@ -58,6 +68,7 @@ import FreeCAD as App  # noqa: E402
 import Part  # noqa: E402
 
 import comun  # noqa: E402
+import crear_accesorios  # noqa: E402
 import crear_puente  # noqa: E402
 import crear_puertas  # noqa: E402
 import fc_comun  # noqa: E402
@@ -65,7 +76,7 @@ import fc_comun  # noqa: E402
 V = App.Vector
 X, Y, Z = V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)
 GRUPO = "Asedio"
-ENTEROS = {"Tablones", "VentanaTablones", "Semilla", "RuedasPorLado", "DiscosPorRueda"}
+ENTEROS = {"Tablones", "VentanaTablones", "Semilla", "RuedasPorLado", "DiscosPorRueda", "BisagrasTejado"}
 DISTANCIAS = set()      # pueden ser negativas
 
 PARAMETROS = {
@@ -85,13 +96,20 @@ PARAMETROS = {
     "Ariete": {
         "Largo": (200, "Largo del suelo"),
         "Ancho": (140, "Ancho del suelo y de la base de los pórticos"),
-        "Alto": (150, "Altura de los pórticos sobre el suelo"),
+        "Alto": (180, "Altura de los pórticos sobre el suelo"),
         "AnchoBarra": (12, "Ancho de las barras de los pórticos"),
         "RecesoPortico": (10, "Distancia del extremo del suelo a cada pórtico"),
         "AltoCumbrera": (24, "Alto de la viga cumbrera"),
         "AltoCorrea": (18, "Alto de las correas de los lados"),
-        "AlturaCorrea": (100, "Altura del centro de las correas sobre el suelo (por encima de "
-                              "la cabeza de las figuras)"),
+        "AlturaCorrea": (115, "Altura del centro de las correas sobre el suelo: de ellas cuelgan "
+                              "las cadenas en V del tronco, por encima de la cabeza de las figuras"),
+        "AlturaAlero": (15, "Altura del borde de abajo del tejado sobre el suelo: llega casi hasta "
+                            "él (las figuras se meten levantando un lado del tejado)"),
+        "VueloTejado": (5, "Cuánto sobresale el tejado por delante y por detrás del suelo"),
+        "BisagrasTejado": (2, "Bisagras que unen las dos mitades del tejado"),
+        "MargenBisagraTejado": (30, "Distancia de las bisagras del tejado a sus extremos"),
+        "HolguraCabeza": (5, "Hueco mínimo entre la cabeza de una figura de pie junto al tronco y "
+                             "las cadenas, las correas o el tejado"),
         "RadioRueda": (18, "Radio de las ruedas"),
         "RuedasPorLado": (3, "Ruedas (y ejes) por lado"),
         "DiscosPorRueda": (2, "Discos pegados que forman cada rueda"),
@@ -105,24 +123,34 @@ PARAMETROS = {
         "LargoTronco": (240, "Largo del tronco"),
         "VueloTronco": (10, "Cuánto asoma el tronco por detrás del suelo"),
         "AlturaTronco": (40, "Altura del centro del tronco sobre el suelo (manos de la figura)"),
-        "SeparacionCadenas": (100, "Distancia entre las dos cadenas de las que cuelga el tronco"),
-        "GrosorCadena": (2, "Grosor de la cadena de la que cuelga el tronco (agujeros de la cumbrera)"),
+        "SeparacionCadenas": (100, "Distancia entre las dos V de cadenas de las que cuelga el tronco"),
+        "GrosorCadena": (2, "Grosor de las cadenas de las que cuelga el tronco (agujeros de las correas)"),
     },
 }
 
 
 VARSET = {"parapeto": "Parapeto", "ariete": "Ariete"}
+# VarSets compartidos que usa el ariete: se editan en el castillo y preparar.py los copia;
+# si falta alguno (este script lanzado sin el castillo), se crea con estos valores.
+COMPARTIDOS_ARIETE = {
+    "Hembrilla": crear_puente.PARAMETROS["Hembrilla"],
+    "Bisagra": crear_puertas.PARAMETROS["Bisagra"],
+    "Playmobil": crear_accesorios.PLAYMOBIL,
+}
 
 
 def asegurar_parametros(doc, que):
     """Crea el VarSet del elemento, añade los parámetros que falten y quita los que ya
-    no se usan. El ariete lleva además `Hembrilla` (se edita en el castillo)."""
+    no se usan. El ariete lleva además `Hembrilla`, `Bisagra` y `Playmobil` (se editan
+    en el castillo)."""
     cambios = 0
-    if que == "ariete" and fc_comun.varset(doc, "Hembrilla") is None:
-        vs = doc.addObject("App::VarSet", "VarSetHembrilla")
-        vs.Label = "Hembrilla"
-        for prop, (valor, ayuda) in crear_puente.PARAMETROS["Hembrilla"].items():
-            vs.addProperty("App::PropertyLength", prop, "Base", ayuda)
+    for nombre, params in (COMPARTIDOS_ARIETE.items() if que == "ariete" else ()):
+        if fc_comun.varset(doc, nombre) is not None:
+            continue
+        vs = doc.addObject("App::VarSet", "VarSet" + nombre)
+        vs.Label = nombre
+        for prop, (valor, ayuda) in params.items():
+            vs.addProperty("App::PropertyDistance", prop, "Base", ayuda)
             setattr(vs, prop, valor)
         cambios += 1
     for nombre, params in [(VARSET[que], PARAMETROS[VARSET[que]])]:
@@ -157,8 +185,9 @@ def leer(doc, que):
     p["mesa"] = 0.0          # la mesa de juego
     p["tablon"] = fc_comun.parametros_tablazon(doc)["AnchoTablon"]
     if que == "ariete":
-        hembrilla = fc_comun.varset(doc, "Hembrilla")
-        p["Hembrilla"] = {k: float(getattr(hembrilla, k).Value) for k in crear_puente.PARAMETROS["Hembrilla"]}
+        for compartido, params in COMPARTIDOS_ARIETE.items():
+            vs = fc_comun.varset(doc, compartido)
+            p[compartido] = {k: float(getattr(vs, k).Value) for k in params}
         p["cadena"] = p["Ariete"]["GrosorCadena"]
     return p
 
@@ -262,6 +291,7 @@ def disco_y(x, z, r, y0, t, agujeros=()):
 def ariete(p):
     """({parte: [sólidos]}, extra) del ariete."""
     A, G, zm, H = p["Ariete"], p["G"], p["mesa"], p["Hembrilla"]
+    B, F = p["Bisagra"], p["Playmobil"]
     x0, x1 = 0.0, A["Largo"]
     y0, y1 = 0.0, A["Ancho"]
     xc, yc = (x0 + x1) / 2, (y0 + y1) / 2
@@ -320,14 +350,13 @@ def ariete(p):
         """Media anchura exterior del pórtico a la altura z."""
         return medio - (z - z_s1 - pie) * (medio - punta) / (alto - pie)
 
-    # Cumbrera, con los agujeros de las cadenas, y una correa en cada lado, centrada en la barra.
+    # Cumbrera y una correa en cada lado, centrada en la barra; las correas llevan cerca del
+    # canto de abajo los agujeros de las cadenas.
     rc = p["cadena"] / 2
     xs_cad = [xc - A["SeparacionCadenas"] / 2, xc + A["SeparacionCadenas"] / 2]
-    z_ag = z_c0 + 5
     cumbrera = caja(xp0 + G, xp1, yc - G / 2, yc + G / 2, z_c0, z_c1)
-    for x in xs_cad:
-        cumbrera = cumbrera.cut(cilindro(V(x, yc - G, z_ag), V(x, yc + G, z_ag), rc + 0.25))
     z_co = z_s1 + A["AlturaCorrea"]
+    z_ag = z_co - A["AltoCorrea"] / 2 + 5
     inclinacion = math.atan2(alto - pie, medio - punta)
     ancho_barra_h = barra / math.sin(inclinacion)        # ancho de la barra medido en horizontal
     y_co = media_anchura(z_co) - ancho_barra_h / 2
@@ -336,10 +365,24 @@ def ariete(p):
     if ancho_barra_h < G + 6:
         raise RuntimeError("las barras del pórtico son estrechas para las correas: aumenta "
                            "Ariete.AnchoBarra")
-    correas = [caja(xp0 + G, xp1, yc + s * y_co - G / 2, yc + s * y_co + G / 2,
-                    z_co - A["AltoCorrea"] / 2, z_co + A["AltoCorrea"] / 2) for s in (-1, 1)]
+    if media_anchura(z_co + A["AltoCorrea"] / 2) - (y_co + G / 2) < 0.5:
+        raise RuntimeError("las correas asoman por fuera de los pórticos y tocarían el tejado: "
+                           "aumenta Ariete.AnchoBarra o reduce AltoCorrea")
+    if not (xp0 + G + 10 < xs_cad[0] and xs_cad[1] < xp1 - 10):
+        raise RuntimeError("las cadenas del ariete caen fuera de las correas: reduce "
+                           "Ariete.SeparacionCadenas")
+    correas = []
+    for s in (-1, 1):
+        y = yc + s * y_co
+        correa = caja(xp0 + G, xp1, y - G / 2, y + G / 2,
+                      z_co - A["AltoCorrea"] / 2, z_co + A["AltoCorrea"] / 2)
+        for x in xs_cad:
+            correa = correa.cut(cilindro(V(x, y - G, z_ag), V(x, y + G, z_ag), rc + 0.25))
+        correas.append(correa)
 
-    # Tronco: palo redondo con la punta en cono; cuelga de dos hembrillas y dos cadenas.
+    # Tronco: palo redondo con la punta en cono. Cuelga de dos hembrillas y de cada una
+    # salen dos cadenas en V, una a cada correa: no se va de lado y solo se balancea
+    # hacia delante y hacia atrás.
     rt, z_t = A["DiametroTronco"] / 2, z_s1 + A["AlturaTronco"]
     xt0 = x0 - A["VueloTronco"]
     xt1 = xt0 + A["LargoTronco"]
@@ -350,15 +393,11 @@ def ariete(p):
     if not Polygon(hueco).contains(Point(yc, z_t).buffer(rt + 5)):
         raise RuntimeError("el tronco no pasa con holgura por el hueco de los pórticos: revisa "
                            "Ariete.DiametroTronco y AlturaTronco")
-    if not (xp0 + G + 10 < xs_cad[0] and xs_cad[1] < xp1 - 10):
-        raise RuntimeError("las cadenas del ariete caen fuera de la cumbrera: reduce "
-                           "Ariete.SeparacionCadenas")
     ri, rw = H["DiametroInterior"] / 2, H["GrosorAlambre"] / 2
     z_anilla = z_t + rt + 2 + ri + rw                    # centro de la anilla
-    y_cad = yc - G / 2 - rc - 0.2                        # la cadena sube junto a la cara de la cumbrera
-    if z_anilla + ri + 2 * rw + 10 > z_c0:
-        raise RuntimeError("no queda sitio para las cadenas entre el tronco y la cumbrera: baja "
-                           "Ariete.AlturaTronco")
+    if z_anilla + ri + 2 * rw + 10 > z_ag:
+        raise RuntimeError("no queda sitio para las cadenas entre el tronco y las correas: baja "
+                           "Ariete.AlturaTronco o sube AlturaCorrea")
     anillas, cadenas, largos = [], [], []
     for x in xs_cad:
         anilla = Part.makeTorus(ri + rw, rw, V(x, yc, z_anilla), X)
@@ -366,23 +405,96 @@ def ariete(p):
         rosca = cilindro(V(x, yc, z_t + rt), V(x, yc, z_t + rt - min(H["LargoRosca"], 1.6 * rt)),
                          H["DiametroTaladro"] / 2)
         anillas.append(anilla.fuse([cuello, rosca]).removeSplitter())
-        puntos = [V(x, yc, z_anilla + ri), V(x, y_cad, z_c0 - 3), V(x, y_cad, z_ag),
-                  V(x, yc + G / 2 + rc + 0.2, z_ag)]
-        cadenas.append(crear_puente.cadena(puntos, rc))
-        largos.append(sum((b - a).Length for a, b in zip(puntos, puntos[1:])))
+        for s in (-1, 1):
+            # de la anilla al agujero de la correa, sin rozar su cara de dentro, y a través
+            puntos = [V(x, yc, z_anilla + ri), V(x, yc + s * (y_co - G / 2 - rc - 0.2), z_ag),
+                      V(x, yc + s * (y_co + G / 2 + rc + 0.2), z_ag)]
+            cadenas.append(crear_puente.cadena(puntos, rc))
+            largos.append(sum((b - a).Length for a, b in zip(puntos, puntos[1:])))
+    angulo_v = math.degrees(math.atan2(y_co - G / 2, z_ag - z_anilla - ri))
+
+    # Tejado de quita y pon: dos placas apoyadas en las barras de los pórticos y unidas en
+    # la cumbre por bisagras, por dentro. El eje de las bisagras queda a `c` de la cara de
+    # dentro de las dos placas y cada placa acaba en la perpendicular a ella por el eje:
+    # es como atornillar las bisagras con las placas planas y a tope, y doblarlas.
+    # Las placas solo giran alrededor de X: son prismas a lo largo de X (perfiles.py).
+    dy, dz = medio - punta, alto - pie
+    faldon = math.hypot(dy, dz)
+    rn, gb = B["DiametroNudo"] / 2, B["Grosor"]
+    c = rn + gb / 2                                      # el nudo, a gb/2 de la madera
+    z_bis = z_s1 + pie + (medio * dz - c * faldon) / dy  # eje de las bisagras
+    alero = A["AlturaAlero"]
+    if not pie < alero < alto - 20:
+        raise RuntimeError(f"el tejado del ariete no apoya en los pórticos: Ariete.AlturaAlero debe "
+                           f"quedar entre {pie:g} y {alto - 20:g} mm")
+
+    def mas(q, a, v):
+        return (q[0] + a * v[0], q[1] + a * v[1])
+
+    xr0, xr1 = x0 - A["VueloTejado"], x1 + A["VueloTejado"]
+    tejados, caras_tejado, alas = {}, {}, {}
+    for s, parte in ((1, "TejadoIzquierdo"), (-1, "TejadoDerecho")):   # mirando hacia el tronco
+        u = (-s * dy / faldon, dz / faldon)                # hacia la cumbre
+        n = (s * dz / faldon, dy / faldon)                 # hacia fuera
+        arriba = mas((yc, z_bis), c, n)                    # canto de arriba, cara de dentro
+        abajo = mas(arriba, (z_s1 + alero - arriba[1]) / u[1], u)
+        tejados[parte] = placa_x([abajo, arriba, mas(arriba, G, n), mas(abajo, G, n)], xr0, xr1 - xr0)
+        caras_tejado[parte] = [V(0, n[0], n[1])]
+        bajo_ala = mas(arriba, -B["Largo"] / 2, u)
+        alas[s] = [arriba, bajo_ala, mas(bajo_ala, -gb, n), mas(arriba, -gb, n)]
+    nb = A["BisagrasTejado"]
+    xa = xr0 + A["MargenBisagraTejado"] + B["Alto"] / 2
+    xb = xr1 - A["MargenBisagraTejado"] - B["Alto"] / 2
+    xs_bis = [(xa + xb) / 2] if nb == 1 else [xa + k * (xb - xa) / (nb - 1) for k in range(nb)]
+    if nb < 1 or xb < xa or (nb > 1 and xs_bis[1] - xs_bis[0] < B["Alto"] + 2):
+        raise RuntimeError("las bisagras no caben en el tejado del ariete: revisa "
+                           "Ariete.BisagrasTejado y MargenBisagraTejado")
+    bisagras = []
+    for x in xs_bis:
+        x_ini = x - B["Alto"] / 2
+        nudo = cilindro(V(x_ini, yc, z_bis), V(x_ini + B["Alto"], yc, z_bis), rn)
+        bisagras.append(placa_x(alas[1], x_ini, B["Alto"]).fuse(
+            [placa_x(alas[-1], x_ini, B["Alto"]), nudo]).removeSplitter())
+
+    # Figuras de referencia (no se fabrican): de pie, con el brazo junto al tronco y debajo
+    # de una V de cadenas, que es donde más cerca tienen la cabeza de las cadenas.
+    junto = rt + 1 + F["AnchoBrazo"] + F["AnchoTorso"] / 2
+    figuras = [figura_de_pie(F, x, yc + s * junto, z_s1) for s, x in ((1, xs_cad[0]), (-1, xs_cad[1]))]
 
     formas = {
         "Suelo": [suelo], "Largueros": largueros, "Porticos": porticos, "Cumbrera": [cumbrera],
         "Correas": correas, "Ruedas": ruedas, "RuedasInteriores": ruedas_int, "Ejes": ejes, "Tronco": [tronco],
         "TroncoAnillas": anillas, "TroncoCadenas": cadenas,
+        "TejadoIzquierdo": [tejados["TejadoIzquierdo"]], "TejadoBisagras": bisagras,
+        "TejadoDerecho": [tejados["TejadoDerecho"]], "Figuras": [f for f, _ in figuras],
     }
-    extra = {"largo_eje": ejes[0].BoundBox.YLength, "largo_cadena": max(largos),
-             # cara vista de las piezas grabadas por una cara: la de fuera del ariete
-             "caras": {parte: [V(0, 1 if s.BoundBox.Center.y > yc else -1, 0) for s in formas[parte]]
-                       for parte in ("Largueros", "Correas", "Cumbrera", "Ruedas")},
-             "alto_total": z_s1 + alto - zm, "alto_suelo": z_s1 - zm,
-             "paso_libre": z_co - A["AltoCorrea"] / 2 - z_s1}
+    # cara vista de las piezas grabadas por una cara: la de fuera del ariete
+    caras = {parte: [V(0, 1 if s.BoundBox.Center.y > yc else -1, 0) for s in formas[parte]]
+             for parte in ("Largueros", "Correas", "Cumbrera", "Ruedas")}
+    caras.update(caras_tejado)
+    extra = {"largo_eje": ejes[0].BoundBox.YLength, "largo_cadena": max(largos), "caras": caras,
+             "alto_total": max(t.BoundBox.ZMax for t in tejados.values()) - zm, "alto_suelo": z_s1 - zm,
+             "paso_libre": z_co - A["AltoCorrea"] / 2 - z_s1, "angulo_cadenas": angulo_v,
+             "cabezas": [cab for _, cab in figuras], "holgura_cabeza": A["HolguraCabeza"]}
     return formas, extra
+
+
+def figura_de_pie(F, x, y, z):
+    """Figura Playmobil de pie (VarSet `Playmobil`, como la del castillo) con los pies en
+    (x, y, z), mirando hacia +X. Devuelve (figura, cabeza)."""
+    hombros = F["AltoPiernas"] + F["AltoTorso"]
+    cuello = hombros + F["AltoCuello"]
+    fp, ap = F["FondoPiernas"] / 2, F["AnchoPiernas"] / 2
+    ft, at, fb = F["FondoTorso"] / 2, F["AnchoTorso"] / 2, F["FondoBrazo"] / 2
+    partes = [caja(x - fp, x + fp, y - ap, y + ap, z, z + F["AltoPiernas"]),
+              caja(x - fp, x - fp + F["LargoPie"], y - ap, y + ap, z, z + F["AltoPie"]),
+              caja(x - ft, x + ft, y - at, y + at, z + F["AltoPiernas"], z + hombros),
+              Part.makeCylinder(F["DiametroCabeza"] / 4, F["AltoCuello"], V(x, y, z + hombros))]
+    for s in (-1, 1):
+        y0, y1 = sorted((y + s * at, y + s * (at + F["AnchoBrazo"])))
+        partes.append(caja(x - fb, x + fb, y0, y1, z + hombros - F["LargoBrazo"], z + hombros))
+    cabeza = Part.makeCylinder(F["DiametroCabeza"] / 2, F["AltoTotal"] - cuello, V(x, y, z + cuello))
+    return partes[0].fuse(partes[1:] + [cabeza]).removeSplitter(), cabeza
 
 
 # --- objetos del modelo ----------------------------------------------------------
@@ -404,6 +516,11 @@ PARTES = {
     "Tronco": ("Ariete", "Comprado", False, None),
     "TroncoAnillas": ("Ariete", "Comprado", False, None),
     "TroncoCadenas": ("Ariete", "Comprado", False, None),
+    # Tejado de quita y pon (no se pega): tablones bajando por la pendiente y dos bandas.
+    "TejadoIzquierdo": ("Ariete", "Laser", True, ("Tablones", False)),
+    "TejadoBisagras": ("Ariete", "Comprado", False, None),
+    "TejadoDerecho": ("Ariete", "Laser", True, ("Tablones", False)),
+    "Figuras": ("Ariete", "Referencia", False, None),
 }
 NOTAS = {
     "Panel": "Parapeto para los soldados: la tronera queda a la altura de los brazos de la figura. "
@@ -414,9 +531,8 @@ NOTAS = {
     "Largueros": "Debajo del suelo, uno a cada lado, con los agujeros de los ejes alineados.",
     "Porticos": "Monta aparte los dos pórticos con la cumbrera y las correas y encaja el conjunto "
                 "en el suelo.",
-    "Cumbrera": "Entre las puntas de los dos pórticos, con los agujeros de las cadenas hacia abajo.",
-    "Correas": "Una a cada lado, entre los pórticos. Si quieres tejado, pega encima un trozo de "
-               "fieltro o de cuero, de correa a correa pasando por la cumbrera.",
+    "Cumbrera": "Entre las puntas de los dos pórticos.",
+    "Correas": "Una a cada lado, entre los pórticos, con los agujeros de las cadenas abajo.",
     "Ruedas": "El disco grabado de cada rueda va por fuera, pegado a los demás con los agujeros "
               "alineados. No pegues las ruedas a los largueros.",
     "RuedasInteriores": "Cada rueda son {discos} discos pegados entre sí: estos van por dentro, "
@@ -425,22 +541,38 @@ NOTAS = {
             "en cada punta, dejando un poco de juego con el larguero.",
     "Tronco": "Mete el tronco por el hueco de los pórticos, con la punta hacia delante. Afila la "
               "punta con un sacapuntas grande o con lija, y redondea los cantos.",
-    "TroncoAnillas": "Enrosca las dos hembrillas en el lomo del tronco, debajo de los agujeros de "
-                     "la cumbrera (haz antes un agujero guía de Ø{taladro:g} mm); una gota de epoxi "
-                     "en la rosca.",
-    "TroncoCadenas": "Engancha cada cadena a su hembrilla, pásala por el agujero de la cumbrera y "
-                     "ciérrala con una anilla o un alambre. Las dos igual de largas: el tronco "
-                     "debe colgar horizontal, a la altura de las manos de las figuras, y balancearse "
-                     "sin tocar los pórticos.",
+    "TroncoAnillas": "Enrosca las dos hembrillas en el lomo del tronco, a la altura de los agujeros "
+                     "de las correas (haz antes un agujero guía de Ø{taladro:g} mm); una gota de "
+                     "epoxi en la rosca.",
+    "TroncoCadenas": "De cada hembrilla salen dos cadenas en V, una a cada correa: pásala por el "
+                     "agujero de la correa y ciérrala por fuera con una anilla o un alambre. Las "
+                     "cuatro igual de largas: el tronco debe colgar horizontal, a la altura de las "
+                     "manos de las figuras, y balancearse hacia delante y hacia atrás sin tocar "
+                     "los pórticos.",
+    "TejadoIzquierdo": "El tejado no se pega: para meter las figuras, levanta una mitad (gira en las "
+                       "bisagras) o quítalo entero. "
+                       "Lo más fácil es unir antes las dos mitades con las bisagras (paso "
+                       "siguiente) y ponerlo entero, doblado, sobre las barras de los pórticos, "
+                       "con los tablones grabados por fuera.",
+    "TejadoBisagras": "Por dentro, en la cumbre. Pon las dos mitades del tejado planas sobre la "
+                      "mesa, con la cara lisa hacia arriba y los cantos de arriba a tope, y fija "
+                      "cada bisagra con un ala en cada mitad y el nudo justo sobre la junta (sus "
+                      "clavitos y una gota de epoxi). Comprueba que el tejado se dobla sin rozar.",
+    "TejadoDerecho": "La otra mitad del tejado, unida a la primera por las bisagras.",
 }
 # Orden de montaje que el planificador no puede deducir (las ruedas van en los ejes, que no ve).
-DESPUES = {"RuedasInteriores": ["Suelo", "Largueros"], "Ruedas": ["Suelo", "Largueros", "RuedasInteriores"]}
+# El tejado, de quita y pon, va lo último; las bisagras se dibujan entre sus dos mitades
+# (sus anfitrionas son las de la primera).
+DESPUES = {"RuedasInteriores": ["Suelo", "Largueros"], "Ruedas": ["Suelo", "Largueros", "RuedasInteriores"],
+           "TejadoIzquierdo": ["Ruedas"], "TejadoDerecho": ["TejadoIzquierdo"]}
 # Dirección por la que se saca cada elemento comprado (se coloca al revés).
 DIRECCIONES = {"Ejes": V(0, -1, 0), "Tronco": V(1, 0, 0), "TroncoAnillas": V(0, 0, 1),
-               "TroncoCadenas": V(0, 0, 1)}
-# Piezas donde va cada comprado que no las toca (el tronco cuelga en el aire).
-ANFITRIONES = {parte: ["Porticos", "Cumbrera", "Suelo"]
+               "TroncoCadenas": V(0, 0, 1), "TejadoBisagras": V(0, -1, 0)}
+# Piezas donde va cada comprado que no las toca (el tronco cuelga en el aire), o las que se
+# eligen (las bisagras del tejado: se ven antes de poner la segunda mitad).
+ANFITRIONES = {parte: ["Porticos", "Correas", "Suelo"]
                for parte in ("Tronco", "TroncoAnillas", "TroncoCadenas")}
+ANFITRIONES["TejadoBisagras"] = ["TejadoIzquierdo"]
 
 
 def nombre_objeto(parte):
@@ -448,7 +580,7 @@ def nombre_objeto(parte):
 
 
 def articulo(parte, p, extra):
-    A, H = p["Ariete"], p["Hembrilla"]
+    A, H, B = p["Ariete"], p["Hembrilla"], p["Bisagra"]
     if parte == "Ejes":
         return "Varilla", f"Varilla de madera Ø{A['DiametroEje']:g} mm, {math.ceil(extra['largo_eje'])} mm"
     if parte == "Tronco":
@@ -458,6 +590,8 @@ def articulo(parte, p, extra):
         return "Hembrilla", (f"Hembrilla cerrada de rosca, anilla Ø{H['DiametroInterior']:g} mm "
                              f"interior, alambre {H['GrosorAlambre']:g} mm, rosca "
                              f"Ø{H['DiametroRosca']:g} × {H['LargoRosca']:g} mm (tronco del ariete)")
+    if parte == "TejadoBisagras":
+        return "Bisagra", f"Bisagra de latón en miniatura {B['Largo']:g} × {B['Alto']:g} mm (tejado del ariete)"
     largo = math.ceil((extra["largo_cadena"] + 20) / 10) * 10
     return "Cadena", f"Cadena fina de latón (eslabón ≤ {p['cadena']:g} mm), {largo:.0f} mm"
 
@@ -465,6 +599,13 @@ def articulo(parte, p, extra):
 def anadir_propiedades(obj, parte, p, extra, partes):
     """Pone las propiedades de fabricación; devuelve True si ha cambiado alguna."""
     _, fabricacion, desmontable, trama = PARTES[parte]
+    if fabricacion == "Referencia":      # figuras: el build no las lee
+        if "Fabricacion" not in obj.PropertiesList:
+            obj.addProperty("App::PropertyEnumeration", "Fabricacion", "Fabricacion", "Cómo se fabrica la pieza")
+            obj.Fabricacion = ["Laser", "Impresion3D", "Comprado", "Referencia"]
+        cambio = obj.Fabricacion != "Referencia"
+        obj.Fabricacion = "Referencia"
+        return cambio
     nota = NOTAS.get(parte, "")
     if "Ariete" in p:
         nota = nota.format(discos=p["Ariete"]["DiscosPorRueda"], taladro=p["Hembrilla"]["DiametroTaladro"])
@@ -522,7 +663,7 @@ def choca(a, b):
 def comprobar(doc, formas, extra, propios, log):
     """Nada se solapa: ni las piezas entre sí ni con el resto del modelo."""
     nuevos = [(parte, s) for parte, ss in formas.items() for s in ss]
-    for i, (pa, a) in enumerate(nuevos):
+    for i, (pa, a) in enumerate(comun.progreso(nuevos, "Comprobando choques", mudo=True)):
         for pb, b in nuevos[i + 1:]:
             # un comprado puede entrar en otro (la rosca de la hembrilla en el tronco)
             if PARTES[pa][1] == PARTES[pb][1] == "Comprado":
@@ -538,10 +679,22 @@ def comprobar(doc, formas, extra, propios, log):
             if s.BoundBox.intersect(o.Shape.BoundBox) and s.distToShape(o.Shape)[0] < 1e-3:
                 raise RuntimeError(f"{nombre_objeto(parte)} toca {o.Label}: este modelo solo "
                                    f"debe tener la máquina de asedio")
+    hueco = None
+    for cabeza in extra.get("cabezas", []):
+        for parte, s in nuevos:
+            if PARTES[parte][1] == "Referencia":
+                continue
+            d = cabeza.distToShape(s)[0]
+            if d < extra["holgura_cabeza"]:
+                raise RuntimeError(f"la cabeza de una figura de pie junto al tronco queda a {d:.1f} mm de "
+                                   f"{nombre_objeto(parte)} (Ariete.HolguraCabeza = "
+                                   f"{extra['holgura_cabeza']:g}): sube Ariete.Alto y AlturaCorrea")
+            hueco = d if hueco is None else min(hueco, d)
     if "alto_total" in extra:
         log(f"  ariete: {extra['alto_total']:.0f} mm de alto, suelo a {extra['alto_suelo']:.1f} mm de la "
-            f"mesa, {extra['paso_libre']:.0f} mm libres bajo las correas; ejes de "
-            f"{extra['largo_eje']:.0f} mm, cadenas de {extra['largo_cadena']:.0f} mm")
+            f"mesa, {extra['paso_libre']:.0f} mm libres bajo las correas; cadenas en V a "
+            f"±{extra['angulo_cadenas']:.0f}° de la vertical, a {hueco:.1f} mm de la cabeza de las "
+            f"figuras; ejes de {extra['largo_eje']:.0f} mm, cadenas de {extra['largo_cadena']:.0f} mm")
 
 
 def actualizar(doc, que, log=print):

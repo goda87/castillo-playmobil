@@ -30,7 +30,7 @@ ELEMENTOS = {
 }
 # VarSets que comparten todos los modelos: se editan en el castillo y `preparar.py`
 # los copia a los demás (añade lo que falte y sobrescribe los valores).
-COMPARTIDOS = ["Madera", "Laser", "Silleria", "Tablazon", "Suelos", "Hembrilla", "Playmobil"]
+COMPARTIDOS = ["Madera", "Laser", "Silleria", "Tablazon", "Suelos", "Hembrilla", "Bisagra", "Playmobil"]
 # Los que lleva todo modelo aunque no los use su geometría (juntas, corte y tramas).
 COMPARTIDOS_SIEMPRE = ["Madera", "Laser", "Silleria", "Tablazon", "Suelos"]
 PEDIDO_COMPLETO = os.path.join(DIR_PEDIDOS, "completo.txt")

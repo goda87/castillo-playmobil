@@ -35,7 +35,7 @@ import etiquetar  # noqa: E402
 import fc_comun  # noqa: E402
 
 # VarSets compartidos que necesita un elemento además de comun.COMPARTIDOS_SIEMPRE
-EXTRA_COMPARTIDOS = {"silla": ["Playmobil"], "ariete": ["Hembrilla"]}
+EXTRA_COMPARTIDOS = {"silla": ["Playmobil"], "ariete": ["Hembrilla", "Bisagra", "Playmobil"]}
 
 
 def quitar_obsoletos_laser(vs, log=print):

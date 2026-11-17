@@ -773,7 +773,7 @@ en un grupo (<span class="cmd">Std_Group</span>) <b>Referencias</b>; las piezas 
 (<b>Asedio</b>). Los grupos solo ordenan el árbol; lo que leen los scripts son las propiedades de fabricación.</p>"""
 PARAMETROS_CASTILLO = """Los de la figura, puertas, imanes y bisagras solo hacen falta cuando llegues a esos
 capítulos. Los compartidos (<i>Madera</i>, <i>Laser</i>, <i>Silleria</i>, <i>Tablazon</i>, <i>Suelos</i>,
-<i>Hembrilla</i>, <i>Playmobil</i>) se editan solo aquí, en el castillo: <code>scripts/preparar.py</code> los copia a
+<i>Hembrilla</i>, <i>Bisagra</i>, <i>Playmobil</i>) se editan solo aquí, en el castillo: <code>scripts/preparar.py</code> los copia a
 los modelos de los juguetes sueltos."""
 PARAMETROS_SUELTO = """El suyo va primero; los compartidos (al final, con su nota) son copias de los del
 castillo que pone <code>scripts/preparar.py</code>: basta con ejecutarlo antes de empezar a dibujar (las

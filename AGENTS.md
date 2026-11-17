@@ -331,7 +331,7 @@ Notas técnicas:
   madera = un sketch extruido el grosor de la madera), más `Part::Mirroring`
   y arrays (`Part::FeaturePython`) para piezas repetidas.
 - **VarSets compartidos** (`comun.COMPARTIDOS`: `Madera`, `Laser`,
-  `Silleria`, `Tablazon`, `Suelos`, `Hembrilla`, `Playmobil`): se editan en
+  `Silleria`, `Tablazon`, `Suelos`, `Hembrilla`, `Bisagra`, `Playmobil`): se editan en
   `castillo.FCStd`; `preparar.py` los copia a los demás modelos (añade lo que
   falte y sobrescribe los valores, avisando). Lo que se cambie en la copia de
   otro modelo se pierde en el siguiente build.
@@ -361,7 +361,7 @@ Notas técnicas:
 | `Tablazon` | trama de madera de puertas, puente y trancas: `AnchoTablon` (8), `VariacionAncho`, `AltoBanda` (6), `PosicionBandas` (0,2 del largo desde cada extremo), `LadoAdorno` (16), `AlturaAdorno`, `Semilla` |
 | `Suelos` | losas y tarima de los suelos: `LadoLosa` (21), `VariacionLosa`, `EspecialesPorM2`, `AnchoTabla` (8), `LargoTabla` (64), `VariacionTabla`, `Semilla` |
 | `Parapeto` (en su modelo) | parapeto de asedio: `Tablones` (10, de `Tablazon.AnchoTablon`), `Alto` (92), `VariacionAlto`, `Semilla` (silueta), tronera (`VentanaTablones`, `AlturaVentana`, `AltoVentana`), jabalcones (`FondoJabalcon`, `AltoJabalcon`, `AnchoJabalcon`, `RecesoJabalcon`) |
-| `Ariete` (en su modelo) | `Largo` (200), `Ancho` (140), `Alto` (150, pórticos sobre el suelo), `AnchoBarra`, `RecesoPortico`, `AltoCumbrera`, correas (`AltoCorrea`, `AlturaCorrea`), ruedas (`RadioRueda`, `RuedasPorLado`, `DiscosPorRueda`, `DiametroAgujeroRueda`, `MargenRueda`), ejes (`DiametroEje` 5, `HolguraEje`, `MargenEje`, `Juego`), tronco (`DiametroTronco` 20, `LargoTronco` 240, `VueloTronco`, `AlturaTronco`, `SeparacionCadenas`), `GrosorCadena` |
+| `Ariete` (en su modelo) | `Largo` (200), `Ancho` (140), `Alto` (180, pórticos sobre el suelo), `AnchoBarra`, `RecesoPortico`, `AltoCumbrera`, correas (`AltoCorrea`, `AlturaCorrea` 115), tejado (`AlturaAlero` 15, `VueloTejado`, `BisagrasTejado` 2, `MargenBisagraTejado`), `HolguraCabeza` (5, de las cadenas, correas y tejado a la cabeza de una figura), ruedas (`RadioRueda`, `RuedasPorLado`, `DiscosPorRueda`, `DiametroAgujeroRueda`, `MargenRueda`), ejes (`DiametroEje` 5, `HolguraEje`, `MargenEje`, `Juego`), tronco (`DiametroTronco` 20, `LargoTronco` 240, `VueloTronco`, `AlturaTronco`, `SeparacionCadenas`), `GrosorCadena` |
 | `Playmobil` | medidas aproximadas de la figura (`AltoTotal` 75, `AltoCadera`, piernas, torso, brazos, cabeza) |
 
 Piezas principales: `Base`, `StructWallDerecha/Izquierda`, `Fachada`,
@@ -393,13 +393,16 @@ Máquinas de asedio sueltas (grupo `Asedio`, madera de 3 mm, generadas por
 `scripts/crear_asedio.py`, ver tarea 13): `parapeto.FCStd` (`ParapetoPanel`,
 `ParapetoJabalcones`) y `ariete.FCStd` (`ArieteSuelo`, `ArieteLargueros`,
 `ArietePorticos`, `ArieteCumbrera`, `ArieteCorreas`, `ArieteRuedas`,
-`ArieteRuedasInteriores` y los comprados `ArieteEjes`, `ArieteTronco`,
-`ArieteTroncoAnillas`, `ArieteTroncoCadenas`).
+`ArieteRuedasInteriores`, `ArieteTejadoIzquierdo`, `ArieteTejadoDerecho`, los
+comprados `ArieteEjes`, `ArieteTronco`, `ArieteTroncoAnillas`,
+`ArieteTroncoCadenas`, `ArieteTejadoBisagras` y dos figuras de referencia,
+`ArieteFiguras`).
 
 Figuras de referencia (grupo `Referencias`, `Fabricacion = Referencia`, el
 build las ignora): `PlaymobilDePie` en el castillo y `PlaymobilSentado` en la
 silla (al sentarse las piernas giran 90° en la cadera, no doblan la
-rodilla). Medidas aproximadas: comprobarlas con una figura real.
+rodilla); en el ariete, `ArieteFiguras` (las genera `crear_asedio.py`, en el
+grupo `Asedio`). Medidas aproximadas: comprobarlas con una figura real.
 
 Para inspeccionar un modelo sin abrir la GUI:
 `unzip -p modelos/castillo.FCStd Document.xml` o un script con
@@ -892,7 +895,8 @@ Estado: **implementado** el grabado en los SVG (`scripts/grabado.py`, paso
   atravesados (perpendiculares al lado largo) y dos bandas; `Viga` = un
   solo tablón a lo largo; `Tablones` (parapetos) = como `Puerta` pero con
   todos los tablones del mismo ancho y sin adorno, para que los escalones
-  de la silueta caigan en las juntas. Los tablones son los mismos en las dos caras
+  de la silueta caigan en las juntas (también el tejado del ariete: en una pieza
+  inclinada, `Puerta` y `Tablones` bajan por la pendiente). Los tablones son los mismos en las dos caras
   (atraviesan la madera); los dibujos se eligen aparte en cada cara.
   `crear_puertas.py` marca hojas (`Puerta`), trancas (`Viga`) y marcos con `Silleria`
   (van pegados a la pared: solo por fuera y solo si su banda deja sitio;
@@ -1279,21 +1283,45 @@ castillos. Se generan desde los VarSets `Parapeto` y `Ariete` de sus modelos
   Cumbrera, correas y largueros llevan `Viga`; pórticos y jabalcones son
   marcos en triángulo y quedan lisos.
   Sobre el suelo, dos pórticos en A unidos por la cumbrera y una correa
-  por lado; los lados quedan abiertos para meter las figuras, que caben de
-  pie a los lados del tronco (las correas quedan por encima de su cabeza).
-  El **tronco** es un palo redondo comprado Ø20 que cuelga de la cumbrera
-  con dos cadenas (`GrosorCadena`) y dos hembrillas (las mismas del puente,
-  VarSet `Hembrilla` compartido con el castillo): se balancea de verdad. La
-  punta se afila a mano.
-- No hay piezas inclinadas: `juntas.py` y el planificador solo admiten
-  placas alineadas con los ejes. El tejado se sugiere con las correas (la
-  nota de montaje propone cubrirlo con fieltro o cuero).
+  por lado. Las figuras caben de pie a los lados del tronco, bajo el
+  tejado (las correas quedan por encima de su cabeza); se meten levantando
+  una mitad del tejado o quitándolo.
+  El **tronco** es un palo redondo comprado Ø20 con dos hembrillas (las
+  mismas del puente, VarSet `Hembrilla` compartido con el castillo); de cada
+  una salen **dos cadenas en V** (`GrosorCadena`), una a cada correa, que
+  pasan por un agujero cerca de su canto de abajo: se balancea de verdad
+  hacia delante y hacia atrás, pero no se va de lado. La punta se afila a
+  mano.
+- Las cadenas en V pasan por encima de la cabeza de las figuras: para eso
+  los pórticos son más altos (`Alto` 180, `AlturaCorrea` 115). Lo comprueban
+  dos figuras de referencia de pie (`ArieteFiguras`, VarSet `Playmobil`)
+  con el brazo junto al tronco y debajo de una V, el peor sitio: el script
+  falla si su cabeza queda a menos de `HolguraCabeza` de cadenas, correas o
+  tejado.
+- **Tejado** de quita y pon: dos placas (`ArieteTejadoIzquierdo` y
+  `ArieteTejadoDerecho`, `Desmontable`, trama `Tablones` por fuera) apoyadas
+  en las barras de los pórticos desde `AlturaAlero` (15 mm sobre el suelo:
+  el alero cae casi en el borde del suelo, por encima de las ruedas) y unidas por dentro, en
+  la cumbre, por `BisagrasTejado` bisagras compradas (VarSet `Bisagra`
+  compartido con el castillo). El eje de las bisagras queda a la misma
+  distancia de la cara de dentro de las dos placas y cada placa acaba en la
+  perpendicular por el eje: es como atornillarlas con las placas planas y a
+  tope y doblarlas; el tejado se dobla para guardarlo y se abre hasta
+  quedar plano (se puede levantar un lado). Por fuera, en la cumbre queda
+  una ranura de unos 8 mm.
+- Las placas del tejado son las únicas inclinadas. Solo giran alrededor de
+  X, así que siguen siendo prismas a lo largo de X: `perfiles.eje_normal`
+  devuelve ese eje y el planificador las trata como las demás. No llevan
+  juntas (`juntas.py` solo las hace entre placas a escuadra).
 - El script falla con un error claro si algo no cabe (tronera bajo los
-  tablones, tronco por el hueco de los pórticos, ruedas que se tocan…) o si
-  alguna pieza toca o pisa otra cosa del modelo.
+  tablones, tronco por el hueco de los pórticos, ruedas que se tocan,
+  correas que asoman por fuera de los pórticos, alero que no apoya en los
+  pórticos…) o si alguna pieza toca o pisa otra cosa del modelo.
 - Orden de montaje (`MontarDespues`): las ruedas, después del suelo y los
   largueros (→ ejes). Tronco, hembrillas y cadenas van en el mismo paso,
-  en ese orden (el alfabético de sus objetos).
+  en ese orden (el alfabético de sus objetos). El tejado va lo último: la
+  mitad izquierda, las bisagras (sus anfitrionas son las de esa mitad, así
+  se ven antes de poner la otra) y la mitad derecha.
 - Pendiente: probar las medidas con figuras reales y que el ariete ruede
   bien; la animación no mueve el tronco.
 
