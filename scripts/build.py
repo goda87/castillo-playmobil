@@ -3,25 +3,23 @@
 
 Pasos (cada uno es un script independiente que se puede lanzar suelto):
   despiece     despiece.py de cada elemento (modelos/*.FCStd → out/elementos/*): prepara
-               el modelo, juntas de peine, perfiles 2D, trama grabada y sus instrucciones
-               de montaje (orden, renders y PDF). Con caché: solo rehace los elementos (y
-               pasos) cuyo modelo o scripts han cambiado
+               el modelo, juntas de peine, perfiles 2D, trama grabada y su documentación:
+               instrucciones de montaje (orden, renders y PDF), tutorial de FreeCAD y vídeo.
+               Con caché: solo rehace los elementos (y pasos) cuyo modelo o scripts han
+               cambiado; el vídeo de cada elemento, solo si cambia lo que se ve en él
   corte        python3     cortar.py del pedido completo (pedidos/completo.txt): nesting y
                            SVG → out/svg (grabado en bitmap) y out/svg_vectorial (en
-                           vectores); copia las instrucciones de cada elemento a out/pdf;
-                           compone out/manifest.json y out/piezas con la escena
-                           (castillo y, a su izquierda, los demás elementos)
-  montaje      freecadcmd  orden de montaje de la escena (para la animación)
-  tutorial     python3     tutorial para rehacer el modelo en FreeCAD → out/pdf/tutorial-freecad.pdf
-                           (llama a freecadcmd e imprime con Chromium)
-  animacion    blender     vídeo → out/video/castillo.mp4
+                           vectores); copia las instrucciones y los tutoriales de cada
+                           elemento a out/pdf y sus vídeos a out/video; compone
+                           out/manifest.json y out/piezas con la escena (castillo y, a su
+                           izquierda, los demás elementos)
   web          python3     web estática → out/web (publicar: scripts/publicar_web.py)
   validar      freecadcmd  comprobaciones → out/informe_validacion.json
 
 Uso:
-  python3 scripts/build.py                 todo, calidad final
-  python3 scripts/build.py --preview       renders rápidos (baja resolución)
-  python3 scripts/build.py --sin-video     todo menos renderizar el vídeo
+  python3 scripts/build.py                 todo, calidad final (~1 h desde cero)
+  python3 scripts/build.py --preview       vídeos rápidos (baja resolución)
+  python3 scripts/build.py --sin-video     todo menos los vídeos
   python3 scripts/build.py --desde corte   continúa desde un paso
   python3 scripts/build.py --solo validar  solo un paso
   python3 scripts/build.py --pedido pedidos/otro.txt   documenta otro pedido
@@ -54,7 +52,7 @@ DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, DIR)
 import comun  # noqa: E402
 
-PASOS = ["despiece", "corte", "montaje", "tutorial", "animacion", "web", "validar"]
+PASOS = ["despiece", "corte", "web", "validar"]
 RUIDO = re.compile(r"^\s*$|^(Importing project files|Postprocessing|Recompute|saving)\.*$|"
                    r"^FreeCAD (1|is free)|^\(C\) 20|^Blender |^Read blend|^Fra:|^Saved|"
                    r"^Time:|^Timer |^Blender quit|^\d\d:\d\d\.\d+ ")
@@ -68,34 +66,27 @@ GIRO = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 def comando(paso, op):
     fc = ["freecadcmd"]
-    bl = ["blender", "-b", "-P"]
     return {
-        "despiece": [sys.executable, os.path.join(DIR, "despiece.py")],
+        "despiece": [sys.executable, os.path.join(DIR, "despiece.py")] + (["--sin-video"] if op.sin_video else []),
         "corte": [sys.executable, os.path.join(DIR, "cortar.py"), op.pedido],
-        "montaje": fc + [os.path.join(DIR, "secuencia_montaje.py")],
-        "tutorial": [sys.executable, os.path.join(DIR, "tutorial.py")],
-        "animacion": bl + [os.path.join(DIR, "animacion.py"), "--"]
-        + (["--preview"] if op.preview else []) + (["--sin-render"] if op.sin_video else []),
         "web": [sys.executable, os.path.join(DIR, "web.py")],
-        "validar": fc + [os.path.join(DIR, "validar.py")]
-        + (["--", "--sin-video"] if op.sin_video else []),
+        "validar": fc + [os.path.join(DIR, "validar.py")] + (["--", "--sin-video"] if op.sin_video else []),
     }[paso]
 
 
 # (programa, módulos de Python que necesita, pasos que lo usan, cómo instalarlo en Arch).
 # "a|b" = vale cualquiera de los dos.
 DEPENDENCIAS = [
-    ("freecadcmd", ["numpy", "matplotlib", "shapely"],
-     {"despiece", "montaje", "tutorial", "validar"},
+    ("freecadcmd", ["numpy", "matplotlib", "shapely"], {"despiece", "validar"},
      "sudo pacman -S freecad python-numpy python-matplotlib python-shapely"),
     ("python3", ["PIL"], {"despiece", "corte"}, "sudo pacman -S python-pillow"),
     ("potrace", [], {"despiece"}, "sudo pacman -S potrace"),
-    ("blender", [], {"despiece", "animacion"}, "sudo pacman -S blender"),
+    ("blender", [], {"despiece"}, "sudo pacman -S blender"),
     ("rsvg-convert", [], {"despiece"}, "sudo pacman -S librsvg"),
-    ("pdfunite", [], {"despiece", "tutorial"}, "sudo pacman -S poppler"),
-    ("chromium|google-chrome-stable|google-chrome", [], {"tutorial"}, "sudo pacman -S chromium"),
+    ("pdfunite", [], {"despiece"}, "sudo pacman -S poppler"),
+    ("chromium|google-chrome-stable|google-chrome", [], {"despiece"}, "sudo pacman -S chromium"),
     ("gs", [], {"despiece"}, "sudo pacman -S ghostscript"),
-    ("ffmpeg", [], {"despiece", "animacion", "web"}, "sudo pacman -S ffmpeg"),
+    ("ffmpeg", [], {"despiece", "web", "validar"}, "sudo pacman -S ffmpeg"),
 ]
 
 
@@ -228,8 +219,10 @@ def ejecutar(paso, op):
     inicio = time.time()
     print(f"\n== {paso} ==", flush=True)
     with open(log, "w", encoding="utf-8") as f:
+        # con --preview, todos los pasos miran los vídeos de baja resolución (huella del despiece)
+        env = dict(os.environ, CASTILLO_PREVIEW="1") if op.preview else None
         proc = subprocess.Popen(comando(paso, op), cwd=comun.RAIZ, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, errors="replace")
+                                stderr=subprocess.STDOUT, text=True, errors="replace", env=env)
         # El hilo lee la salida; el principal redibuja el estado aunque el paso calle.
         lineas = queue.Queue()
 
@@ -270,8 +263,8 @@ def ejecutar(paso, op):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--preview", action="store_true", help="renders rápidos de baja resolución")
-    ap.add_argument("--sin-video", action="store_true", help="no renderiza el vídeo")
+    ap.add_argument("--preview", action="store_true", help="vídeos rápidos de baja resolución")
+    ap.add_argument("--sin-video", action="store_true", help="no renderiza los vídeos")
     ap.add_argument("--desde", choices=PASOS, help="empieza en este paso")
     ap.add_argument("--solo", choices=PASOS, help="ejecuta solo este paso")
     ap.add_argument("--verbose", action="store_true", help="muestra toda la salida")

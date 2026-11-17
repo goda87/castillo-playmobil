@@ -18,24 +18,28 @@ Comprueba (errores → el build falla; avisos → se informan):
              capa `grabado`: sin imágenes, un trazado por imagen de trama,
              dentro del rectángulo de la imagen y del área útil, y con la
              misma área grabada que el bitmap (± `TOLERANCIA_AREA_VECTOR`).
-  Montaje    todas las piezas tienen paso y dirección; las forzadas se
-             listan como aviso.
+  Montaje    (de cada elemento del pedido, en su despiece) todas las piezas tienen
+             paso y dirección, cada pieza y cada comprado se colocan una vez y
+             los comprados después de sus piezas; las forzadas se listan como aviso.
   PDF        las instrucciones de cada elemento del pedido están en out/pdf, son
-             las de su despiece (al día), tienen sus páginas y sus pasos colocan
-             cada pieza y cada comprado una vez.
-  Tutorial   el PDF de FreeCAD existe, tiene las páginas del manifiesto, es
-             posterior a los modelos y nombra cada objeto de diseño.
-  Animación  mismas piezas y trayectorias que el manifiesto y los SVG, la
-             sillería de cada pieza con grabado en su tablero, poses clave
-             exactas (≤ 0,01 mm) y vídeo con la duración prevista.
-  Web        están las cuatro páginas, todos sus enlaces locales existen,
-             las descargas (PDF, SVG) son idénticas a las del build, la
-             portada lleva la imagen fija y no se sube el vídeo (solo hay
-             MP4 en la galería).
+             las de su despiece (al día) y tienen sus páginas.
+  Tutorial   el de cada elemento del pedido está en out/pdf, es el de su despiece
+             (al día con su modelo), tiene las páginas de su manifiesto y nombra
+             cada objeto de diseño.
+  Vídeo      el de cada elemento: al día con su despiece, mismas piezas que su
+             manifiesto y trayectorias que los SVG de sus tableros, la sillería
+             de cada pieza con grabado, poses clave exactas (≤ 0,01 mm), la
+             duración prevista y su copia en out/video. Con --sin-video lo que
+             falte o esté viejo es un aviso.
+  Web        están las cinco páginas, todos sus enlaces locales existen,
+             las descargas (PDF) son idénticas a las del build, la
+             portada lleva la imagen fija y no se sube ningún vídeo de la
+             animación (solo hay MP4 en la galería).
 
 Valida el pedido que documenta el build (out/manifest.json, ver cortar.py
 --documentacion), que por defecto tiene todos los elementos.
-Escribe out/informe_validacion.json. Uso: freecadcmd scripts/validar.py
+Escribe out/informe_validacion.json.
+Uso: freecadcmd scripts/validar.py [-- --sin-video] [--preview]
 """
 
 import filecmp
@@ -594,40 +598,53 @@ def validar_grupos(inf, man):
               f"números compartidos por piezas distintas: {malos}")
 
 
+def manifiesto_elemento(e):
+    return comun.leer_json(os.path.join(comun.dir_elemento(e), "manifest.json"))
+
+
+def paginas_pdf(ruta):
+    salida = subprocess.run(["pdfinfo", ruta], capture_output=True, text=True).stdout
+    return int(next(l.split()[-1] for l in salida.splitlines() if l.startswith("Pages:")))
+
+
 def validar_montaje(inf, man):
-    piezas = man["piezas"]
-    sin = [p["nombre"] for p in piezas if "montaje" not in p]
-    inf.check(not sin, f"{len(man['montaje']['pasos'])} pasos de montaje para {len(piezas)} piezas",
-              f"piezas sin paso de montaje: {sin}")
-    # Cada pieza se coloca una sola vez; los pasos de tipo «subconjunto»
-    # vuelven a mover piezas ya montadas en él y no cuentan.
-    en_pasos = [i for paso in man["montaje"]["pasos"] if paso.get("tipo", "pieza") != "subconjunto"
-                for i in paso["piezas"]]
-    inf.check(sorted(en_pasos) == sorted(p["id"] for p in piezas),
-              "cada pieza se coloca en un único paso", "piezas repetidas o ausentes en los pasos")
-    comprados = man.get("comprados", [])
-    en_pasos_c = [c for paso in man["montaje"]["pasos"] for c in paso.get("comprados", [])]
-    if comprados:
-        inf.check(sorted(en_pasos_c) == sorted(c["id"] for c in comprados),
-                  f"{len(comprados)} elementos comprados, cada uno en un único paso",
-                  "elementos comprados repetidos o sin paso de montaje")
-        ids_pieza = {p["id"] for p in piezas}
-        paso_pieza = {i: paso["numero"] for paso in man["montaje"]["pasos"]
-                      if paso.get("tipo", "pieza") == "pieza" for i in paso["piezas"]}
-        tarde = [c["nombre"] for c in comprados
-                 if not set(c["anfitriones"]) <= ids_pieza
-                 or c.get("paso", 0) <= max(paso_pieza.get(a, 10 ** 9) for a in c["anfitriones"])]
-        inf.check(not tarde, "cada elemento comprado va después de colocar sus piezas",
-                  f"elementos comprados antes que sus piezas: {tarde}")
-    forzadas = [p["nombre"] for p in piezas if p.get("montaje", {}).get("forzada")]
-    if forzadas:
-        inf.avisos.append(f"montaje: {len(forzadas)} piezas no tienen trayectoria recta libre "
-                          f"(se montan inclinándolas): {', '.join(forzadas)}")
+    """Montaje de cada elemento del pedido (el de su despiece, el de sus instrucciones y su vídeo)."""
+    for pedido in man.get("pedido", []):
+        e = pedido["elemento"]
+        man_e = manifiesto_elemento(e)
+        piezas = man_e["piezas"]
+        pasos = man_e.get("montaje", {}).get("pasos", [])
+        sin = [p["nombre"] for p in piezas if "montaje" not in p]
+        inf.check(not sin, f"{e}: {len(pasos)} pasos de montaje para {len(piezas)} piezas",
+                  f"{e}: piezas sin paso de montaje: {sin}")
+        # Cada pieza se coloca una sola vez; los pasos de tipo «subconjunto»
+        # vuelven a mover piezas ya montadas en él y no cuentan.
+        en_pasos = [i for paso in pasos if paso.get("tipo", "pieza") == "pieza" for i in paso["piezas"]]
+        inf.check(sorted(en_pasos) == sorted(p["id"] for p in piezas),
+                  f"{e}: cada pieza se coloca en un único paso", f"{e}: piezas repetidas o ausentes en los pasos")
+        comprados = man_e.get("comprados", [])
+        if comprados:
+            en_pasos_c = [c for paso in pasos for c in paso.get("comprados", [])]
+            inf.check(sorted(en_pasos_c) == sorted(c["id"] for c in comprados),
+                      f"{e}: {len(comprados)} elementos comprados, cada uno en un único paso",
+                      f"{e}: elementos comprados repetidos o sin paso de montaje")
+            ids_pieza = {p["id"] for p in piezas}
+            paso_pieza = {i: paso["numero"] for paso in pasos
+                          if paso.get("tipo", "pieza") == "pieza" for i in paso["piezas"]}
+            tarde = [c["nombre"] for c in comprados
+                     if not set(c["anfitriones"]) <= ids_pieza
+                     or c.get("paso", 0) <= max(paso_pieza.get(a, 10 ** 9) for a in c["anfitriones"])]
+            inf.check(not tarde, f"{e}: cada elemento comprado va después de colocar sus piezas",
+                      f"{e}: elementos comprados antes que sus piezas: {tarde}")
+        forzadas = [p["nombre"] for p in piezas if p.get("montaje", {}).get("forzada")]
+        if forzadas:
+            inf.avisos.append(f"montaje de {e}: {len(forzadas)} piezas no tienen trayectoria recta libre "
+                              f"(se montan inclinándolas): {', '.join(forzadas)}")
 
 
 def validar_pdf(inf, man):
     """Instrucciones de cada elemento del pedido: están en out/pdf, son las de su despiece, al
-    día, con todas sus páginas, y su montaje coloca cada pieza y cada comprado una vez."""
+    día y con todas sus páginas."""
     import despiece
     instrucciones = {i["elemento"]: i for i in man.get("instrucciones", [])}
     for pedido in man.get("pedido", []):
@@ -640,83 +657,97 @@ def validar_pdf(inf, man):
         original = despiece.pdf_instrucciones(e)
         inf.check(os.path.exists(original) and filecmp.cmp(ruta, original, shallow=False),
                   f"{e}: PDF igual al de su despiece", f"{e}: el PDF de out/pdf no es el de su despiece")
-        viejos = despiece.desfasados(e)
-        inf.check(not viejos, f"{e}: despiece e instrucciones al día",
+        viejos = despiece.desfasados(e, despiece.PASOS_SIN_VIDEO)
+        inf.check(not viejos, f"{e}: despiece, instrucciones y tutorial al día",
                   f"{e}: despiece desactualizado ({', '.join(viejos)}): python3 scripts/despiece.py {e}")
-        man_e = comun.leer_json(os.path.join(comun.dir_elemento(e), "manifest.json"))
+        man_e = manifiesto_elemento(e)
         pasos = man_e.get("montaje", {}).get("pasos", [])
-        salida = subprocess.run(["pdfinfo", ruta], capture_output=True, text=True).stdout
-        paginas = int(next(l.split()[-1] for l in salida.splitlines() if l.startswith("Pages:")))
+        paginas = paginas_pdf(ruta)
         minimo = 1 + math.ceil(len(pasos) / 2)
         inf.check(paginas == man_e.get("salidas", {}).get("pdf", {}).get("paginas") and paginas >= minimo,
                   f"{e}: PDF con {paginas} páginas ({len(pasos)} pasos)",
                   f"{e}: PDF con {paginas} páginas (se esperaban ≥ {minimo})")
-        en_pasos = sorted(x for paso in pasos if paso.get("tipo", "pieza") == "pieza" for x in paso["piezas"])
-        inf.check(en_pasos == sorted(p["id"] for p in man_e["piezas"]),
-                  f"{e}: cada pieza en un único paso de sus instrucciones",
-                  f"{e}: piezas repetidas o ausentes en los pasos de sus instrucciones")
-        en_pasos_c = sorted(c for paso in pasos for c in paso.get("comprados", []))
-        inf.check(en_pasos_c == sorted(c["id"] for c in man_e.get("comprados", [])),
-                  f"{e}: cada comprado en un único paso de sus instrucciones",
-                  f"{e}: comprados repetidos o sin paso en sus instrucciones")
 
 
 def validar_tutorial(inf, man):
-    ruta = os.path.join(comun.DIR_PDF, "tutorial-freecad.pdf")
-    datos = os.path.join(comun.DIR_TMP, "tutorial", "datos.json")
-    if not inf.check(os.path.exists(ruta) and os.path.exists(datos), "tutorial de FreeCAD generado",
-                     "falta el tutorial de FreeCAD (paso tutorial)"):
-        return
-    salida = subprocess.run(["pdfinfo", ruta], capture_output=True, text=True).stdout
-    paginas = int(next(l.split()[-1] for l in salida.splitlines() if l.startswith("Pages:")))
-    inf.check(paginas == man.get("salidas", {}).get("tutorial", {}).get("paginas"),
-              f"tutorial con {paginas} páginas", f"tutorial con {paginas} páginas ≠ manifiesto")
-    modelos = [comun.fcstd_elemento(e) for e in comun.ELEMENTOS if os.path.exists(comun.fcstd_elemento(e))]
-    inf.check(os.path.getmtime(ruta) >= max(map(os.path.getmtime, modelos)), "tutorial al día con los modelos",
-              "el tutorial es anterior a algún .FCStd de modelos/: vuelve a lanzar el paso tutorial")
-    texto = subprocess.run(["pdftotext", ruta, "-"], capture_output=True, text=True).stdout
-    objetos = [o["label"] for c in comun.leer_json(datos)["capitulos"] for o in c["objetos"]]
-    faltan = [o for o in objetos if o not in texto]
-    inf.check(not faltan, f"tutorial: {len(objetos)} objetos de diseño documentados",
-              f"tutorial: faltan {len(faltan)} objetos: {', '.join(faltan[:5])}")
-    sin_cap = man.get("salidas", {}).get("tutorial", {}).get("sin_capitulo", [])
-    if sin_cap:
-        inf.avisos.append(f"tutorial: {len(sin_cap)} objetos sin capítulo propio (salen en «Otras piezas»; "
-                          f"añádelos a CAPITULOS en tutorial_datos.py): {', '.join(sin_cap[:8])}")
+    """Tutorial de FreeCAD de cada elemento del pedido: en out/pdf, igual al de su despiece, con
+    las páginas de su manifiesto y todos sus objetos de diseño nombrados."""
+    import despiece
+    tutoriales = {t["elemento"]: t for t in man.get("tutoriales", [])}
+    for pedido in man.get("pedido", []):
+        e = pedido["elemento"]
+        t = tutoriales.get(e)
+        ruta = os.path.join(comun.DIR_PDF, t["archivo"]) if t else None
+        datos = os.path.join(comun.dir_elemento(e), "tmp", "tutorial", "datos.json")
+        if not inf.check(ruta and os.path.exists(ruta) and os.path.exists(datos),
+                         f"{e}: tutorial de FreeCAD en out/pdf", f"{e}: falta el tutorial de FreeCAD (despiece)"):
+            continue
+        original = despiece.pdf_tutorial(e)
+        inf.check(os.path.exists(original) and filecmp.cmp(ruta, original, shallow=False),
+                  f"{e}: tutorial igual al de su despiece", f"{e}: el tutorial de out/pdf no es el de su despiece")
+        man_e = manifiesto_elemento(e)
+        tut = man_e.get("salidas", {}).get("tutorial", {})
+        paginas = paginas_pdf(ruta)
+        inf.check(paginas == tut.get("paginas"), f"{e}: tutorial con {paginas} páginas",
+                  f"{e}: tutorial con {paginas} páginas ≠ manifiesto ({tut.get('paginas')})")
+        texto = subprocess.run(["pdftotext", ruta, "-"], capture_output=True, text=True).stdout
+        objetos = [o["label"] for c in comun.leer_json(datos)["capitulos"] for o in c["objetos"]]
+        faltan = [o for o in objetos if o not in texto]
+        inf.check(not faltan, f"{e}: tutorial con sus {len(objetos)} objetos de diseño",
+                  f"{e}: al tutorial le faltan {len(faltan)} objetos: {', '.join(faltan[:5])}")
+        sin_cap = tut.get("sin_capitulo", [])
+        if sin_cap:
+            inf.avisos.append(f"tutorial de {e}: {len(sin_cap)} objetos sin capítulo propio (salen en «Otras "
+                              f"piezas»; añádelos a CAPITULOS en tutorial_datos.py): {', '.join(sin_cap[:8])}")
 
 
-def validar_animacion(inf, man, total_svg, exigir_video):
-    ruta = os.path.join(comun.DIR_TMP, "verificacion_animacion.json")
-    if not inf.check(os.path.exists(ruta), "escena de animación generada", "falta la escena de animación"):
-        return
-    v = comun.leer_json(ruta)
-    inf.check(v["piezas_en_escena"] == len(man["piezas"]),
-              f"animación: {v['piezas_en_escena']} piezas (= manifiesto)",
-              f"animación: {v['piezas_en_escena']} piezas ≠ {len(man['piezas'])}")
-    inf.check(v["lineas_svg"] == total_svg == v["objetos_linea"],
-              f"animación: {v['lineas_svg']} trayectorias (= SVG)",
-              f"animación: trayectorias {v['lineas_svg']}/{v['objetos_linea']} ≠ SVG {total_svg}")
-    grabadas = sum(1 for pz in man["piezas"] if pz.get("grabado_imagen", {}).get("atlas"))
-    inf.check(v.get("piezas_grabadas", 0) == grabadas,
-              f"animación: sillería de {grabadas} piezas en los tableros",
-              f"animación: sillería de {v.get('piezas_grabadas', 0)} piezas en los tableros ≠ {grabadas}")
-    inf.check(not v["errores_pose"], "animación: poses clave exactas (≤ 0,01 mm)",
-              f"animación: {len(v['errores_pose'])} poses fuera de tolerancia")
-    video = os.path.join(comun.DIR_VIDEO, "castillo.mp4")
-    if not os.path.exists(video):
-        (inf.errores if exigir_video else inf.avisos).append("vídeo no renderizado")
-        return
-    salida = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                             "-of", "default=nw=1:nk=1", video], capture_output=True, text=True).stdout
-    dur = float(salida.strip() or 0)
-    if abs(dur - v["duracion_s"]) < 0.6:
-        inf.ok.append(f"vídeo de {dur:.1f} s")
-    elif exigir_video:
-        inf.errores.append(f"vídeo de {dur:.1f} s (se esperaban {v['duracion_s']:.1f} s)")
-    else:
-        # con --sin-video el vídeo es de un render anterior
-        inf.avisos.append(f"vídeo desactualizado: {dur:.1f} s (se esperaban "
-                          f"{v['duracion_s']:.1f} s); vuelve a renderizarlo sin --sin-video")
+def validar_videos(inf, man, exigir_video):
+    """Vídeo de cada elemento del pedido: al día, escena fiel (piezas, trayectorias de sus SVG,
+    sillería, poses) y duración prevista; copia en out/video. Sin `exigir_video` (build
+    --sin-video) lo que falte o esté viejo es un aviso."""
+    import despiece
+    falta = inf.errores.append if exigir_video else inf.avisos.append
+    videos = {v["elemento"]: v for v in man.get("videos", [])}
+    for pedido in man.get("pedido", []):
+        e = pedido["elemento"]
+        mp4 = despiece.video(e)
+        dir_video = os.path.dirname(mp4)
+        ruta = os.path.join(dir_video, "verificacion.json")
+        if not os.path.exists(mp4) or not os.path.exists(ruta):
+            falta(f"{e}: vídeo no renderizado (python3 scripts/despiece.py {e})")
+            continue
+        viejos = despiece.desfasados(e, despiece.PASOS_VIDEO)
+        if viejos:
+            falta(f"{e}: vídeo desactualizado ({', '.join(viejos)}): python3 scripts/despiece.py {e}"
+                  + (" --preview" if despiece.PREVIEW else ""))
+            continue
+        v = comun.leer_json(ruta)
+        man_e = manifiesto_elemento(e)
+        n_svg = 0
+        for h in comun.leer_json(os.path.join(dir_video, "tableros.json"))["hojas"]:
+            n_svg += len(comun.parsear_svg(os.path.join(dir_video, "svg", h["archivo"]))[2])
+        inf.check(v["piezas_en_escena"] == len(man_e["piezas"]),
+                  f"{e}: vídeo con sus {v['piezas_en_escena']} piezas",
+                  f"{e}: vídeo con {v['piezas_en_escena']} piezas ≠ {len(man_e['piezas'])}")
+        inf.check(v["lineas_svg"] == n_svg == v["objetos_linea"],
+                  f"{e}: vídeo con las {n_svg} trayectorias de sus tableros",
+                  f"{e}: trayectorias del vídeo {v['lineas_svg']}/{v['objetos_linea']} ≠ SVG {n_svg}")
+        grabadas = sum(1 for pz in man_e["piezas"] if pz.get("grabado_imagen", {}).get("atlas"))
+        inf.check(v.get("piezas_grabadas", 0) == grabadas,
+                  f"{e}: grabado de {grabadas} piezas en los tableros del vídeo",
+                  f"{e}: grabado de {v.get('piezas_grabadas', 0)} piezas en los tableros del vídeo ≠ {grabadas}")
+        inf.check(not v["errores_pose"] and not v["choques_en_vuelo"],
+                  f"{e}: vídeo con poses clave exactas (≤ 0,01 mm) y sin choques",
+                  f"{e}: vídeo con {len(v['errores_pose'])} poses fuera de tolerancia y "
+                  f"{len(v['choques_en_vuelo'])} choques")
+        salida = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                 "-of", "default=nw=1:nk=1", mp4], capture_output=True, text=True).stdout
+        dur = float(salida.strip() or 0)
+        inf.check(abs(dur - v["duracion_s"]) < 0.6, f"{e}: vídeo de {dur:.1f} s",
+                  f"{e}: vídeo de {dur:.1f} s (se esperaban {v['duracion_s']:.1f} s)")
+        copia = os.path.join(comun.DIR_VIDEO, videos[e]["archivo"]) if e in videos else None
+        inf.check(copia and os.path.exists(copia) and filecmp.cmp(copia, mp4, shallow=False),
+                  f"{e}: vídeo copiado a out/video", f"{e}: el vídeo de out/video no es el de su despiece")
 
 
 def validar_web(inf, man):
@@ -737,9 +768,7 @@ def validar_web(inf, man):
     inf.check(not rotos, "web: todos los enlaces locales existen",
               f"web: {len(rotos)} enlaces rotos: {', '.join(sorted(rotos)[:5])}")
     copias = [(os.path.join(comun.DIR_PDF, i["archivo"]), os.path.join(web, "descargas", i["archivo"]))
-              for i in man.get("instrucciones", [])]
-    copias.append((os.path.join(comun.DIR_PDF, "tutorial-freecad.pdf"),
-                   os.path.join(web, "descargas", "tutorial-freecad.pdf")))
+              for i in man.get("instrucciones", []) + man.get("tutoriales", [])]
     distintas = [os.path.basename(a) for a, b in copias
                  if not os.path.exists(b) or not filecmp.cmp(a, b, shallow=False)]
     inf.check(not distintas, f"web: descargas al día ({len(copias)} ficheros)",
@@ -757,14 +786,17 @@ def validar_web(inf, man):
 
 
 def main():
-    exigir_video = "--sin-video" not in fc_comun.args_script()
+    import despiece
+    args = fc_comun.args_script()
+    exigir_video = "--sin-video" not in args
+    despiece.PREVIEW = despiece.PREVIEW or "--preview" in args   # (o CASTILLO_PREVIEW=1)
     man = comun.leer_manifiesto()
     formas = fc_comun.cargar_piezas_locales(man)
     inf = Informe()
     pr = comun.Progreso("Validación", 9)
     validar_piezas(inf, man, formas)
     pr(1, "piezas")
-    total_svg = validar_svg(inf, man, formas)
+    validar_svg(inf, man, formas)
     pr(1, "SVG")
     validar_grabado(inf, man, formas)
     validar_svg_vectorial(inf, man)
@@ -775,8 +807,8 @@ def main():
     validar_pdf(inf, man)
     validar_tutorial(inf, man)
     pr(2, "PDF")
-    validar_animacion(inf, man, total_svg, exigir_video)
-    pr(1, "animación")
+    validar_videos(inf, man, exigir_video)
+    pr(1, "vídeos")
     validar_web(inf, man)
     pr.fin("web")
     comun.escribir_json(os.path.join(comun.OUT, "informe_validacion.json"),

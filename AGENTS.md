@@ -17,8 +17,10 @@ Cada juguete es un **elemento** con su propio modelo (`modelos/<elemento>.FCStd`
 el castillo (con sus puertas, puente levadizo y torno) y los juguetes sueltos
 banco, mesa, silla, abrevadero, parapeto y ariete, **una unidad por fichero**.
 Cada elemento tiene su **despiece** precalculado (`scripts/despiece.py`: juntas,
-perfiles 2D, números de pieza y trama grabada), que no depende del tablero; con
-él se corta en la página **`cortar.html`** de la web: se elige el pedido
+perfiles 2D, números de pieza y trama grabada) y su **documentación**
+(instrucciones de montaje, tutorial de FreeCAD y vídeo), que no dependen del
+tablero ni del pedido y solo se rehacen si cambia su modelo; con el despiece
+se corta en la página **`cortar.html`** de la web: se elige el pedido
 (`castillo 1`, `silla 2`, `ariete 3`) y el tablero en un formulario, se corta
 en el navegador en segundos (`scripts/cortar.py`, con Pyodide) y se descargan
 los SVG, sin instalar nada (tarea 11).
@@ -69,14 +71,17 @@ scripts/
   build.py              script global: ejecuta todos los pasos y valida
   comun.py              rutas, elementos (ELEMENTOS), pedidos, parámetros por defecto, JSON, SVG (sin FreeCAD)
   fc_comun.py           utilidades FreeCAD: piezas físicas, marcos locales, guardado
-  despiece.py           despiece de cada elemento, con caché (lanza los cuatro pasos siguientes)
+  despiece.py           despiece y documentación de cada elemento, con caché (lanza los pasos siguientes)
     preparar.py           1. crea el modelo si falta, copia los VarSets compartidos, etiqueta y regenera
     juntas.py             2. juntas de peine
     despiece_2d.py        3. perfiles 2D a su medida, números de pieza, corte común, zonas de grabado
     grabado.py            4. trama grabada con los dibujos hechos a mano (python3 + PIL + potrace)
-    secuencia_montaje.py  5. orden de montaje y direcciones de inserción (también para la escena del build)
+    secuencia_montaje.py  5. orden de montaje y direcciones de inserción
     render_pasos.py       6. imágenes de los pasos (Blender)
     instrucciones.py      7. PDF de instrucciones del elemento
+    tutorial.py           8. PDF del tutorial para rehacer su modelo a mano (con tutorial_datos.py)
+    cortar.py --video     9. una unidad en los tableros, para el vídeo
+    animacion.py         10. vídeo del elemento (Blender + ffmpeg)
   cortar.py             el corte de un pedido (sin FreeCAD): kerf y juego, nesting, SVG, resumen; lo
                         ejecutan cortar.html en el navegador y el paso corte del build
   nesting.py            geometría 2D del corte: kerf y juego, MaxRects, texto de trazo y SVG (sin FreeCAD)
@@ -87,14 +92,12 @@ scripts/
   crear_asedio.py       máquinas de asedio sueltas: parapeto y ariete (tarea 13)
   etiquetar.py          tarea 1 (también se puede lanzar desde la GUI como macro)
   blender_escena.py     escena común de Blender (materiales, piezas, cámara)
-  tutorial_datos.py     paso 4c (freecadcmd): datos y figuras del tutorial de FreeCAD
-  tutorial.py           paso 4c: PDF del tutorial para rehacer el modelo a mano
-  animacion.py          paso 5: vídeo (Blender + ffmpeg)
-  web.py                paso 5b: web estática del proyecto (python3 + ffmpeg), con cortar.html
+  tutorial_datos.py     (freecadcmd, lo lanza tutorial.py) datos y figuras del tutorial de un modelo
+  web.py                paso web: web estática del proyecto (python3 + ffmpeg), con cortar.html
   publicar_web.py       sube out/web al servidor FTP (a mano, no es un paso del build)
   plantilla_piedras.py  plantillas A4 para dibujar a mano piedras, madera y suelos → in/ (tarea 8, a mano)
   leer_piedras.py       lee las fotos de la plantilla → out/piedras/ (tarea 8, a mano)
-  validar.py            paso 6: validación de todas las salidas
+  validar.py            paso validar: validación de todas las salidas
 out/
   elementos/<elemento>/ despiece de un elemento (no depende del tablero ni del pedido):
     manifest.json         piezas (con número y etiqueta: S3…), comprados, juntas, zonas de grabado
@@ -104,10 +107,14 @@ out/
     grabado/<id>.png      trama de cada pieza con Grabado (1 bit, negro = grabar); trazos.json en
                           vectores; atlas.png para los renders
     pdf/instrucciones-<elemento>.pdf  instrucciones de montaje del elemento
+    pdf/tutorial-<elemento>.pdf       tutorial para reconstruir su modelo en FreeCAD
+    video/<elemento>.mp4  su vídeo (despiece → corte → montaje); tableros.json y svg/: la unidad
+                          cortada que enseña; verificacion.json: lo que ha comprobado la animación
     tmp/pasos/            renders de sus pasos (portada.png, paso_NNN.png)
+    tmp/tutorial/         datos.json y figuras del tutorial
     cache.json, logs/     huellas de la caché y salida de cada paso
   manifest.json         el pedido del build en una escena: piezas (ids P001… de todo el pedido),
-                        comprados, juntas, hojas, montaje (lo leen montaje, PDF, animación, web, validar)
+                        comprados, juntas, hojas, instrucciones, tutoriales y vídeos (lo leen web y validar)
   piezas/<id>.brep|stl  las del despiece de cada elemento, con el id del pedido
   piezas/C<nnn>.stl     cada elemento comprado (imán, bisagra…), en coordenadas de su elemento
   svg/<grosor>mm_hoja<N>.svg
@@ -115,14 +122,14 @@ out/
   svg_vectorial/        los mismos SVG con el grabado trazado en vectores (para Rhino)
   grabado/atlas.png     todas las tramas del pedido juntas, a 4 px/mm, para los renders de Blender
   pdf/instrucciones-<elemento>.pdf  copia de las de cada elemento del pedido (para la web)
-  pdf/tutorial-freecad.pdf  tutorial paso a paso para reconstruir el modelo en FreeCAD
-  video/castillo.mp4
+  pdf/tutorial-<elemento>.pdf       copia del tutorial de cada elemento del pedido (para la web)
+  video/<elemento>.mp4  copia del vídeo de cada elemento del pedido (no se publica)
   web/                  la web lista para subir (index, instrucciones, cortar, tutorial, galería);
                         cortar/ con el despiece de cada elemento para cortar en el navegador
   piedras/              piedras leídas de las fotos (PNG RGBA, indice.json, control/)
   informe_validacion.json
   logs/<paso>.log       salida completa de cada paso
-  tmp/                  intermedios (imágenes de pasos, fotogramas, .blend)
+  tmp/                  intermedios
 ```
 
 ## Build
@@ -237,29 +244,28 @@ calibre (kerf = medida del modelo − medida real) y ponerlo en `laser.ini`;
 después el encaje, con una prueba de juego (`pedidos/prueba-juego-silla.txt`,
 en «Pedidos del proyecto» de la página).
 
-Build completo (despiece de todo, corte del pedido completo y documentación):
+Build completo (despiece y documentación de todo, corte del pedido completo y web):
 
 ```
-python3 scripts/build.py                 # todo, calidad final (el vídeo tarda horas)
-python3 scripts/build.py --preview       # renders rápidos de baja resolución
-python3 scripts/build.py --sin-video     # todo menos renderizar el vídeo (~10 min)
+python3 scripts/build.py                 # todo, calidad final (~1 h desde cero)
+python3 scripts/build.py --preview       # vídeos rápidos de baja resolución
+python3 scripts/build.py --sin-video     # todo menos los vídeos (~20 min desde cero)
 python3 scripts/build.py --desde corte   # continuar desde un paso
 python3 scripts/build.py --solo validar  # un único paso
 python3 scripts/build.py --pedido pedidos/otro.txt   # documentar otro pedido
 ```
 
-Pasos: `despiece` → `corte` → `montaje` → `tutorial` → `animacion` → `web` →
-`validar`. Cada paso es un script independiente (freecadcmd, blender o
-python3). `despiece` (despiece.py) deja el de cada elemento en
-`out/elementos/<elemento>/`, con sus instrucciones en PDF; `corte`
-(`cortar.py <pedido>`) coloca el pedido en los tableros (`out/svg`), copia las
-instrucciones de sus elementos a `out/pdf/` y compone
-`out/manifest.json` con todas sus piezas en una escena: el castillo en su
-sitio y, a su izquierda, los demás elementos en columnas sobre la misma
-mesa (solo traslaciones; ids `P001…` de todo el pedido, nombres con `#copia`
-si hay varias). Los pasos siguientes leen y amplían ese manifiesto
-(`montaje` calcula el de la escena para la animación). El
-build se para en el primer paso que falla; la validación falla si hay
+Pasos: `despiece` → `corte` → `web` → `validar`. Cada paso es un script
+independiente (python3 o freecadcmd). `despiece` (despiece.py) deja el de
+cada elemento en `out/elementos/<elemento>/`, con su documentación:
+instrucciones y tutorial en PDF y su vídeo (`--sin-video` y `--preview` pasan
+al despiece); `corte` (`cortar.py <pedido>`) coloca el pedido en los tableros
+(`out/svg`), copia las instrucciones y los tutoriales de sus elementos a
+`out/pdf/` y sus vídeos a `out/video/`, y compone `out/manifest.json` con
+todas sus piezas en una escena: el castillo en su sitio y, a su izquierda,
+los demás elementos en columnas sobre la misma mesa (solo traslaciones; ids
+`P001…` de todo el pedido, nombres con `#copia` si hay varias), que leen la
+web y la validación. El build se para en el primer paso que falla; la validación falla si hay
 errores (los avisos solo se informan). `preparar.py` es el único que
 escribe en los `.FCStd` (solo si falta algo) y se niega si el fichero está
 abierto en FreeCAD.
@@ -269,12 +275,19 @@ que lee (el modelo; el castillo, si el elemento copia sus VarSets; los
 scripts del paso y `fc_comun.py`; las fotos de las piedras) y se salta si
 coincide; cada paso se vuelve a mirar después del anterior, así que si
 `preparar` se repite pero no cambia el modelo, las juntas no se rehacen.
+Así, cambiar la silla solo rehace la documentación de la silla: su PDF, su
+tutorial y su vídeo, no los del castillo.
 Los cambios en `comun.py` no cuentan: si se toca allí algo que
 cambie el despiece (TRAMAS, parámetros por defecto), `despiece.py --forzar`.
-`laser.ini` tampoco: el despiece no depende del láser ni del tablero.
-El despiece del castillo tarda ~20 min (12 las juntas, 4 el montaje); el
-de los demás, segundos. `despiece.py --sin-instrucciones` hace solo lo que
-necesita el corte.
+`laser.ini` tampoco: el despiece no depende del láser ni del tablero. Solo
+el corte del vídeo (paso `tableros`) usa sus tableros, margen, separación y
+corte común (con kerf y juego 0); la huella del vídeo es la de lo que
+enseña (montaje, grabado, el contenido de esos tableros y si es
+`--preview`), así que ajustar el kerf o el juego no lo vuelve a renderizar.
+El despiece del castillo tarda ~15 min (8 las juntas, 2 el montaje, 2 el
+PDF), más su tutorial (~1 min) y su vídeo (~20 min); el de los demás,
+segundos más 2–5 min de vídeo. `despiece.py --sin-instrucciones` hace solo lo que
+necesita el corte; `--sin-video`, todo menos los vídeos.
 
 Mientras un paso trabaja, el build muestra una línea de estado: tiempo
 del paso, barra de la tarea en curso con lo que queda, CPU del proceso y
@@ -365,6 +378,14 @@ desde `preparar.py`, que crea el fichero si no existe): `banco.FCStd`
 `ExtremoAbrevadero`, `ExtremoAbrevaderoDer`), `mesa.FCStd` (`TableroMesa`,
 `PataMesa`, `PataMesaDer`, `TravesanoMesa`) y `silla.FCStd` (`AsientoSilla`, `PataSilla`,
 `PataSillaDer`, `RespaldoSilla`). Solo llevan juntas entre sus propias piezas.
+Banco y mesa llevan un **travesaño** entre las patas para que no se doblen a
+lo largo: placa vertical centrada en el ancho de las patas, entre el hueco de
+los pies y el tablero, con lengüetas pasantes en las patas (juntas en T). Si
+ya existe el modelo, `crear_accesorios.py` añade el travesaño que falte; falla
+con un error claro si no deja un grosor de madera por encima del hueco y por
+debajo del tablero. En la mesa (12 mm de alto) la lengüeta lleva hombros; en
+el banco (6 mm, menos de 3 × `DienteMin`) es una sola lengüeta del alto
+entero: el travesaño se pasa por las mortajas con las patas ya puestas.
 Cuántos se cortan lo dice el pedido (`pedidos/completo.txt` para el build:
 6 bancos, 4 abrevaderos, 2 mesas, 8 sillas, 4 parapetos y 1 ariete).
 
@@ -378,14 +399,6 @@ Máquinas de asedio sueltas (grupo `Asedio`, madera de 3 mm, generadas por
 Figuras de referencia (grupo `Referencias`, `Fabricacion = Referencia`, el
 build las ignora): `PlaymobilDePie` en el castillo y `PlaymobilSentado` en la
 silla (al sentarse las piernas giran 90° en la cadera, no doblan la
-Banco y mesa llevan un **travesaño** entre las patas para que no se doblen a
-lo largo: placa vertical centrada en el ancho de las patas, entre el hueco de
-los pies y el tablero, con lengüetas pasantes en las patas (juntas en T). Si
-ya existe el modelo, `crear_accesorios.py` añade el travesaño que falte; falla
-con un error claro si no deja un grosor de madera por encima del hueco y por
-debajo del tablero. En la mesa (12 mm de alto) la lengüeta lleva hombros; en
-el banco (6 mm, menos de 3 × `DienteMin`) es una sola lengüeta del alto
-entero: el travesaño se pasa por las mortajas con las patas ya puestas.
 rodilla). Medidas aproximadas: comprobarlas con una figura real.
 
 Para inspeccionar un modelo sin abrir la GUI:
@@ -928,10 +941,10 @@ la mesa y parecería la cara libre):
 
 ### 9. Instrucciones de montaje en PDF
 
-Estado: **implementado**, **un PDF por elemento** (los tres últimos pasos
-de su despiece: `secuencia_montaje.py`, `render_pasos.py` e
-`instrucciones.py`, con caché: solo se rehacen si cambia el modelo o sus
-scripts, nunca al cortar). Portada, lista de materiales (piezas con su
+Estado: **implementado**, **un PDF por elemento** (tres pasos de su
+despiece: `secuencia_montaje.py`, `render_pasos.py` e `instrucciones.py`,
+con caché: solo se rehacen si cambia el modelo o sus scripts, nunca al
+cortar). Portada, lista de materiales (piezas con su
 número y su prefijo, superficie de madera por grosor y comprados),
 consejos y un paso por media página con render de Blender (piezas nuevas
 en naranja, separadas en su dirección de inserción y con flecha). El mapa
@@ -963,10 +976,6 @@ sirve cuando la dependencia no se deduce de la geometría (p. ej. la hoja de
 una puerta cuelga del marco por unas bisagras que el planificador no ve).
 Llega al manifiesto como `despues_de` y la respetan juntas.py y
 secuencia_montaje.py.
-
-En la escena del build (para la animación) las piezas sueltas (conjuntos no
-unidos al castillo, como bancos y abrevaderos) se montan **al final**,
-agrupadas por familia.
 
 Las instrucciones de cada elemento están en
 `out/elementos/<elemento>/pdf/instrucciones-<elemento>.pdf` (y el build las
@@ -1008,32 +1017,46 @@ Implementación:
 
 ### 10. Animación del proceso (despiece → corte → montaje)
 
-Estado: **implementado** en `scripts/animacion.py` (1080p/24 fps, ~2–3 h
-de render; con `--preview` 960×540, ~40 min). Cumple los requisitos de precisión de abajo,
-con estas salvedades:
+Estado: **implementado**, **un vídeo por elemento**: el paso `video` de
+su despiece (`scripts/animacion.py`, 1080p/24 fps; el del castillo, ~20 min
+de render; el de un juguete suelto, 2–5 min; con `--preview`
+960×540). Con caché, como las instrucciones: solo se vuelve a renderizar
+si cambia lo que enseña (su montaje, su grabado o sus tableros, ver
+«Caché del despiece»), nunca por cambiar otro elemento. Queda en
+`out/elementos/<elemento>/video/<elemento>.mp4` y el build lo copia a
+`out/video/` (no se publica en la web: no cabe en el hosting).
+
+Los tableros del vídeo son los del paso `tableros` del despiece
+(`cortar.py --video`, `cortar.tableros_video`): una unidad del elemento en
+los tableros de `laser.ini` (margen, separación y corte común también de
+allí), sin kerf ni juego (el diseño), con lo de cada hoja junto a su borde
+de arriba. La animación pone los tableros delante del juguete con lo
+cortado a su lado; la cámara encuadra lo usado de los tableros, el cabezal
+y el grueso de las líneas siguen a su tamaño y el corte dura lo del
+tablero más largo a 300 mm/s (entre 4 y 14 s): el vídeo de una silla es
+corto y de cerca. Sin grabado no hay fase de grabado.
+
+Cumple los requisitos de precisión de abajo, con estas salvedades:
 - Pendiente hasta que existan en el diseño: imanes, puertas y puente
   levadizo moviéndose, LEDs y figura Playmobil.
-- El grosor de las líneas en los tableros es solo visual (1,4–2 mm para
-  que se vean a varios metros); su geometría es la del SVG.
+- El grosor de las líneas en los tableros es solo visual (hasta 1,4–2 mm
+  para que se vean de lejos); su geometría es la del SVG.
 - Las piezas forzadas (ver tarea 9) entran en línea recta aunque en la
   realidad haya que inclinarlas.
 - La animación verifica las poses clave y escribe
-  `out/tmp/verificacion_animacion.json`.
+  `video/verificacion.json` en la carpeta del elemento.
 
-El build genera también `out/video/castillo.mp4`, a partir del diseño
-actual (se regenera con todo lo demás).
+Guion (de cada elemento):
 
-Guion:
-
-1. **Castillo completo** en 3D, cámara girando lentamente alrededor.
-2. **Despiece**: el castillo se separa en sus piezas (vista explosionada,
+1. **El elemento completo** en 3D, cámara girando lentamente alrededor.
+2. **Despiece**: el elemento se separa en sus piezas (vista explosionada,
    en orden inverso a `PasoMontaje`).
 3. **Viaje a los tableros**: cada pieza vuela y gira hasta quedar tumbada
    en su posición del nesting sobre tableros de 900 × 600 mm (mostrar el
    margen de 5 mm), agrupados por grosor.
 4. **Paso a 2D**: las piezas se aplanan y se funden con el dibujo del SVG
    correspondiente (líneas rojas de corte, azules de marcado, trama de
-   grabado). Debe coincidir exactamente con los ficheros `out/svg/`.
+   grabado). Debe coincidir exactamente con los SVG de sus tableros (`video/svg/`).
 5. **Corte láser**: un cabezal con punto luminoso recorre las
    trayectorias en el **orden real de corte** (interiores → bordes
    compartidos/corte común → contorno), dejando la línea quemada; el
@@ -1042,23 +1065,23 @@ Guion:
 6. **Extracción**: las piezas se separan del tablero.
 7. **Montaje**: las piezas vuelven a su sitio siguiendo `PasoMontaje`
    (mismo orden que el PDF), incluyendo imanes, bisagras y puente
-   levadizo. Final: castillo montado, puertas y puente levadizo
+   levadizo. Final: elemento montado, puertas y puente levadizo
    moviéndose, LEDs encendidos y alguna figura Playmobil para dar escala.
 
 Implementación:
 
-- **Fuente única de datos**: el build escribe `out/manifest.json` con,
-  por cada pieza física: ID, tipo de fabricación, grosor, malla exportada
-  (glTF/OBJ/STL), colocación en el montaje (`Placement`), posición en la
-  hoja (hoja, x, y, giro, volteo), trayectorias de corte en orden y
-  `PasoMontaje`. SVG, PDF y animación leen ese manifiesto, así nunca se
-  desincronizan.
+- **Fuente única de datos**: el despiece del elemento
+  (`out/elementos/<elemento>/manifest.json`: por cada pieza física ID,
+  tipo de fabricación, grosor, malla exportada, colocación en el montaje
+  y su paso) y sus tableros (`video/tableros.json`: hoja y matriz de cada
+  pieza; `video/svg/`: trayectorias de corte en orden). Instrucciones y
+  vídeo leen el mismo manifiesto, así nunca se desincronizan.
 - Motor: **Blender en modo headless**
   (`blender -b -P scripts/animacion.py`) con keyframes generados por
   script y render EEVEE (`BLENDER_EEVEE`, probado en headless); montaje
   final con `ffmpeg`. Blender usa su propio Python (3.14): el script de
-  animación **no importa FreeCAD**, solo lee `out/manifest.json` y las
-  mallas exportadas.
+  animación **no importa FreeCAD**, solo lee el manifiesto, los tableros
+  y las mallas exportadas del elemento.
 - Estilo: madera teñida oscura con la sillería grabada visible, fondo
   claro y limpio, como en `referencias/`. Rótulos de fase opcionales
   (ES/EN).
@@ -1083,7 +1106,7 @@ representación fiel del proceso real, no una ilustración aproximada:
   posición y rotación (sólido rígido): la pieza **no se deforma** durante
   el vuelo.
 - **2D = SVG**: el dibujo que aparece sobre cada tablero se genera a
-  partir de los propios ficheros `out/svg/` (misma geometría, mismos
+  partir de los propios SVG de sus tableros (misma geometría, mismos
   colores de capa), no redibujado aparte.
 - **Corte fiel**: el cabezal sigue la geometría real de cada trayectoria
   en el orden real de corte, incluidas las líneas de corte común (se
@@ -1124,12 +1147,13 @@ subtítulos en inglés, como el PDF):
   elemento**, con las mismas imágenes y textos que su PDF (salen de su
   despiece; `instrucciones.textos_paso`, compartido). Los SVG de corte no
   se publican sueltos: salen de `cortar.html`, para cualquier pedido.
-- **Tutorial FreeCAD** (`tutorial.html`): presentación del tutorial para
-  rehacer el modelo (tarea 12) con la descarga del PDF, lo que incluye, una
-  tarjeta por capítulo con su isométrica (lo nuevo en naranja) y la página
-  del PDF donde empieza (índice de `salidas.tutorial` en el manifiesto), y
-  los VarSets con sus valores actuales. Sale de `out/tmp/tutorial/`: hay que
-  haber ejecutado antes el paso `tutorial`.
+- **Tutorial FreeCAD** (`tutorial.html`): los tutoriales para rehacer los
+  modelos (tarea 12), una sección por elemento del pedido completo: la
+  descarga de su PDF, lo que incluye, una tarjeta por capítulo con su
+  isométrica (lo nuevo en naranja) y la página del PDF donde empieza
+  (índice de `salidas.tutorial` en el manifiesto del elemento), y sus
+  VarSets con sus valores actuales (los compartidos, con el castillo). Sale
+  del despiece de cada elemento (`tmp/tutorial/`).
 - **Galería** (`galeria.html`): fotos y vídeos del montaje real puestos
   en `web/galeria/` (ver su `LEEME.md`): orden por nombre de fichero,
   pie de foto opcional en `<nombre>.txt`, visor a pantalla completa.
@@ -1168,8 +1192,9 @@ Reglas:
   Lo que ya no se genera (fotos borradas, tableros que desaparecen) se
   borra de `out/web/` en cada build.
 - `validar.py` comprueba que están las cinco páginas, que no hay enlaces
-  locales rotos y que las descargas (los PDF) son idénticas a las del
-  build.
+  locales rotos, que las descargas (los PDF de instrucciones y tutoriales)
+  son idénticas a las del build y que no se sube ningún vídeo de la
+  animación.
 - Publicar: `python3 scripts/publicar_web.py [--simular]`. Servidor y
   carpeta en `web/publicar.ini` (no se versiona) o en
   `CASTILLO_FTP_HOST/_USUARIO/_DIR/_TLS`. Usuario y contraseña en
@@ -1181,7 +1206,7 @@ Reglas:
   con la cuota del hosting, si la web cambia mucho, la vieja y la nueva no
   caben a la vez (el FTP corta con `451 Input/output error`). La carpeta
   FTP `/web` es la raíz de goda87.com (`https://goda87.com/cortar.html`).
-- Los PDF (instrucciones y tutorial) son opcionales al publicar: `--sin-pdf`
+- Los PDF (instrucciones y tutoriales) son opcionales al publicar: `--sin-pdf`
   (o `pdf = no` en `web/publicar.ini`) no los sube y quita de las páginas
   subidas todo lo
   que `web.py` marca entre `<!--pdf-->` y `<!--/pdf-->`, para que no
@@ -1189,31 +1214,42 @@ Reglas:
 
 ### 12. Tutorial para rehacer el modelo en FreeCAD
 
-Estado: **implementado**. Es el paso `tutorial`: `tutorial_datos.py`
-(freecadcmd) + `tutorial.py`, que genera `out/pdf/tutorial-freecad.pdf`.
-Explica cómo reconstruir el `.FCStd` a mano, con la misma documentación
-generada que el resto: todo sale del modelo, nunca se edita a mano.
+Estado: **implementado**, **un tutorial por elemento**: el paso `tutorial`
+de su despiece (`tutorial.py`, que lanza `tutorial_datos.py` con
+freecadcmd), con caché: solo se rehace si cambia su modelo, sus scripts o
+el render de su portada. Genera
+`out/elementos/<elemento>/pdf/tutorial-<elemento>.pdf` (el build lo copia a
+`out/pdf/`). Explica cómo reconstruir ese `.FCStd` a mano, con la misma
+documentación generada que el resto: todo sale del modelo, nunca se edita
+a mano.
 
-- Contenido: portada con el render del paso `pasos` (o una isométrica si no
-  lo hay); técnicas de FreeCAD 1.1; todos los VarSets; y un capítulo por
+- Contenido: portada con el render de la portada de sus instrucciones (o
+  una isométrica si no lo hay); técnicas de FreeCAD 1.1; los VarSets del
+  modelo (en un juguete suelto, los compartidos van al final, marcados:
+  son copias de los del castillo que pone `preparar.py`); y un capítulo por
   grupo de piezas, con una isométrica sin líneas ocultas (`TechDraw.projectEx`)
   en la que lo nuevo sale en naranja. Cada objeto de diseño tiene su ficha:
   cómo crear y colocar el sketch (plano, `Placement` y expresiones), una
   figura en coordenadas del sketch, las tablas de vértices y cotas con su
   expresión y su nº de restricción de FreeCAD, la extrusión, simetría,
   array o primitiva, y la caja envolvente para comprobar. Al final vienen
-  los scripts (`preparar.py`, build) y un apéndice con la plantilla de
-  ventana. La web lo presenta en `tutorial.html` (tarea 11).
+  los scripts (`preparar.py`, build) y, en el castillo, un apéndice con la
+  plantilla de ventana. La web los presenta en `tutorial.html` (tarea 11).
 - Los vértices fijados con un par de cotas X/Y desde el origen (la mayoría)
   se numeran en magenta y van a una tabla. Las demás cotas se marcan con
   círculos: naranja si tienen expresión, verde si son un número fijo.
 - Capítulos: el castillo sigue la lista `CAPITULOS` de
-  `tutorial_datos.py` (orden de modelado); accesorios, figuras y puertas
-  salen de sus grupos. Un objeto nuevo que no esté en ninguno va a «Otras
-  piezas» y `validar.py` lo avisa: hay que añadirlo a `CAPITULOS`.
-- `validar.py` comprueba que el PDF existe, que tiene las páginas que dice el
-  manifiesto (`salidas.tutorial`), que es posterior al `.FCStd` y que nombra
-  todos los objetos de diseño.
+  `tutorial_datos.py` (orden de modelado); un objeto nuevo que no esté en
+  ninguno va a «Otras piezas» y `validar.py` lo avisa: hay que añadirlo a
+  `CAPITULOS`. Un juguete suelto tiene un capítulo con sus piezas. La figura
+  de referencia sale de su grupo; puertas, puente y máquinas de asedio
+  (grupos `Puertas`, `PuenteLevadizo`, `Asedio`) los genera un script: no
+  tienen ficha, se listan en el capítulo de los scripts (el tutorial del
+  parapeto y del ariete explica sus VarSets y cómo generarlos).
+- `validar.py` comprueba, para cada elemento del pedido, que su PDF está en
+  `out/pdf` y es el de su despiece (al día), que tiene las páginas que dice
+  su manifiesto (`salidas.tutorial`) y que nombra todos sus objetos de
+  diseño.
 - Los textos fijos (técnicas e introducciones de capítulo) están en
   `tutorial.py`. Las cifras que aparecen en ellos se calculan a partir de
   los VarSets.
@@ -1271,17 +1307,19 @@ caché) y `cortar.py` hace los SVG de cualquier pedido sin FreeCAD.
 - **Añadir un elemento**: entrada en `comun.ELEMENTOS` (nombre, `prefijo` de
   letras A–Z para sus números, títulos ES/EN); su modelo en
   `modelos/<nombre>.FCStd` (dibujado a mano o con un generador al que llame
-  `preparar.py`, como `crear_accesorios.py`); su capítulo en
-  `tutorial_datos.py` (`ELEMENTOS_DIBUJADOS` o `ELEMENTOS_GENERADOS`); y, si
-  debe salir en la documentación, una línea en `pedidos/completo.txt`.
+  `preparar.py`, como `crear_accesorios.py`); y, si debe salir en la
+  documentación, una línea en `pedidos/completo.txt`. Sus instrucciones, su
+  tutorial y su vídeo salen solos de su despiece.
   Las piezas se etiquetan igual que en el castillo (tarea 1); el modelo debe
   estar sobre la mesa (z = 0) y no tocar nada más.
 - **Escena de la documentación**: el castillo en su sitio y cada copia de los
   demás elementos a su izquierda, en columnas (`cortar.disposicion`), solo
   con traslaciones: las direcciones de montaje y las normales de las piezas
   siguen valiendo.
-- **Instrucciones por elemento**: son parte del despiece (tarea 9); la web
-  publica la de cada elemento del pedido completo y sus pasos, por elemento.
+- **Documentación por elemento**: instrucciones (tarea 9), tutorial (tarea
+  12) y vídeo (tarea 10) son parte del despiece; la web publica las
+  instrucciones y el tutorial de cada elemento del pedido completo, y sus
+  pasos, por elemento.
   El `.zip` de `cortar.html` lleva con los SVG un `resumen.txt` (tableros,
   piezas, comprados) y las instrucciones de los elementos pedidos.
 

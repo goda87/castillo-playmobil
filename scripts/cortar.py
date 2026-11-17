@@ -49,9 +49,13 @@ instrucciones aunque se mezclen elementos en un tablero.
 
 El paso `corte` del build (python3 scripts/cortar.py [pedido], por defecto
 pedidos/completo.txt) escribe en out/ (svg/, svg_vectorial/, pdf/ con las
-instrucciones) y compone out/manifest.json, out/piezas/ y out/grabado/atlas.png con
-todas las piezas del pedido en una escena (el castillo y, a su izquierda, los
-demás elementos) para el montaje, el PDF, la animación, la web y la validación.
+instrucciones y los tutoriales de sus elementos, video/ con sus vídeos) y compone
+out/manifest.json, out/piezas/ y out/grabado/atlas.png con todas las piezas del
+pedido en una escena (el castillo y, a su izquierda, los demás elementos) para la
+web y la validación.
+
+El paso `tableros` del despiece de cada elemento (python3 scripts/cortar.py --video,
+con CASTILLO_ELEMENTO) corta una unidad para su vídeo: tableros_video.
 """
 
 import argparse
@@ -134,6 +138,41 @@ def copiar_instrucciones(pedido, despieces, destino, avisos, obligatorio=False, 
         copiados.append({"elemento": elemento, "archivo": os.path.basename(pdf),
                          "paginas": despieces[elemento].get("salidas", {}).get("pdf", {}).get("paginas")})
     return copiados
+
+
+def copiar_documentacion(pedido, despieces, avisos):
+    """Documentación del pedido del build: el tutorial de cada elemento en out/pdf y su vídeo en
+    out/video (son parte de su despiece). Falla si falta un tutorial o no está al día; un vídeo
+    que falta o está viejo (build --sin-video) solo da un aviso. Devuelve (tutoriales, vídeos):
+    [{elemento, archivo, paginas}] y [{elemento, archivo}]."""
+    import despiece
+    os.makedirs(comun.DIR_PDF, exist_ok=True)
+    os.makedirs(comun.DIR_VIDEO, exist_ok=True)
+    for d, prefijo, ext in ((comun.DIR_PDF, "tutorial-", ".pdf"), (comun.DIR_VIDEO, "", ".mp4")):
+        for f in os.listdir(d):
+            if f.startswith(prefijo) and f.endswith(ext):
+                os.remove(os.path.join(d, f))
+    tutoriales, videos = [], []
+    for elemento, _ in pedido:
+        pdf = despiece.pdf_tutorial(elemento)
+        viejos = despiece.desfasados(elemento, despiece.PASOS_TUTORIAL)
+        if not os.path.exists(pdf) or viejos:
+            raise SystemExit(f"{elemento}: falta su tutorial o no está al día; hazlo con: "
+                             f"python3 scripts/despiece.py {elemento}")
+        shutil.copyfile(pdf, os.path.join(comun.DIR_PDF, os.path.basename(pdf)))
+        tutoriales.append({"elemento": elemento, "archivo": os.path.basename(pdf),
+                           "paginas": despieces[elemento].get("salidas", {}).get("tutorial", {}).get("paginas")})
+        mp4 = despiece.video(elemento)
+        if not os.path.exists(mp4):
+            avisos.append(f"{elemento}: sin vídeo (python3 scripts/despiece.py {elemento})")
+            continue
+        viejos = despiece.desfasados(elemento, despiece.PASOS_VIDEO)
+        if viejos:
+            avisos.append(f"{elemento}: vídeo desactualizado ({', '.join(viejos)}); "
+                          f"rehazlo con: python3 scripts/despiece.py {elemento}")
+        shutil.copyfile(mp4, os.path.join(comun.DIR_VIDEO, os.path.basename(mp4)))
+        videos.append({"elemento": elemento, "archivo": os.path.basename(mp4)})
+    return tutoriales, videos
 
 
 def cargar_despiece(elemento, vectorial=True):
@@ -405,7 +444,7 @@ def instancias(pedido, despieces, corte):
                 gid = f"P{len(piezas) + 1:03d}"
                 ids[(elemento, copia, pz["id"])] = gid
                 nuevo = copy.deepcopy(pz)
-                nuevo.pop("montaje", None)      # el montaje de la escena lo calcula secuencia_montaje
+                nuevo.pop("montaje", None)      # el montaje es el de cada elemento, en su despiece
                 nuevo.update(id=gid, elemento=elemento, copia=copia, pieza=pz["id"],
                              numero=pz.get("etiqueta", str(pz["numero"])),
                              numero_elemento=pz["numero"],
@@ -610,10 +649,11 @@ def bloques_pruebas(unidades):
 
 # --- tableros -------------------------------------------------------------------------
 
-def tableros(unidades, piezas, p, dir_svg, titulo):
+def tableros(unidades, piezas, p, dir_svg, titulo, arriba=False):
     """Nesting por grosor (en los tableros de su madera) y SVG de cada tablero. Anota `hoja` en
     cada pieza. Devuelve las hojas (con su `ancho`, su `alto` y su `tablero`: el índice en la
-    lista de tableros de su madera)."""
+    lista de tableros de su madera). Con `arriba`, lo de cada hoja se sube junto a su borde de
+    arriba (el vídeo: así queda junto al juguete, ver tableros_video)."""
     por_id = {pz["id"]: pz for pz in piezas}
     hojas = []
     p_general = p
@@ -621,6 +661,13 @@ def tableros(unidades, piezas, p, dir_svg, titulo):
         grupo = [u for u in unidades if u["grosor"] == grosor]
         tableros_g = madera_de(p_general, grosor)["tableros"]
         de_hoja = anidar_tableros(grupo, p_general, tableros_g)
+        if arriba:
+            for h in range(len(de_hoja)):
+                us = [u for u in grupo if u["hoja"] == h]
+                tope = max(u["y"] + (u["w"] if u["giro"] else u["h"]) for u in us)
+                dy = tableros_g[de_hoja[h]]["alto"] - p_general["MargenHoja"] - tope
+                for u in us:
+                    u["y"] += dy
         for h in range(len(de_hoja)):
             p = p_tablero(p_general, tableros_g[de_hoja[h]])
             nombre = f"{grosor:g}mm_hoja{h + 1}.svg"
@@ -835,7 +882,8 @@ def enlazar(origen, destino):
     shutil.copyfile(origen, destino)
 
 
-def componer(pedido, despieces, piezas, ids, hojas, unidades, p, avisos, resumen_grabado, instrucciones):
+def componer(pedido, despieces, piezas, ids, hojas, unidades, p, avisos, resumen_grabado, instrucciones,
+             tutoriales, videos):
     """out/manifest.json, out/piezas y out/grabado/atlas.png del pedido, para la documentación."""
     import grabado
     tras = disposicion(pedido, despieces)
@@ -920,7 +968,7 @@ def componer(pedido, despieces, piezas, ids, hojas, unidades, p, avisos, resumen
                        [x for x, _ in pedido].index(kv[0][0]), comun.clave_numero(kv[0][1])))],
         "avisos_svg": avisos_svg + avisos,
         "grabado": resumen,
-        "instrucciones": instrucciones,
+        "instrucciones": instrucciones, "tutoriales": tutoriales, "videos": videos,
     }
     comun.escribir_manifiesto(man)
     print(f"Escena para la documentación: {len(piezas)} piezas, {len(comprados)} comprados, "
@@ -943,6 +991,56 @@ def sumar_resumen(acc, d, mapa):
 
 
 # --- main ---------------------------------------------------------------------------------
+
+def comprobar_tamanos(unidades, p):
+    """SystemExit si alguna unidad no cabe en ningún tablero de su grosor."""
+    grandes = sorted({(u["grosor"], u["nombre"].rsplit(" (", 1)[0], u["elemento"], round(u["w"], 1),
+                       round(u["h"], 1)) for u in unidades if not cabe(u, p, u["grosor"])})
+    if grandes:
+        raise SystemExit(f"✗ No caben en ningún tablero de su grosor (margen {p['MargenHoja']:g} mm):\n  "
+                         + "\n  ".join(f"{n} ({e}): {w:g} × {h:g} mm; tableros de {g:g} mm: "
+                                        + ", ".join(f"{t['ancho']:g} × {t['alto']:g}"
+                                                    for t in madera_de(p, g)["tableros"])
+                                        for g, n, e, w, h in grandes)
+                         + "\nAñade un tablero más grande para ese grosor.")
+
+
+def tableros_video(elemento, salida):
+    """Una unidad de `elemento` en los tableros, para su vídeo (paso `tableros` del despiece):
+    <salida>/svg/*.svg (corte y números; el grabado lo pinta la animación con el atlas) y
+    <salida>/tableros.json (hojas y, por cada pieza del despiece, su hoja y su matriz).
+
+    Los tableros, el margen, la separación y el corte común son los de laser.ini; el kerf y el
+    juego no (0) y el grosor real es el del modelo: el vídeo enseña el diseño y no se vuelve a
+    renderizar por ajustar la máquina. Lo de cada hoja va junto a su borde de arriba, el que
+    la animación pone junto al juguete."""
+    despieces = {elemento: cargar_despiece(elemento, vectorial=False)}
+    grosores = sorted({pz["grosor"] for pz in despieces[elemento]["piezas"]})
+    opciones = {"madera": [f"{g:g}: real {g:g}, kerf 0, juego 0" for g in grosores]}
+    avisos = []
+    p = parametros(despieces, opciones, avisos)
+    pedido = [(elemento, 1)]
+    pedido_corte, corte = corte_por_copia(pedido, p)
+    piezas, ids = instancias(pedido_corte, despieces, corte)
+    unidades = unidades_pedido(pedido_corte, despieces, ids, p, avisos, corte, {})
+    comprobar_tamanos(unidades, p)
+    dir_svg = os.path.join(salida, "svg")
+    shutil.rmtree(dir_svg, ignore_errors=True)
+    os.makedirs(dir_svg)
+    hojas = tableros(unidades, piezas, p, dir_svg, f"Castillo Playmobil - {elemento}", arriba=True)
+    errores = comprobar_corte(piezas, hojas, unidades, p)
+    if errores:
+        raise SystemExit("✗ El corte del vídeo no es correcto:\n  " + "\n  ".join(errores))
+    claves = ("indice", "archivo", "grosor", "ancho", "alto", "tablero", "trayectorias", "longitud_corte")
+    comun.escribir_json(os.path.join(salida, "tableros.json"), {
+        "elemento": elemento, "margen": p["MargenHoja"], "separacion": p["SeparacionPiezas"],
+        "corte_comun": p["CorteComun"].get(elemento, comun.CORTE_COMUN_POR_DEFECTO),
+        "hojas": [{k: h[k] for k in claves} for h in hojas],
+        "piezas": {pz["pieza"]: {k: pz["hoja"][k] for k in ("indice", "archivo", "matriz")} for pz in piezas}})
+    print(f"✓ {elemento}: {len(piezas)} piezas en {len(hojas)} tableros para el vídeo", flush=True)
+    for a in avisos:
+        print("AVISO:", a)
+
 
 def ejecutar(pedido, opciones, salida, comprobar=True, documentacion=False):
     """Corta `pedido` ([(elemento, cantidad)]) con `opciones` (las de un pedido) en `salida`.
@@ -974,15 +1072,7 @@ def ejecutar(pedido, opciones, salida, comprobar=True, documentacion=False):
         unidades = [bloque(us, p, f"J{us[0]['juego']:g}", f"{e} {c} ({g:g} mm, juego {us[0]['juego']:g})")
                     for (e, c, g), us in bloques_pruebas(unidades)]
 
-    grandes = sorted({(u["grosor"], u["nombre"].rsplit(" (", 1)[0], u["elemento"], round(u["w"], 1),
-                       round(u["h"], 1)) for u in unidades if not cabe(u, p, u["grosor"])})
-    if grandes:
-        raise SystemExit(f"✗ No caben en ningún tablero de su grosor (margen {p['MargenHoja']:g} mm):\n  "
-                         + "\n  ".join(f"{n} ({e}): {w:g} × {h:g} mm; tableros de {g:g} mm: "
-                                        + ", ".join(f"{t['ancho']:g} × {t['alto']:g}"
-                                                    for t in madera_de(p, g)["tableros"])
-                                        for g, n, e, w, h in grandes)
-                         + "\nAñade un tablero más grande para ese grosor.")
+    comprobar_tamanos(unidades, p)
     for d in (dir_svg, dir_vec):
         if d == dir_svg or vectorial:
             os.makedirs(d, exist_ok=True)
@@ -1005,7 +1095,9 @@ def ejecutar(pedido, opciones, salida, comprobar=True, documentacion=False):
     comprados = comprados_pedido(pedido_corte, despieces)
     if documentacion:
         instrucciones = copiar_instrucciones(pedido, despieces, comun.DIR_PDF, avisos, obligatorio=True)
-        componer(pedido, despieces, piezas, ids, hojas, unidades, p, avisos, resumen_grabado, instrucciones)
+        tutoriales, videos = copiar_documentacion(pedido, despieces, avisos)
+        componer(pedido, despieces, piezas, ids, hojas, unidades, p, avisos, resumen_grabado, instrucciones,
+                 tutoriales, videos)
     else:
         instrucciones = copiar_instrucciones(pedido, despieces, os.path.join(salida, "instrucciones"), avisos,
                                              comprobar=comprobar)
@@ -1062,7 +1154,12 @@ def cortar_texto(texto, base=None, vectorial=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("pedido", nargs="?", default=comun.PEDIDO_COMPLETO, help="pedido a documentar")
+    ap.add_argument("--video", action="store_true",
+                    help="corta una unidad de CASTILLO_ELEMENTO para su vídeo (paso tableros del despiece)")
     op = ap.parse_args(argv)
+    if op.video:
+        tableros_video(comun.ELEMENTO, os.path.join(comun.OUT, "video"))
+        return 0
     opciones = {}
     with open(op.pedido, encoding="utf-8") as f:
         try:

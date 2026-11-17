@@ -46,8 +46,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import comun  # noqa: E402
 
 ESTADO = os.path.join(comun.DIR_TMP, "web_publicado.json")
-# PDF que no se suben con --sin-pdf: instrucciones de cada elemento y tutorial
-RE_PDFS = re.compile(r"^descargas/(instrucciones-[\w-]+|tutorial-freecad)\.pdf$")
+# PDF que no se suben con --sin-pdf: instrucciones y tutorial de cada elemento
+RE_PDFS = re.compile(r"^descargas/(instrucciones|tutorial)-[\w-]+\.pdf$")
 MARCAS_PDF = re.compile(rb"<!--pdf-->.*?<!--/pdf-->", re.S)
 SECRETOS = os.path.join(comun.RAIZ, "secrets", "ftp.ini")
 

@@ -14,22 +14,31 @@ out/elementos/<elemento>/, que no depende del tablero ni de cuántos se corten:
   montaje    freecadcmd  orden de montaje y direcciones de inserción (manifest.json)
   pasos      blender     renders de los pasos → tmp/pasos/*.png
   pdf        python3     instrucciones de montaje → pdf/instrucciones-<elemento>.pdf
+  tutorial   python3     tutorial para rehacer el modelo en FreeCAD → pdf/tutorial-<elemento>.pdf
+                         (tutorial.py: datos con freecadcmd, PDF con Chromium)
+  tableros   python3     una unidad del elemento en los tableros de laser.ini, para el vídeo
+                         (cortar.py --video, sin kerf ni juego) → video/tableros.json, video/svg/
+  video      blender     animación despiece → corte → montaje → video/<elemento>.mp4
 
 Con los cuatro primeros cortar.py hace los SVG de cualquier pedido en segundos;
-los tres últimos son las instrucciones del elemento, que no dependen del pedido
-(cortar.py las copia a la carpeta del corte).
+los demás son la documentación del elemento (instrucciones, tutorial y vídeo),
+que no depende del pedido (cortar.py la copia a la carpeta del corte).
 
 Solo se rehace lo que ha cambiado: cada paso guarda en cache.json una huella de
 lo que lee (el modelo, el castillo si el elemento copia sus VarSets, los
-scripts del paso y las fotos de las piedras) y se salta si coincide. Los
-cambios en comun.py no cuentan: si tocas algo de allí que afecte al despiece,
-usa --forzar.
+scripts del paso y las fotos de las piedras) y se salta si coincide. La del
+vídeo es la de lo que se ve: el montaje, el grabado y el contenido de los
+tableros (cambiar el kerf o el juego en laser.ini no lo vuelve a renderizar;
+otro tablero, sí) y si es de baja resolución (--preview). Los cambios en comun.py
+no cuentan: si tocas algo de allí que afecte al despiece, usa --forzar.
 
 Uso:
   python3 scripts/despiece.py                 todos los elementos
   python3 scripts/despiece.py silla ariete    solo esos
   python3 scripts/despiece.py --forzar silla  rehace la silla aunque esté al día
   python3 scripts/despiece.py --estado        dice qué está al día, sin hacer nada
+  python3 scripts/despiece.py --sin-video     todo menos los vídeos (el castillo, ~15 min)
+  python3 scripts/despiece.py --preview       vídeos rápidos de baja resolución
 """
 
 import argparse
@@ -47,6 +56,9 @@ import comun  # noqa: E402
 # si cambias en él algo que sí lo cambie (TRAMAS, parámetros por defecto), usa --forzar.
 COMUNES = ["fc_comun.py"]
 FREECAD, PYTHON, BLENDER = ["freecadcmd"], ["python3"], ["blender", "-b", "-P"]
+# Vídeos de baja resolución (--preview, o CASTILLO_PREVIEW=1, que pone build.py --preview en
+# todos sus pasos): cuenta en la huella del vídeo.
+PREVIEW = os.environ.get("CASTILLO_PREVIEW") == "1"
 # (paso, programa, script, scripts de los que depende, salidas que deben existir,
 #  pasos cuyo resultado lee). Las salidas con {e} llevan el nombre del elemento.
 PASOS = [
@@ -62,10 +74,21 @@ PASOS = [
      [os.path.join("tmp", "pasos", "portada.png")], ["montaje", "grabado"]),
     ("pdf", PYTHON, "instrucciones.py", [], [os.path.join("pdf", "instrucciones-{e}.pdf")],
      ["pasos", "perfiles"]),
+    # el tutorial lee el modelo (va en su huella) y la portada de las instrucciones
+    ("tutorial", PYTHON, "tutorial.py", ["tutorial_datos.py"], [os.path.join("pdf", "tutorial-{e}.pdf")],
+     ["pasos"]),
+    ("tableros", PYTHON, "cortar.py", ["nesting.py"], [os.path.join("video", "tableros.json")],
+     ["perfiles"]),
+    # además de los pasos que lee, el contenido de los tableros (ver huellas)
+    ("video", BLENDER, "animacion.py", ["blender_escena.py"], [os.path.join("video", "{e}.mp4")],
+     ["montaje", "grabado"]),
 ]
 NOMBRES_PASOS = [p[0] for p in PASOS]
 PASOS_CORTE = ["preparar", "juntas", "perfiles", "grabado"]        # lo que necesita cortar.py
 PASOS_INSTRUCCIONES = ["montaje", "pasos", "pdf"]
+PASOS_TUTORIAL = ["tutorial"]
+PASOS_VIDEO = ["tableros", "video"]
+PASOS_SIN_VIDEO = [p for p in NOMBRES_PASOS if p not in PASOS_VIDEO]
 
 
 def salidas_paso(elemento, paso):
@@ -75,6 +98,25 @@ def salidas_paso(elemento, paso):
 
 def pdf_instrucciones(elemento):
     return salidas_paso(elemento, "pdf")[0]
+
+
+def pdf_tutorial(elemento):
+    return salidas_paso(elemento, "tutorial")[0]
+
+
+def video(elemento):
+    return salidas_paso(elemento, "video")[0]
+
+
+def contenido_tableros(elemento):
+    """Ficheros que describen lo que el vídeo muestra en los tableros: tableros.json y sus SVG."""
+    d = os.path.join(comun.dir_elemento(elemento), "video")
+    ruta = os.path.join(d, "tableros.json")
+    if not os.path.exists(ruta):
+        return [ruta]
+    return [ruta] + [os.path.join(d, "svg", h["archivo"]) for h in comun.leer_json(ruta)["hojas"]]
+
+
 CACHE = "cache.json"
 
 
@@ -120,10 +162,17 @@ def huellas(elemento):
         if paso == "preparar":
             fuentes = [modelo] + ([] if elemento == "castillo" else [comun.fcstd_elemento("castillo")])
             k = huella(elemento, ficheros=fuentes + scripts)
-        elif paso == "juntas":
-            k = huella(elemento, ficheros=[modelo] + scripts)
+        elif paso in ("juntas", "tutorial"):
+            k = huella(elemento, *anteriores, ficheros=[modelo] + scripts)
         elif paso == "grabado":
             k = huella(*anteriores, huella_piedras(), ficheros=scripts)
+        elif paso == "tableros":
+            # el corte del vídeo usa los tableros, el margen, la separación y el corte común de
+            # laser.ini (el kerf y el juego no: ver cortar.tableros_video)
+            k = huella(*anteriores, ficheros=[comun.LASER_INI] + scripts)
+        elif paso == "video":
+            k = huella(*anteriores, "preview" if PREVIEW else "final",
+                       ficheros=scripts + contenido_tableros(elemento))
         else:
             k = huella(*anteriores, ficheros=scripts)
         salida[paso] = k
@@ -163,9 +212,18 @@ def entorno(elemento):
     return env
 
 
+def argumentos(paso):
+    if paso == "tableros":
+        return ["--video"]
+    if paso == "video":
+        return ["--"] + (["--preview"] if PREVIEW else [])
+    return []
+
+
 def ejecutar_paso(elemento, paso):
     _, programa, script, _, _, _ = next(p for p in PASOS if p[0] == paso)
-    cmd = ([sys.executable] if programa == PYTHON else programa) + [os.path.join(DIR, script)]
+    cmd = ([sys.executable] if programa == PYTHON else programa) + [os.path.join(DIR, script)] \
+        + argumentos(paso)
     d = comun.dir_elemento(elemento)
     os.makedirs(os.path.join(d, "logs"), exist_ok=True)
     log = os.path.join(d, "logs", f"{paso}.log")
@@ -219,19 +277,24 @@ def main():
     ap.add_argument("--forzar", action="store_true", help="rehace todos los pasos aunque estén al día")
     ap.add_argument("--estado", action="store_true", help="solo dice qué está al día")
     ap.add_argument("--sin-instrucciones", action="store_true",
-                    help="solo lo que necesita el corte (sin montaje, renders ni PDF)")
+                    help="solo lo que necesita el corte (sin montaje, renders, PDF, tutorial ni vídeo)")
+    ap.add_argument("--sin-video", action="store_true", help="todo menos los vídeos")
+    ap.add_argument("--preview", action="store_true", help="vídeos rápidos de baja resolución")
     op = ap.parse_args()
+    global PREVIEW
+    PREVIEW = PREVIEW or op.preview
     elementos = op.elementos or list(comun.ELEMENTOS)
     malos = [e for e in elementos if e not in comun.ELEMENTOS]
     if malos:
         ap.error(f"elementos desconocidos: {', '.join(malos)} (hay: {', '.join(comun.ELEMENTOS)})")
     if op.estado:
         for e in elementos:
-            p = desfasados(e)
+            p = desfasados(e, PASOS_SIN_VIDEO if op.sin_video else NOMBRES_PASOS)
             print(f"{e:11} " + ("al día" if not p else "pendiente: " + ", ".join(p)))
         return 0
     inicio = time.time()
-    rehechos = actualizar(elementos, op.forzar, PASOS_CORTE if op.sin_instrucciones else NOMBRES_PASOS)
+    solo = PASOS_CORTE if op.sin_instrucciones else PASOS_SIN_VIDEO if op.sin_video else NOMBRES_PASOS
+    rehechos = actualizar(elementos, op.forzar, solo)
     print(f"✓ Despiece: {len(rehechos)} elementos rehechos de {len(elementos)} "
           f"({(time.time() - inicio) / 60:.1f} min).", flush=True)
     return 0

@@ -1,15 +1,17 @@
-"""Paso `tutorial`: PDF para reconstruir el modelo a mano en FreeCAD.
+"""Paso `tutorial` del despiece: PDF para reconstruir a mano en FreeCAD el modelo de un
+elemento (el castillo, la silla…).
 
 1. Ejecuta tutorial_datos.py con freecadcmd: datos y figuras del modelo en
-   out/tmp/tutorial/ (se puede saltar con --sin-datos si ya están).
+   <carpeta del elemento>/tmp/tutorial/ (se puede saltar con --sin-datos si ya están).
 2. Maqueta un HTML (portada, técnicas, VarSets y una ficha por objeto de
    diseño: sketch con vértices y cotas, extrusión, simetría o array).
 3. Lo imprime a PDF con Chromium/Chrome sin cabeza, dos veces: la primera
    para saber en qué página empieza cada capítulo y ponerla en el índice.
 
-Salida: out/pdf/tutorial-freecad.pdf y `salidas.tutorial` en el manifiesto (páginas e
-índice con la página de cada capítulo, que usa la web).
-Uso: python3 scripts/tutorial.py [--sin-datos]
+Salida: pdf/tutorial-<elemento>.pdf y `salidas.tutorial` en el manifiesto del elemento
+(páginas e índice con la página de cada capítulo, que usa la web).
+Uso (lo lanza despiece.py): CASTILLO_ELEMENTO=silla CASTILLO_OUT=out/elementos/silla
+python3 scripts/tutorial.py [--sin-datos]
 """
 import datetime
 import html
@@ -24,11 +26,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import comun  # noqa: E402
 
 DIR = os.path.dirname(os.path.abspath(__file__))
+ELEMENTO = comun.ELEMENTO
 DIR_TUTORIAL = os.path.join(comun.DIR_TMP, "tutorial")
 HTML = os.path.join(DIR_TUTORIAL, "tutorial.html")
-PDF = os.path.join(comun.DIR_PDF, "tutorial-freecad.pdf")
-# render de Blender de las instrucciones del castillo (paso `pasos` de su despiece)
-PORTADA = os.path.join(comun.dir_elemento("castillo"), "tmp", "pasos", "portada.png")
+PDF = os.path.join(comun.DIR_PDF, f"tutorial-{ELEMENTO}.pdf")
+# render de Blender de las instrucciones del elemento (paso `pasos` de su despiece)
+PORTADA = os.path.join(comun.DIR_TMP, "pasos", "portada.png")
 NAVEGADORES = ["chromium", "google-chrome-stable", "google-chrome", "chrome"]
 D = {}  # datos.json (se carga en main)
 PAGINAS = {}  # nº de capítulo del índice → página
@@ -36,6 +39,10 @@ PAGINAS = {}  # nº de capítulo del índice → página
 E = html.escape
 # Capítulos generados por script: no se dibujan a mano, se listan en «scripts».
 GENERADOS = ("puertas", "puente", "asedio")
+CASTILLO = ELEMENTO == "castillo"
+TITULO = comun.ELEMENTOS[ELEMENTO]["titulo"]
+TITULO_EN = comun.ELEMENTOS[ELEMENTO]["titulo_en"]
+MODELO = f"modelos/{ELEMENTO}.FCStd"
 
 
 def version_git():
@@ -345,7 +352,7 @@ def seccion_primitiva(o, idx):
 CSS = """
 @page { size: A4; margin: 15mm 14mm 16mm 14mm;
   @bottom-center { content: counter(page); font: 8pt 'Fira Sans'; color: #7a6a5c; }
-  @bottom-left { content: "Castillo gótico Playmobil · Tutorial FreeCAD"; font: 7.5pt 'Fira Sans'; color: #a89888; }
+  @bottom-left { content: "PIE_PAGINA"; font: 7.5pt 'Fira Sans'; color: #a89888; }
 }
 @page portada { margin: 0; @bottom-center { content: none } @bottom-left { content: none } }
 :root { --madera: #5a4636; --naranja: #e8710a; --tinta: #231d18; --suave: #f5efe8; --linea: #d9cfc4; }
@@ -431,48 +438,75 @@ def maquetar():
     partes = []
 
     # portada
+    titulo_portada = "Castillo gótico Playmobil" if CASTILLO else f"{E(TITULO)} · Castillo gótico Playmobil"
     partes.append(f"""
 <section class="portada">
- <div class="tit"><h1>Castillo gótico Playmobil</h1>
+ <div class="tit"><h1>{titulo_portada}</h1>
  <div class="sub">Tutorial paso a paso para modelarlo en FreeCAD</div>
- <div class="en">Step-by-step guide to rebuild the parametric FreeCAD model</div></div>
+ <div class="en">{"" if CASTILLO else E(TITULO_EN) + " · "}Step-by-step guide to rebuild the parametric FreeCAD model</div></div>
  <div class="img"></div>
- <div class="pie"><span>Modelos: modelos/castillo.FCStd y {len(D.get('modelos', [])) - 1} juguetes sueltos · FreeCAD {'.'.join(D['version'])}</span>
+ <div class="pie"><span>Modelo: {MODELO} · FreeCAD {'.'.join(D['version'])}</span>
  <span>{fecha} · commit {E(version_git())}</span></div>
 </section>""")
 
     # --- 1. Introducción
     caps_idx.append(("intro", "Qué vas a construir y cómo está organizado", ""))
-    n_piezas = sum(1 for c in D["capitulos"] for o in c["objetos"] if o["type"] in ("Part::Extrusion", "Part::Mirroring", "Part::FeaturePython"))
+    n_piezas = sum(1 for c in D["capitulos"] if c["clave"] not in GENERADOS for o in c["objetos"]
+                   if o["type"] in ("Part::Extrusion", "Part::Mirroring", "Part::FeaturePython"))
+    if CASTILLO:
+        que = ("""<code>castillo.FCStd</code>, un castillo gótico de juguete para figuras Playmobil (≈ 75 mm),
+hecho con <b>placas de madera cortadas con láser</b>. Cada juguete suelto (banco, mesa, silla, abrevadero,
+parapeto y ariete) tiene su propio fichero y su propio tutorial.""",
+               "El castillo con sus puertas, el puente levadizo y la figura de referencia.",
+               "si mañana cambias la altura de una planta, todo el castillo se reajusta solo",
+               "las juntas de peine, los ficheros de corte, las puertas practicables, el puente levadizo y las "
+               "etiquetas de fabricación")
+    elif generado_por_script():
+        que = (f"""<code>{ELEMENTO}.FCStd</code>: {E(TITULO.lower())} de juguete para el castillo gótico Playmobil,
+hecho con <b>placas de madera cortadas con láser</b>. Una sola unidad: cuántas se cortan lo decide el pedido.
+Sus piezas las genera <code>scripts/crear_asedio.py</code> a partir de su VarSet: aquí se explica qué
+parámetros tiene y cómo generarlo.""",
+               f"{TITULO} montado.", "si cambias una medida de su VarSet y lo vuelves a generar, todo se reajusta",
+               "sus piezas (las genera un script), las juntas de peine, los ficheros de corte y las etiquetas de "
+               "fabricación")
+    else:
+        que = (f"""<code>{ELEMENTO}.FCStd</code>: {E(TITULO.lower())} de juguete para el castillo gótico Playmobil,
+hecho con <b>placas de madera cortadas con láser</b>. Una sola unidad: cuántas se cortan lo decide el pedido
+(<code>scripts/cortar.py</code>).""",
+               f"{TITULO} montado.", "si cambias una medida de su VarSet, todo se reajusta solo",
+               "las juntas de peine, los ficheros de corte y las etiquetas de fabricación")
     partes.append(f"""
 <section class="capitulo" id="intro"><h1>1 · Qué vas a construir</h1>
-<p>Este cuaderno explica cómo reconstruir desde cero, a mano y en FreeCAD, los modelos de la carpeta
-<code>modelos/</code>: <code>castillo.FCStd</code>, un castillo gótico de juguete para figuras
-Playmobil (≈ 75 mm), y un fichero por cada juguete suelto (banco, mesa, silla, abrevadero, parapeto y
-ariete), todos hechos con <b>placas de madera cortadas con láser</b>. Cada juguete suelto es una sola
-unidad: cuántos se cortan lo decide el pedido (<code>scripts/cortar.py</code>). Todos los datos (medidas,
-cotas, expresiones, posiciones) se han extraído automáticamente de los propios ficheros, así que el resultado
-debe coincidir con el original al 0,01 mm.</p>
-<figure class="iso"><img src="fig/iso_final_todo.svg" style="height:150mm"><figcaption>El castillo con sus puertas, el puente levadizo y la figura de referencia.</figcaption></figure>
+<p>Este cuaderno explica cómo reconstruir desde cero, a mano y en FreeCAD, el modelo {que[0]} Todos los
+datos (medidas, cotas, expresiones, posiciones) se han extraído automáticamente del propio fichero, así que el
+resultado debe coincidir con el original al 0,01 mm.</p>
+<figure class="iso"><img src="fig/iso_final_todo.svg" style="height:{150 if CASTILLO else 110}mm"><figcaption>{que[1]}</figcaption></figure>
 <h2>La idea en una frase</h2>
 <p><b>Cada pieza de madera es un sketch 2D extruido el grosor de la tabla.</b> No hay operaciones
 booleanas ni PartDesign: solo <i>Sketcher</i>, <i>Part → Extruir</i>, <i>Part → Simetría</i> y
 <i>Draft → Matriz</i>. Todas las medidas salen de unos pocos parámetros guardados en
-<b>VarSets</b> y se escriben como <b>expresiones</b>; si mañana cambias la altura de una planta, todo el
-castillo se reajusta solo.</p>
-<div class="caja"><p><b>Qué se hace a mano y qué no.</b> A mano: los VarSets, los {n_piezas} objetos de
-diseño (extrusiones, simetrías y arrays) y las figuras de referencia. <b>No</b> a mano: las juntas de peine,
-los ficheros de corte, las puertas practicables y las etiquetas de fabricación; los generan los scripts de
+<b>VarSets</b> y se escriben como <b>expresiones</b>; {que[2]}.</p>
+<div class="caja"><p><b>Qué se hace a mano y qué no.</b> A mano: los VarSets{f", los {n_piezas} objetos de diseño (extrusiones, simetrías y arrays)" if n_piezas else ""} y las
+figuras de referencia que haya. <b>No</b> a mano: {que[3]}; los generan los scripts de
 <code>scripts/</code> (capítulo final).</p></div>
 </section>""")
 
-    partes.append("""
-<section id="convenciones"><h2>Sistema de coordenadas</h2>
-<p>Unidades en <b>mm</b>. El origen está en la esquina delantera izquierda de la base, a ras de su cara superior:</p>
+    if CASTILLO:
+        coordenadas = """<p>Unidades en <b>mm</b>. El origen está en la esquina delantera izquierda de la base, a ras de su cara superior:</p>
 <table class="kv"><tr><th>Eje</th><th>Sentido</th><th>En el castillo</th></tr>
 <tr><td><b>+X</b></td><td>hacia la derecha</td><td>ancho: torre izquierda → nave → torre derecha → balcón/establo</td></tr>
 <tr><td><b>+Y</b></td><td>hacia el fondo</td><td>fachada principal (delante, y≈50) → contrafachada (detrás)</td></tr>
-<tr><td><b>+Z</b></td><td>hacia arriba</td><td>la base (8 mm) queda por debajo de z = 0; las paredes arrancan en z = 0</td></tr></table>
+<tr><td><b>+Z</b></td><td>hacia arriba</td><td>la base (8 mm) queda por debajo de z = 0; las paredes arrancan en z = 0</td></tr></table>"""
+    else:
+        coordenadas = f"""<p>Unidades en <b>mm</b>. {E(TITULO)} es una sola unidad en el origen, apoyada en la mesa:
+la cara de abajo de sus piezas queda en z = 0.</p>
+<table class="kv"><tr><th>Eje</th><th>Sentido</th></tr>
+<tr><td><b>+X</b></td><td>hacia la derecha (a lo largo)</td></tr>
+<tr><td><b>+Y</b></td><td>hacia el fondo</td></tr>
+<tr><td><b>+Z</b></td><td>hacia arriba, desde la mesa</td></tr></table>"""
+    partes.append(f"""
+<section id="convenciones"><h2>Sistema de coordenadas</h2>
+{coordenadas}
 <h2>Cómo leer las fichas de pieza</h2>
 <p>Cada pieza tiene una ficha con pasos numerados (crear sketch → colocarlo → dibujar → restringir →
 extruir → comprobar) y una figura de su sketch en <b>coordenadas del propio sketch</b>:</p>
@@ -513,7 +547,7 @@ ayuda y en <span class="cmd">Herramientas → Personalizar</span>.</p></div>
 <li>Instala <b>FreeCAD 1.1</b> (el modelo se hizo con 1.1.3; los VarSets existen desde la 1.0).</li>
 <li><span class="cmd">Editar → Preferencias → General → Unidades</span>: sistema <i>Estándar (mm, kg, s, grados)</i>,
 2 decimales.</li>
-<li><span class="cmd">Archivo → Nuevo</span> y guarda enseguida como <code>modelos/castillo.FCStd</code>. Cada juguete
+<li><span class="cmd">Archivo → Nuevo</span> y guarda enseguida como <code>{MODELO}</code>. Cada juguete
 suelto va en su propio fichero (<code>modelos/silla.FCStd</code>…), que se empieza igual.</li>
 <li>Usarás tres bancos de trabajo: <b>Part</b> (extruir, simetría, primitivas), <b>Sketcher</b> y <b>Draft</b>
 (matrices). Activa la vista de propiedades y la vista de combinación (<span class="cmd">Ver → Paneles</span>).</li>
@@ -540,7 +574,7 @@ expresión, vuelve a abrirla y bórrala.</p>
 cópialas tal cual.</p>
 
 <h2>2.4 Sketch sin anclar y su Placement</h2>
-<p>Casi todos los sketches del castillo están <b>sin anclar</b> (modo de anclaje <i>Desactivado</i>) y se colocan
+<p>Casi todos los sketches de los modelos están <b>sin anclar</b> (modo de anclaje <i>Desactivado</i>) y se colocan
 con su <i>Placement</i>. Con <b>nada seleccionado</b> y el banco Part o Sketcher activo, <span class="cmd">Sketcher →
 Crear boceto</span> pregunta la orientación:</p>
 <table class="kv"><tr><th>Orientación</th><th>x del sketch</th><th>y del sketch</th><th>normal</th><th>Rotación del Placement</th></tr>
@@ -582,15 +616,13 @@ lado contrario.</p>
 <ul>
 <li><span class="cmd">Part → Simetría</span> (Part_Mirror): crea una copia reflejada respecto a un plano que pasa por
 el <i>punto base</i>. Luego se liga la coordenada del punto base a una expresión (normalmente el eje del
-castillo). La simetría es una pieza nueva: el original <b>también</b> se fabrica.</li>
+modelo). La simetría es una pieza nueva: el original <b>también</b> se fabrica.</li>
 <li><span class="cmd">Draft → Matriz</span> (Draft_OrthoArray): copias en rejilla. El objeto base queda oculto y
 <b>no</b> se fabrica aparte; solo cuentan las copias de la matriz. Desmarca <i>Matriz de enlaces</i>.</li>
 </ul>
 
 <h2>2.8 Organización del árbol</h2>
-<p>Crea los grupos (<span class="cmd">Std_Group</span>) <b>Completado</b> y <b>Referencias</b> y arrastra
-a ellos las piezas cuando las termines (el grupo <b>Puertas</b> lo crea el script de puertas). Los grupos solo
-ordenan el árbol; lo que leen los scripts son las propiedades de fabricación.</p>
+{ARBOL_CASTILLO if CASTILLO else ARBOL_SUELTO}
 </section>""")
 
     # --- 3. Parámetros
@@ -603,20 +635,18 @@ ordenan el árbol; lo que leen los scripts son las propiedades de fabricación.<
             f"<tr><td><b>{E(v['nombre'])}</b></td><td>{E(v['tipo'].replace('App::Property', ''))}</td>"
             f"<td>{E(num(v['valor']))}</td><td>{E(v['doc'])}</td></tr>" for v in vs["vars"])
         nota = ""
-        if vs["label"] == "Laser":
+        if vs.get("compartido"):
+            nota = ("<p class='nota'>Compartido: es una copia del de <code>modelos/castillo.FCStd</code>, que pone "
+                    "<code>scripts/preparar.py</code>; no hace falta hacerlo a mano y se edita en el castillo.</p>")
+        elif vs["label"] == "Laser":
             nota = "<p class='nota'>Este VarSet lo crea automáticamente <code>scripts/preparar.py</code>; no hace falta hacerlo a mano.</p>"
-        if vs.get("modelo", "castillo") != "castillo":
-            nota += f"<p class='nota'>En <code>modelos/{E(vs['modelo'])}.FCStd</code>.</p>"
         vs_html.append(f"<div class='vset'><h3><span class='idx'>VarSet</span>{E(vs['label'])}</h3>{nota}"
                        f"<table><thead><tr><th>Parámetro</th><th>Tipo</th><th>Valor</th><th>Descripción</th></tr></thead>"
                        f"<tbody>{filas}</tbody></table></div>")
     partes.append(f"""
 <section class="capitulo" id="parametros"><h1>3 · Parámetros (VarSets)</h1>
 <p>Crea estos VarSets <b>antes</b> que ninguna pieza (técnica en 2.2). El orden no importa; las etiquetas y
-nombres, sí. Los de la figura, puertas, imanes y bisagras solo hacen falta cuando llegues a esos
-capítulos. Los de cada juguete suelto van en su propio fichero; los compartidos (<i>Madera</i>, <i>Laser</i>,
-<i>Silleria</i>, <i>Tablazon</i>, <i>Suelos</i>, <i>Hembrilla</i>, <i>Playmobil</i>) se editan solo en el
-castillo: <code>scripts/preparar.py</code> los copia a los demás modelos.</p>
+nombres, sí. {PARAMETROS_CASTILLO if CASTILLO else PARAMETROS_SUELTO}</p>
 {relaciones_clave()}
 {''.join(vs_html)}
 </section>""")
@@ -632,7 +662,7 @@ castillo: <code>scripts/preparar.py</code> los copia a los demás modelos.</p>
         caps_idx.append((ident, cap["titulo"], f"{len(objs)} objetos"))
         h = [f'<section class="capitulo" id="{ident}"><h1>{ncap} · {E(cap["titulo"])}</h1>']
         h.append(INTRO.get(ident, ""))
-        alto = 118 if ident not in ("playmobil", "banco", "mesa", "silla", "abrevadero") else 90
+        alto = 118 if CASTILLO and ident != "playmobil" else 90
         h.append(f'<figure class="iso"><img src="fig/iso_{ident}.svg" style="height:{alto}mm">'
                  f'<figcaption>En naranja, lo que se añade en este capítulo.</figcaption></figure>')
         for i, o in enumerate(objs, 1):
@@ -650,13 +680,18 @@ castillo: <code>scripts/preparar.py</code> los copia a los demás modelos.</p>
         ncap += 1
 
     # --- puertas y scripts
-    caps_idx.append(("scripts", "Puertas, puente, etiquetas y build (scripts)", ""))
     generados = {c["clave"]: c["objetos"] for c in D["capitulos"] if c["clave"] in GENERADOS}
     puertas, puente = generados.get("puertas", []), generados.get("puente", [])
     asedio = generados.get("asedio", [])
     filas = "".join(f"<tr><td>{E(o['label'])}</td><td>{E(o.get('Fabricacion', ''))}</td>"
                     f"<td>{E(o.get('Articulo', '') or '')}</td></tr>" for o in puertas + puente + asedio)
-    partes.append(f"""
+    if not CASTILLO:
+        caps_idx.append(("scripts", "Generar, etiquetar y construir (scripts)", ""))
+        partes.append(capitulo_scripts_suelto(ncap, asedio, filas))
+        ncap += 1
+    else:
+        caps_idx.append(("scripts", "Puertas, puente, etiquetas y build (scripts)", ""))
+    partes.append("" if not CASTILLO else f"""
 <section class="capitulo" id="scripts"><h1>{ncap} · Puertas, puente, etiquetas y build</h1>
 <p>Lo que queda no se dibuja a mano: lo generan los scripts del repositorio a partir de lo que ya has
 modelado. <b>Cierra el fichero en FreeCAD</b> antes de ejecutarlos (se niegan a escribir un .FCStd abierto).</p>
@@ -679,22 +714,16 @@ con volver a ejecutarlo. No edites a mano esos objetos: se sobrescriben.</li>
 <li><b>Genera el puente levadizo y su torno</b> (grupo <i>PuenteLevadizo</i>, {len(puente)} objetos) a partir
 de la boca del porche, la base, el suelo de la terraza (lo taladra para las cadenas) y las puertas. Sus medidas están en los
 VarSets <i>PuenteLevadizo</i> y <i>Torno</i>; tampoco se editan a mano.</li>
-<li><b>Genera las máquinas de asedio</b> (grupo <i>Asedio</i> de <code>modelos/parapeto.FCStd</code> y
-<code>modelos/ariete.FCStd</code>, {len(asedio)} objetos): el parapeto de tablones con tronera y el ariete con
-ruedas. Sus medidas están en los VarSets <i>Parapeto</i> y <i>Ariete</i>; tampoco se editan a mano.</li>
-<li>En los demás juguetes sueltos, copia los VarSets compartidos del castillo y crea las piezas que falten.</li>
 </ol>
-<div class="caja"><p><b>Figuras de referencia.</b> Las Playmobil se etiquetan como <i>Referencia</i>. Si prefieres no
-dibujarlas, <code>preparar.py</code> las crea (de pie en el castillo y sentada en la silla); también crea desde cero
-los modelos del banco, la mesa, la silla y el abrevadero si no existen.</p></div>
+<div class="caja"><p><b>Figura de referencia.</b> La Playmobil se etiqueta como <i>Referencia</i>. Si prefieres no
+dibujarla, <code>preparar.py</code> la crea. Cada juguete suelto tiene su propio modelo y su propio tutorial.</p></div>
 <h2>{ncap}.2 Construir los ficheros de fabricación</h2>
 <pre><code>python3 scripts/build.py --sin-video</code></pre>
-<p>Hace el despiece de cada modelo (juntas de peine, perfiles, trama grabada), coloca las piezas del pedido
-completo (<code>pedidos/completo.txt</code>) en los tableros de <code>laser.ini</code> (los de cada grosor
-de madera), escribe los SVG de corte, el orden
-de montaje, el PDF de instrucciones, este tutorial y la web, y lo valida todo. Si el build pasa la validación, tu modelo es
-coherente. Para cortar solo lo que quieras, en cualquier tablero, la página <b>Cortar</b> de la web
-(<code>out/web/cortar.html</code>).</p>
+<p>Hace el despiece de cada modelo (juntas de peine, perfiles, trama grabada, instrucciones y este tutorial),
+coloca las piezas del pedido completo (<code>pedidos/completo.txt</code>) en los tableros de
+<code>laser.ini</code> (los de cada grosor de madera), escribe los SVG de corte y la web, y lo valida todo. Si
+el build pasa la validación, tu modelo es coherente. Para cortar solo lo que quieras, en cualquier tablero,
+la página <b>Cortar</b> de la web (<code>out/web/cortar.html</code>).</p>
 <h2>{ncap}.3 Comprobación final contra el original</h2>
 <ul>
 <li>Compara las cajas envolventes de cada ficha con las de tu modelo.</li>
@@ -702,10 +731,11 @@ coherente. Para cortar solo lo que quieras, en cualquier tablero, la página <b>
 <li>Cambia un parámetro (p. ej. <code>MedidasGlobales.TorreAncho</code> de 90 a 100), recalcula
 (<kbd>Ctrl</kbd>+<kbd>R</kbd>) y comprueba que nada se descoloca; luego deshazlo.</li>
 </ul>
-<h2>{ncap}.4 Objetos que crean los scripts de puertas, del puente y de las máquinas de asedio</h2>
+<h2>{ncap}.4 Objetos que crean los scripts de puertas y del puente</h2>
 <table><thead><tr><th>Objeto</th><th>Fabricación</th><th>Artículo comprado</th></tr></thead><tbody>{filas}</tbody></table>
 </section>""")
-    ncap += 1
+    if CASTILLO:
+        ncap += 1
 
     # --- apéndice: plantilla de ventana
     v = D["extra"].get("ventana")
@@ -725,7 +755,7 @@ de extrusión son números fijos en vez de expresiones (se señalan en su ficha)
 </section>""")
 
     doc = f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
-<title>Tutorial FreeCAD · Castillo gótico Playmobil</title><style>{CSS}</style></head><body>
+<title>Tutorial FreeCAD · {E(TITULO)}</title><style>{CSS}</style></head><body>
 {partes[0]}
 {pagina_indice(caps_idx)}
 {''.join(partes[1:])}
@@ -733,6 +763,61 @@ de extrusión son números fijos en vez de expresiones (se señalan en su ficha)
     with open(HTML, "w", encoding="utf-8") as f:
         f.write(doc)
     return caps_idx
+
+
+ARBOL_CASTILLO = """<p>Crea los grupos (<span class="cmd">Std_Group</span>) <b>Completado</b> y <b>Referencias</b> y arrastra
+a ellos las piezas cuando las termines (el grupo <b>Puertas</b> lo crea el script de puertas). Los grupos solo
+ordenan el árbol; lo que leen los scripts son las propiedades de fabricación.</p>"""
+ARBOL_SUELTO = """<p>Un juguete suelto tiene pocas piezas: no hacen falta grupos. Si lleva figura de referencia, ponla
+en un grupo (<span class="cmd">Std_Group</span>) <b>Referencias</b>; las piezas que genera un script van en el suyo
+(<b>Asedio</b>). Los grupos solo ordenan el árbol; lo que leen los scripts son las propiedades de fabricación.</p>"""
+PARAMETROS_CASTILLO = """Los de la figura, puertas, imanes y bisagras solo hacen falta cuando llegues a esos
+capítulos. Los compartidos (<i>Madera</i>, <i>Laser</i>, <i>Silleria</i>, <i>Tablazon</i>, <i>Suelos</i>,
+<i>Hembrilla</i>, <i>Playmobil</i>) se editan solo aquí, en el castillo: <code>scripts/preparar.py</code> los copia a
+los modelos de los juguetes sueltos."""
+PARAMETROS_SUELTO = """El suyo va primero; los compartidos (al final, con su nota) son copias de los del
+castillo que pone <code>scripts/preparar.py</code>: basta con ejecutarlo antes de empezar a dibujar (las
+expresiones de las piezas usan, por ejemplo, <code>&lt;&lt;Madera&gt;&gt;.GrosorNormal</code>)."""
+
+
+def generado_por_script():
+    """¿Sus piezas las genera crear_asedio.py (grupo Asedio: parapeto, ariete)?"""
+    return any(c["clave"] == "asedio" for c in D["capitulos"])
+
+
+def capitulo_scripts_suelto(ncap, asedio, filas):
+    """Último capítulo de un juguete suelto: preparar el modelo (y generarlo, si es de script) y el build."""
+    if generado_por_script():
+        genera = (f"""<li><b>Genera las piezas</b> (grupo <i>Asedio</i>, {len(asedio)} objetos) a partir del VarSet
+<i>{E(TITULO)}</i>: <code>scripts/crear_asedio.py</code>, que lanza <code>preparar.py</code>. Si cambias una medida,
+basta con volver a ejecutarlo; no edites a mano esos objetos: se sobrescriben. Falla con un error claro si algo no
+cabe o choca.</li>""", f"""<h2>{ncap}.3 Objetos que crea el script</h2>
+<table><thead><tr><th>Objeto</th><th>Fabricación</th><th>Artículo comprado</th></tr></thead><tbody>{filas}</tbody></table>""")
+    else:
+        genera = ("""<li>Si el fichero no existe, lo <b>crea</b> con todas sus piezas
+(<code>scripts/crear_accesorios.py</code>) y la figura de referencia que lleve; si existe, añade lo que falte
+sin tocar lo que hayas dibujado.</li>""", "")
+    return f"""
+<section class="capitulo" id="scripts"><h1>{ncap} · Generar, etiquetar y construir</h1>
+<p>Lo que queda lo hacen los scripts del repositorio. <b>Cierra el fichero en FreeCAD</b> antes de ejecutarlos
+(se niegan a escribir un .FCStd abierto).</p>
+<h2>{ncap}.1 Preparar el modelo</h2>
+<pre><code>CASTILLO_ELEMENTO={ELEMENTO} freecadcmd scripts/preparar.py</code></pre>
+<ol class="pasos">
+<li><b>Copia los VarSets compartidos</b> del castillo (<i>Madera</i>, <i>Laser</i>…): añade lo que falte y
+sobrescribe los valores, avisando. Lo que cambies en esas copias se pierde en el siguiente build.</li>
+{genera[0]}
+<li><b>Etiqueta</b> cada extrusión, simetría y array con el grupo de propiedades <i>Fabricacion</i>
+(<code>Fabricacion</code>, <code>Grosor</code>, <code>Grabado</code>, <code>PasoMontaje</code>…) sin sobrescribir
+lo que ya exista.</li>
+</ol>
+<h2>{ncap}.2 Construir sus ficheros</h2>
+<pre><code>python3 scripts/despiece.py {ELEMENTO}</code></pre>
+<p>Hace su despiece (juntas de peine, perfiles, números de pieza y trama grabada), sus instrucciones de montaje, este
+tutorial y su vídeo; solo lo que ha cambiado. Para cortarlo, la página <b>Cortar</b> de la web
+(<code>out/web/cortar.html</code>): elige cuántos y el tablero, y descarga los SVG.</p>
+{genera[1]}
+</section>"""
 
 
 SUELTO = """<p>Juguete suelto en 3 mm con modelo propio, <code>modelos/{nombre}.FCStd</code>: {que}, una sola unidad
@@ -841,7 +926,9 @@ def main():
     if os.path.exists(PORTADA):
         shutil.copyfile(PORTADA, os.path.join(DIR_TUTORIAL, "portada.png"))
     global CSS
-    CSS = CSS.replace(":root {", f":root {{ --portada: {portada};", 1)
+    CSS = CSS.replace(":root {", f":root {{ --portada: {portada};", 1).replace(
+        "PIE_PAGINA", ("Castillo gótico Playmobil" if CASTILLO else f"{TITULO} · Castillo gótico Playmobil")
+        + " · Tutorial FreeCAD")
 
     os.makedirs(comun.DIR_PDF, exist_ok=True)
     borrador = os.path.join(DIR_TUTORIAL, "borrador.pdf")

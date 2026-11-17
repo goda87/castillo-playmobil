@@ -1,19 +1,22 @@
-"""Tutorial FreeCAD (1/2): extrae del modelo los datos y dibuja las figuras.
+"""Tutorial FreeCAD (1/2): extrae del modelo de un elemento los datos y dibuja las figuras.
 
-Lo lanza tutorial.py (paso `tutorial` del build); también se puede ejecutar
-suelto: freecadcmd scripts/tutorial_datos.py
+Lo lanza tutorial.py (paso `tutorial` del despiece de cada elemento); también se
+puede ejecutar suelto: CASTILLO_ELEMENTO=silla CASTILLO_OUT=out/elementos/silla
+freecadcmd scripts/tutorial_datos.py
 
-Lee el .FCStd (sin modificarlo) y escribe en out/tmp/tutorial/:
-  datos.json        VarSets y, por capítulo, cada objeto de diseño con su
-                    sketch (colocación, vértices, cotas y expresiones),
+Lee el .FCStd del elemento (sin modificarlo) y escribe en <su carpeta>/tmp/tutorial/:
+  datos.json        VarSets del modelo y, por capítulo, cada objeto de diseño con
+                    su sketch (colocación, vértices, cotas y expresiones),
                     extrusión, simetría, array o primitiva
   fig/sk_<Name>.svg figura de cada sketch en sus coordenadas
-  fig/iso_<cap>.svg vista isométrica (líneas ocultas eliminadas) del castillo
+  fig/iso_<cap>.svg vista isométrica (líneas ocultas eliminadas) del modelo
                     hasta cada capítulo, con lo nuevo en naranja
 
-Los capítulos del castillo siguen el orden de CAPITULOS; accesorios, figuras
-y puertas salen de sus grupos. Lo que no esté en ningún capítulo va a «Otras
-piezas» y se lista en `sin_capitulo` (validar.py lo avisa).
+Los capítulos del castillo siguen el orden de CAPITULOS; lo que no esté en
+ninguno va a «Otras piezas» y se lista en `sin_capitulo` (validar.py lo avisa).
+Un juguete suelto tiene un capítulo con sus piezas. Figuras de referencia,
+puertas, puente y máquinas de asedio salen de sus grupos (los tres últimos los
+genera un script: no tienen ficha, se listan en el capítulo de los scripts).
 """
 import math
 import os
@@ -65,22 +68,23 @@ CAPITULOS = [
       "AlmenasTorresFrenteInt002", "AlmenasTorresIzqInt002"]),
     ("establo", "Establo", ["VallaEstablo", "PuertaEstablo"]),
 ]
-# Capítulos que salen del contenido de un grupo del modelo.
+# Capítulos que salen del contenido de un grupo del modelo (figura de pie en el castillo,
+# sentada en la silla).
 CAPITULOS_GRUPO = [
     ("playmobil", "Figura Playmobil de referencia", "Referencias"),
 ]
-# Elementos sueltos con modelo propio dibujado a mano (un capítulo cada uno, después del
-# castillo); parapeto y ariete los genera un script (capítulo «asedio»).
-ELEMENTOS_DIBUJADOS = ["banco", "mesa", "silla", "abrevadero"]
-ELEMENTOS_GENERADOS = ["parapeto", "ariete"]
-GRUPO_PUERTAS = "Puertas"
-GRUPO_PUENTE = "PuenteLevadizo"
-GRUPO_ASEDIO = "Asedio"
+# Un juguete suelto tiene un capítulo con sus piezas (las que no están en ningún grupo de
+# estos). Grupos de objetos que genera un script (sin ficha: se listan en el capítulo de los scripts).
+GRUPOS_GENERADOS = [
+    ("puertas", "Puertas practicables (generadas por script)", "Puertas"),
+    ("puente", "Puente levadizo y torno (generados por script)", "PuenteLevadizo"),
+    ("asedio", "Máquinas de asedio (generadas por script)", "Asedio"),
+]
 TIPOS_DISENO = ("Part::Extrusion", "Part::Mirroring", "Part::FeaturePython", "Part::Box",
                 "Part::Cylinder", "Part::Compound", "Part::Feature")
 SKETCH_VENTANA = "SketchVentanaGotica"
-# Capítulos de cosas sueltas, fuera del castillo: su isométrica va aparte.
-SUELTOS = ("playmobil", "asedio", *ELEMENTOS_DIBUJADOS)
+# En el castillo, la figura de pie está aparte (a su izquierda): su isométrica va sola.
+SUELTOS = ("playmobil",)
 
 
 def r(x, n=3):
@@ -595,12 +599,15 @@ def iso(nombre, previas, nuevas, marco=None):
 
 
 # ---------------------------------------------------------------- VarSets
-def datos_varsets(doc, modelo="castillo", omitir=()):
+def datos_varsets(doc, modelo="castillo"):
+    """VarSets del modelo; en un juguete suelto, los compartidos (copias de los del castillo
+    que pone preparar.py) van al final y marcados."""
     varsets = []
     for o in doc.Objects:
-        if o.TypeId != "App::VarSet" or o.Label in omitir:
+        if o.TypeId != "App::VarSet":
             continue
-        vs = {"label": o.Label, "name": o.Name, "modelo": modelo, "vars": []}
+        compartido = modelo != "castillo" and o.Label in comun.COMPARTIDOS
+        vs = {"label": o.Label, "name": o.Name, "modelo": modelo, "compartido": compartido, "vars": []}
         for p in o.PropertiesList:
             if p in ("Label", "Label2", "Visibility", "ExpressionEngine", "ExposedVars", "Placement", "Group"):
                 continue
@@ -614,7 +621,7 @@ def datos_varsets(doc, modelo="castillo", omitir=()):
                                (float(v) if isinstance(v, (int, float)) else None),
                                "grupo": o.getGroupOfProperty(p), "doc": o.getDocumentationOfProperty(p)})
         varsets.append(vs)
-    return varsets
+    return sorted(varsets, key=lambda v: v["compartido"])
 
 
 # ---------------------------------------------------------------- capítulos
@@ -629,62 +636,52 @@ def de_diseno(objs):
     return [o for o in objs if o.TypeId in TIPOS_DISENO]
 
 
-def repartir(doc, elementos):
-    """[(clave, título, [objetos])] y la lista de objetos sin capítulo.
-
-    `elementos`: {elemento: documento} de los modelos sueltos (banco, silla…)."""
-    caps = [(c, t, [doc.getObject(n) for n in ns if doc.getObject(n)]) for c, t, ns in CAPITULOS]
+def repartir(doc, elemento):
+    """[(clave, título, [objetos])] del modelo de `elemento` y la lista de objetos del castillo
+    sin capítulo."""
+    caps = []
+    if elemento == "castillo":
+        caps = [(c, t, [doc.getObject(n) for n in ns if doc.getObject(n)]) for c, t, ns in CAPITULOS]
     for c, t, label in CAPITULOS_GRUPO:
         g = grupo(doc, label)
         caps.append((c, t, de_diseno(g.Group) if g else []))
-    g = grupo(doc, GRUPO_PUERTAS)
-    puertas = de_diseno(g.Group) if g else []
-    g = grupo(doc, GRUPO_PUENTE)
-    puente = de_diseno(g.Group) if g else []
-    vistos = {o.Name for _, _, os_ in caps for o in os_} | {o.Name for o in puertas + puente}
-    otras = [o for o in de_diseno(doc.Objects) if o.Name not in vistos]
-    if otras:
-        caps.append(("otras", "Otras piezas", otras))
-    for e in ELEMENTOS_DIBUJADOS:
-        if e in elementos:
-            caps.append((e, f"{comun.ELEMENTOS[e]['titulo']} (modelos/{e}.FCStd)",
-                         de_diseno(elementos[e].Objects)))
-    asedio = []
-    for e in ELEMENTOS_GENERADOS:
-        if e in elementos:
-            g = grupo(elementos[e], GRUPO_ASEDIO)
-            asedio += de_diseno(g.Group) if g else []
-    caps.append(("puertas", "Puertas practicables (generadas por script)", puertas))
-    caps.append(("puente", "Puente levadizo y torno (generados por script)", puente))
-    caps.append(("asedio", "Máquinas de asedio: parapeto y ariete (modelos generados por script)", asedio))
-    return [c for c in caps if c[2]], [o.Label for o in otras]
+    generados = []
+    for c, t, label in GRUPOS_GENERADOS:
+        g = grupo(doc, label)
+        generados.append((c, t, de_diseno(g.Group) if g else []))
+    vistos = {o.Name for _, _, os_ in caps + generados for o in os_}
+    resto = [o for o in de_diseno(doc.Objects) if o.Name not in vistos]
+    sin_capitulo = []
+    if elemento == "castillo":
+        if resto:
+            caps.append(("otras", "Otras piezas", resto))
+            sin_capitulo = [o.Label for o in resto]
+    elif resto:
+        # las piezas del juguete, antes que su figura de referencia
+        caps.insert(0, (elemento, f"{comun.ELEMENTOS[elemento]['titulo']} (modelos/{elemento}.FCStd)", resto))
+    return [c for c in caps + generados if c[2]], sin_capitulo
 
 
 def main():
+    elemento = comun.ELEMENTO
     os.makedirs(FIG, exist_ok=True)
     for f in os.listdir(FIG):
         os.remove(os.path.join(FIG, f))
-    doc = fc_comun.abrir_documento(comun.fcstd_elemento("castillo"))
+    doc = fc_comun.abrir_documento(comun.FCSTD)
     doc.recompute()
-    elementos = {}
-    for e in ELEMENTOS_DIBUJADOS + ELEMENTOS_GENERADOS:
-        if os.path.exists(comun.fcstd_elemento(e)):
-            elementos[e] = fc_comun.abrir_documento(comun.fcstd_elemento(e))
-            elementos[e].recompute()
-    caps, sin_capitulo = repartir(doc, elementos)
-    castillo = [o for c, _, objs in caps if c not in SUELTOS for o in objs]
-    todo_castillo = visibles_en_iso(castillo)
-    lineas = edges_2d(Part.makeCompound([o.Shape for o in todo_castillo]))
+    caps, sin_capitulo = repartir(doc, elemento)
+    sueltos = SUELTOS if elemento == "castillo" else ()
+    principal = visibles_en_iso([o for c, _, objs in caps if c not in sueltos for o in objs])
+    lineas = edges_2d(Part.makeCompound([o.Shape for o in principal]))
     xs = [p[0] for l in lineas for p in l]
     ys = [p[1] for l in lineas for p in l]
     marco = (min(xs), min(ys), max(xs), max(ys))
-    iso("final_todo", [o for c, _, objs in caps if c not in SUELTOS or c == "playmobil"
-                       for o in visibles_en_iso(objs)], [])
+    iso("final_todo", [o for _, _, objs in caps for o in visibles_en_iso(objs)], [])
 
     capitulos, previas = [], []
     for clave, titulo, objs in comun.progreso(caps, "Capítulos del tutorial", detalle=lambda c: c[1]):
         nuevas = visibles_en_iso(objs)
-        if clave in SUELTOS:
+        if clave in sueltos:
             iso(clave, [], nuevas)
         else:
             iso(clave, previas, nuevas, marco)
@@ -694,12 +691,8 @@ def main():
     ventana = next((o for o in doc.Objects if o.Label == SKETCH_VENTANA), None)
     if sin_capitulo:
         print(f"AVISO: {len(sin_capitulo)} objetos sin capítulo (van a «Otras piezas»): {', '.join(sin_capitulo)}")
-    varsets = datos_varsets(doc)
-    for e, d in elementos.items():
-        varsets += datos_varsets(d, e, comun.COMPARTIDOS)   # los compartidos ya salen con el castillo
     comun.escribir_json(os.path.join(DIR_TUTORIAL, "datos.json"), {
-        "varsets": varsets, "capitulos": capitulos,
-        "modelos": ["castillo"] + list(elementos),
+        "elemento": elemento, "varsets": datos_varsets(doc, elemento), "capitulos": capitulos,
         "extra": {"ventana": datos_sketch(ventana)} if ventana else {},
         "sin_capitulo": sin_capitulo, "version": list(App.Version()[:3]),
     })

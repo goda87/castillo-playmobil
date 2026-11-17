@@ -1,11 +1,12 @@
-"""Paso 3: secuencia de montaje, subconjuntos y trayectorias.
+"""Paso `montaje` del despiece de cada elemento: secuencia de montaje, subconjuntos y
+trayectorias (las usan sus instrucciones y su vídeo).
 
 Planifica el montaje (planificador.py) sobre la geometría final, con sus
 juntas, y vuelve a comprobar cada movimiento con la geometría exacta
 (perfiles.py). Si alguna pieza no se puede montar el paso falla: juntas.py
 ya ha dejado a tope las uniones necesarias para que sea posible.
 
-Escribe en out/manifest.json, en "montaje":
+Escribe en el manifiesto del elemento (out/elementos/<elemento>/manifest.json), en "montaje":
   movimientos   en orden de montaje. Cada uno mueve una pieza, o un
                 subconjunto ya montado, dentro de su contexto (el castillo o
                 el subconjunto que se está montando aparte). `vectores` son
@@ -20,7 +21,7 @@ Escribe en out/manifest.json, en "montaje":
                 segura para los vuelos de la animación.
 y en cada pieza "montaje" (paso, movimiento, contexto, trayectoria).
 
-Uso: freecadcmd scripts/secuencia_montaje.py
+Uso (lo lanza despiece.py): CASTILLO_ELEMENTO=silla CASTILLO_OUT=out/elementos/silla freecadcmd scripts/secuencia_montaje.py
 """
 
 import os
