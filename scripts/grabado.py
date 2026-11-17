@@ -379,14 +379,17 @@ def eje_tablones(pz, centro):
     """'y' si los tablones van a lo largo de la y local de la pieza, 'x' si de la x.
 
     Puerta y Tablones: de pie (en las piezas verticales la y local es la Z
-    del castillo). Tablero: atravesados, perpendiculares a la dirección de paso
+    del castillo) o, en las inclinadas (el tejado del ariete), bajando por la
+    pendiente (la y local sube por ella); en las tumbadas, a lo largo del lado
+    largo. Tablero: atravesados, perpendiculares a la dirección de paso
     (la que va del centro del castillo `centro` a la pieza: el puente sale
     del castillo). Viga: a lo largo del lado largo.
     """
     x0, y0, _, x1, y1, _ = pz["bbox_local"]
     largo_x = x1 - x0 >= y1 - y0
     if pz["trama"] in ("Puerta", "Tablones"):
-        return "y" if marco_plano(pz) else ("x" if largo_x else "y")
+        inclinada = abs(pz["colocacion"][2][1]) > 0.5      # la y local sube más de 30°
+        return "y" if marco_plano(pz) or inclinada else ("x" if largo_x else "y")
     if pz["trama"] == "Tablero":
         m = pz["colocacion"]
         medio = [(x0 + x1) / 2, (y0 + y1) / 2]

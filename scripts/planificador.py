@@ -33,8 +33,8 @@ piezas) y quedan fuera de su caja, p. ej. bancos o abrevaderos, se montan al fin
 iguales (mismos objetos) forman una familia que se monta seguida, de modo
 que las piezas iguales de todas las copias entran juntas.
 
-Colisiones: cada placa es un prisma alineado con los ejes, muestreado en
-una rejilla de vóxeles (máscara 2D del perfil × intervalo de grosor):
+Colisiones: cada placa es un prisma a lo largo de un eje (perfiles.py),
+muestreado en una rejilla de vóxeles (máscara 2D del perfil × intervalo):
 - salida infinita: exacta con el mínimo/máximo de cada columna;
 - recorrido finito: distancia exacta columna a columna con los vóxeles.
 La rejilla está desplazada para que las piezas que se tocan no compartan

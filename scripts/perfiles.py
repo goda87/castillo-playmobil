@@ -1,8 +1,10 @@
 """Perfiles 2D exactos de las placas y colisiones de sus movimientos.
 
-Todas las placas son prismas (perfil 2D × grosor) con la normal paralela a
-un eje global, y los movimientos de montaje son traslaciones a lo largo de
-los ejes. Con eso las colisiones se resuelven en 2D (shapely):
+Todas las placas son prismas (perfil 2D × intervalo) a lo largo de un eje
+global: casi siempre su normal; una placa inclinada que solo gira alrededor
+de un eje (el tejado del ariete) es un prisma a lo largo de ese eje, con su
+sección inclinada como perfil. Los movimientos de montaje son traslaciones a
+lo largo de los ejes. Con eso las colisiones se resuelven en 2D (shapely):
 
 - barrer una placa a lo largo de su normal alarga su intervalo de grosor;
 - barrerla en su plano es la suma de Minkowski del perfil con un segmento;
@@ -25,6 +27,7 @@ from shapely import affinity
 from shapely.geometry import Polygon
 
 import FreeCAD as App
+import Part
 
 RESOLUCION = 0.5   # mm por vóxel
 DESFASE = 0.0123   # la rejilla no coincide con caras en cotas redondas
@@ -37,13 +40,31 @@ EJES = (App.Vector(1, 0, 0), App.Vector(0, 1, 0), App.Vector(0, 0, 1))
 
 
 def eje_normal(solido):
+    """Eje global a lo largo del cual la placa es un prisma: su normal si va a escuadra;
+    si está inclinada, el eje al que son paralelas todas sus caras de canto."""
     caras = [f for f in solido.Faces if f.Surface.TypeId == "Part::GeomPlane"]
     n = max(caras, key=lambda f: f.Area).normalAt(0, 0)
     comp = [abs(n.x), abs(n.y), abs(n.z)]
     i = int(np.argmax(comp))
-    if abs(comp[i] - 1) > 1e-6:
-        raise RuntimeError("placa no alineada con los ejes")
-    return i
+    if abs(comp[i] - 1) <= 1e-6:
+        return i
+    for i, e in enumerate(EJES):
+        lo, hi = [(solido.BoundBox.XMin, solido.BoundBox.XMax), (solido.BoundBox.YMin, solido.BoundBox.YMax),
+                  (solido.BoundBox.ZMin, solido.BoundBox.ZMax)][i]
+        if all(_canto_o_tapa(f, e) for f in solido.Faces):
+            seccion = Part.makeFace(solido.slice(e, (lo + hi) / 2), "Part::FaceMakerBullseye")
+            if abs(seccion.Area * (hi - lo) - solido.Volume) < 1e-3 * solido.Volume:
+                return i
+    raise RuntimeError("placa inclinada que no es un prisma a lo largo de ningún eje")
+
+
+def _canto_o_tapa(cara, e):
+    """La cara es paralela al eje `e` (canto de un prisma a lo largo de e) o perpendicular (tapa)."""
+    tipo = cara.Surface.TypeId
+    if tipo == "Part::GeomPlane":
+        d = abs(cara.normalAt(0, 0).dot(e))
+        return d < 1e-6 or abs(d - 1) < 1e-6
+    return tipo == "Part::GeomCylinder" and abs(abs(cara.Surface.Axis.dot(e)) - 1) < 1e-6
 
 
 class Perfil:
