@@ -10,10 +10,18 @@ Todo es paramétrico: medidas en el VarSet del accesorio (`Banco`,
 `Abrevadero`, `Mesa`, `Silla`); el grosor sale de `Madera.GrosorNormal`. Cada
 pieza es un sketch extruido (más una simetría para la pieza gemela).
 
-Idempotente: crea las piezas que falten y añade los parámetros que falten al
-VarSet, sin cambiar los valores que ya existen (y quita los que ya no se
-usan: `Copias`, `PosX`, `PosY`, `Separacion`). Lo llama `preparar.py`, que
-crea el fichero si no existe.
+Banco y mesa llevan un travesaño entre las patas (`TravesanoBanco`,
+`TravesanoMesa`): una placa vertical a lo largo, centrada en el ancho de las
+patas, entre el hueco de los pies y el tablero. `juntas.py` le pone lengüetas
+que atraviesan las patas (junta en T): así las patas no se doblan a lo largo
+del tablero.
+
+Idempotente: crea las piezas que falten (también el travesaño de un banco o
+una mesa que ya existían) y añade los parámetros que falten al VarSet, sin
+cambiar los valores que ya existen (y quita los que ya no se usan: `Copias`,
+`PosX`, `PosY`, `Separacion`). Falla con un error claro si el travesaño no
+cabe en la parte maciza de las patas. Lo llama `preparar.py`, que crea el
+fichero si no existe.
 
 Figuras Playmobil de referencia (no se fabrican, para comprobar la escala):
 `PlaymobilDePie` en el castillo, de pie sobre la mesa a su izquierda, y
@@ -58,6 +66,8 @@ BANCO = {
     "RecesoPata": (8, "Distancia del extremo del asiento a la pata"),
     "AnchoPie": (5, "Ancho de cada pie de la pata"),
     "AltoHueco": (6, "Altura del hueco entre los pies"),
+    "AlturaTravesano": (9, "Altura de la cara de abajo del travesaño entre las patas"),
+    "AltoTravesano": (6, "Alto del travesaño entre las patas"),
 }
 ABREVADERO = {
     "Largo": (70, "Largo exterior"),
@@ -71,6 +81,8 @@ MESA = {
     "RecesoPata": (10, "Distancia del extremo del tablero a la pata"),
     "AnchoPie": (6, "Ancho de cada pie de la pata"),
     "AltoHueco": (10, "Altura del hueco entre los pies"),
+    "AlturaTravesano": (13, "Altura de la cara de abajo del travesaño entre las patas"),
+    "AltoTravesano": (12, "Alto del travesaño entre las patas"),
 }
 SILLA = {
     "Largo": (24, "Ancho del asiento"),
@@ -180,12 +192,53 @@ def tablero_con_patas(doc, vs, tablero, pata):
     return [asiento, izq, der]
 
 
+def travesano(doc, vs, nombre):
+    """Travesaño entre las dos patas de `tablero_con_patas`, centrado en su ancho.
+
+    Placa vertical (normal −Y: el sketch va en su cara de detrás) que va de la
+    cara interior de una pata a la de la otra; las lengüetas que las atraviesan
+    las pone juntas.py.
+    """
+    B = f"<<{vs}>>"
+    x0, x1 = f"{B}.RecesoPata + {G}", f"{B}.Largo - {B}.RecesoPata - {G}"
+    z0, z1 = f"{B}.AlturaTravesano", f"{B}.AlturaTravesano + {B}.AltoTravesano"
+    return [extruir(doc, nombre, sketch_poligono(
+        doc, nombre, PLANO_XZ, ("0", f"({B}.Fondo + {G}) / 2", MESA_Z),
+        [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]))]
+
+
+def comprobar_travesano(doc, vs):
+    """El travesaño debe ir en la parte maciza de las patas.
+
+    Entre la mortaja y el hueco de los pies, y entre la mortaja y el tablero,
+    deja al menos un grosor de madera: un puente más fino se rompe.
+    """
+    obj = fc_comun.varset(doc, vs)
+    grosor = valor(obj, G)
+    v = {p: float(getattr(obj, p)) for p in ("Alto", "AltoHueco", "AlturaTravesano", "AltoTravesano")}
+    abajo, arriba = v["AlturaTravesano"], v["AlturaTravesano"] + v["AltoTravesano"]
+    minimo, maximo = v["AltoHueco"] + grosor, v["Alto"] - 2 * grosor
+    if v["AltoTravesano"] <= 0 or abajo < minimo - 1e-6 or arriba > maximo + 1e-6:
+        raise RuntimeError(
+            f"{vs}: el travesaño (de {abajo:g} a {arriba:g} mm) debe ir entre {minimo:g} y "
+            f"{maximo:g} mm de altura (un grosor de madera por encima del hueco de los pies y "
+            f"por debajo del tablero): cambia AlturaTravesano o AltoTravesano")
+
+
 def crear_banco(doc):
     return tablero_con_patas(doc, "Banco", "AsientoBanco", ("PataBanco", "PataBancoDer"))
 
 
+def crear_travesano_banco(doc):
+    return travesano(doc, "Banco", "TravesanoBanco")
+
+
 def crear_mesa(doc):
     return tablero_con_patas(doc, "Mesa", "TableroMesa", ("PataMesa", "PataMesaDer"))
+
+
+def crear_travesano_mesa(doc):
+    return travesano(doc, "Mesa", "TravesanoMesa")
 
 
 def crear_silla(doc):
@@ -218,23 +271,26 @@ def crear_abrevadero(doc):
     return [fondo, lateral, extremo, lateral_2, extremo_2]
 
 
-# elemento → (VarSet, parámetros, función que lo crea, pieza que indica si ya existe)
+# elemento → (VarSet, parámetros, [(pieza que indica si ya existe, función que la crea)])
 ACCESORIOS = {
-    "banco": ("Banco", BANCO, crear_banco, "AsientoBanco"),
-    "abrevadero": ("Abrevadero", ABREVADERO, crear_abrevadero, "FondoAbrevadero"),
-    "mesa": ("Mesa", MESA, crear_mesa, "TableroMesa"),
-    "silla": ("Silla", SILLA, crear_silla, "AsientoSilla"),
+    "banco": ("Banco", BANCO, [("AsientoBanco", crear_banco),
+                               ("TravesanoBanco", crear_travesano_banco)]),
+    "abrevadero": ("Abrevadero", ABREVADERO, [("FondoAbrevadero", crear_abrevadero)]),
+    "mesa": ("Mesa", MESA, [("TableroMesa", crear_mesa), ("TravesanoMesa", crear_travesano_mesa)]),
+    "silla": ("Silla", SILLA, [("AsientoSilla", crear_silla)]),
 }
 
 
 def actualizar(doc, elemento, log=print):
-    """Crea las piezas del accesorio si faltan. Devuelve el nº de cambios."""
-    nombre, params, crear, testigo = ACCESORIOS[elemento]
+    """Crea las piezas del accesorio que falten. Devuelve el nº de cambios."""
+    nombre, params, partes = ACCESORIOS[elemento]
     cambios = asegurar_varset(doc, nombre, params)
     doc.recompute()
-    if doc.getObject(testigo) is not None:
+    if "AlturaTravesano" in params:
+        comprobar_travesano(doc, nombre)
+    objs = [o for testigo, crear in partes if doc.getObject(testigo) is None for o in crear(doc)]
+    if not objs:
         return cambios
-    objs = crear(doc)
     doc.recompute()
     log(f"  {nombre}: creadas {sum(o.TypeId != 'Sketcher::SketchObject' for o in objs)} piezas.")
     etiquetar.etiquetar(doc)

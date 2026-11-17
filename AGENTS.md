@@ -335,8 +335,8 @@ Notas técnicas:
 | `Puerta` | `Alto` (100), `Ancho` (40) |
 | `Matacan` | `AltoMensula`, `BaseMensula`, `Vuelo` |
 | `Establo` | arco, valla, postes, puerta del establo |
-| `Banco`, `Mesa` (en su modelo) | `Largo`, `Fondo`, `Alto`, patas (`RecesoPata`, `AnchoPie`, `AltoHueco`) |
-| `Silla` (en su modelo) | como `Banco` + `AltoRespaldo` |
+| `Banco`, `Mesa` (en su modelo) | `Largo`, `Fondo`, `Alto`, patas (`RecesoPata`, `AnchoPie`, `AltoHueco`), travesaño entre las patas (`AlturaTravesano`, `AltoTravesano`) |
+| `Silla` (en su modelo) | como `Banco` (sin travesaño) + `AltoRespaldo` |
 | `Abrevadero` (en su modelo) | `Largo`, `Ancho`, `Alto` (exteriores) |
 | `Puertas` | `Solape`, holguras (`HolguraSuelo`, `HolguraCentro`, `HolguraMarco`, `HolguraVecinos`), `BandaMarco`, tranca (`AltoTranca`, `PosteTranca`, `LabioTranca`), `MargenBisagra` |
 | `ImanPuerta` | imán de disco de las puertas: `Diametro` 4, `Alto` 3, `Holgura` |
@@ -360,10 +360,10 @@ soportes (`Soportes*`), establo (`VallaEstablo`, `PuertaEstablo`).
 
 Accesorios sueltos (madera de 3 mm, creados por `scripts/crear_accesorios.py`
 desde `preparar.py`, que crea el fichero si no existe): `banco.FCStd`
-(`AsientoBanco`, `PataBanco`, `PataBancoDer`), `abrevadero.FCStd`
+(`AsientoBanco`, `PataBanco`, `PataBancoDer`, `TravesanoBanco`), `abrevadero.FCStd`
 (`FondoAbrevadero`, `LateralAbrevadero`, `LateralAbrevaderoDetras`,
 `ExtremoAbrevadero`, `ExtremoAbrevaderoDer`), `mesa.FCStd` (`TableroMesa`,
-`PataMesa`, `PataMesaDer`) y `silla.FCStd` (`AsientoSilla`, `PataSilla`,
+`PataMesa`, `PataMesaDer`, `TravesanoMesa`) y `silla.FCStd` (`AsientoSilla`, `PataSilla`,
 `PataSillaDer`, `RespaldoSilla`). Solo llevan juntas entre sus propias piezas.
 Cuántos se cortan lo dice el pedido (`pedidos/completo.txt` para el build:
 6 bancos, 4 abrevaderos, 2 mesas, 8 sillas, 4 parapetos y 1 ariete).
@@ -378,6 +378,14 @@ Máquinas de asedio sueltas (grupo `Asedio`, madera de 3 mm, generadas por
 Figuras de referencia (grupo `Referencias`, `Fabricacion = Referencia`, el
 build las ignora): `PlaymobilDePie` en el castillo y `PlaymobilSentado` en la
 silla (al sentarse las piernas giran 90° en la cadera, no doblan la
+Banco y mesa llevan un **travesaño** entre las patas para que no se doblen a
+lo largo: placa vertical centrada en el ancho de las patas, entre el hueco de
+los pies y el tablero, con lengüetas pasantes en las patas (juntas en T). Si
+ya existe el modelo, `crear_accesorios.py` añade el travesaño que falte; falla
+con un error claro si no deja un grosor de madera por encima del hueco y por
+debajo del tablero. En la mesa (12 mm de alto) la lengüeta lleva hombros; en
+el banco (6 mm, menos de 3 × `DienteMin`) es una sola lengüeta del alto
+entero: el travesaño se pasa por las mortajas con las patas ya puestas.
 rodilla). Medidas aproximadas: comprobarlas con una figura real.
 
 Para inspeccionar un modelo sin abrir la GUI:
