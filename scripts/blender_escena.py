@@ -18,12 +18,12 @@ from mathutils import Matrix, Quaternion, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import comun  # noqa: E402
 
-COLOR_MADERA = (0.11, 0.072, 0.045, 1)     # madera teñida oscura (referencias/)
+COLOR_MADERA = (0.75, 0.52, 0.27, 1)       # madera de pino, clara
 COLOR_TABLERO = (0.72, 0.56, 0.38, 1)      # contrachapado sin teñir
-COLOR_RESALTE = (0.85, 0.32, 0.04, 1)      # piezas nuevas en cada paso
+COLOR_RESALTE = (0.8, 0.14, 0.02, 1)       # piezas nuevas en cada paso (naranja fuerte: contrasta con el pino)
 COLOR_FONDO = (0.93, 0.93, 0.92, 1)
 COLOR_METAL = (0.55, 0.55, 0.57, 1)        # imanes, bisagras y otros comprados
-OSCURECER_GRABADO = 0.35                   # color de lo grabado (junta y dibujo) / madera
+OSCURECER_GRABADO = 0.15                   # color de lo grabado (junta y dibujo) / madera: tostado
 PROFUNDIDAD_GRABADO = 0.3                  # mm, solo visual (relieve del render)
 UV_GRABADO = "Grabado"                     # capa UV de la cara grabada (atlas de grabado.py)
 ATRIBUTO_PINTURA = "Pintura"               # color de las caras pintadas de cada malla

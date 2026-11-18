@@ -1096,8 +1096,10 @@ Implementación:
   final con `ffmpeg`. Blender usa su propio Python (3.14): el script de
   animación **no importa FreeCAD**, solo lee el manifiesto, los tableros
   y las mallas exportadas del elemento.
-- Estilo: madera teñida oscura con la sillería grabada visible, fondo
-  claro y limpio, como en `referencias/`. Rótulos de fase opcionales
+- Estilo: madera clara de pino (`blender_escena.COLOR_MADERA`; antes era
+  teñida oscura, como en `referencias/`, pero en los renders casi no se
+  distinguía nada) con lo grabado tostado oscuro, fondo claro y limpio; en
+  los pasos, las piezas nuevas en naranja fuerte. Rótulos de fase opcionales
   (ES/EN).
 - Parámetros: resolución (1080p por defecto), fps, duración de cada fase y
   un modo `--preview` de baja calidad para iterar rápido.
