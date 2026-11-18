@@ -26,7 +26,8 @@ COLOR_METAL = (0.55, 0.55, 0.57, 1)        # imanes, bisagras y otros comprados
 OSCURECER_GRABADO = 0.35                   # color de lo grabado (junta y dibujo) / madera
 PROFUNDIDAD_GRABADO = 0.3                  # mm, solo visual (relieve del render)
 UV_GRABADO = "Grabado"                     # capa UV de la cara grabada (atlas de grabado.py)
-ATRIBUTO_PINTURA = "Pintura"               # color de las caras pintadas (alfa 1) de cada malla
+ATRIBUTO_PINTURA = "Pintura"               # color de las caras pintadas de cada malla
+ATRIBUTO_PINTADO = "Pintado"               # 1 en las caras pintadas, 0 en las demás
 
 
 def limpiar_escena():
@@ -58,8 +59,10 @@ def mat_madera(nombre, color, rugosidad=0.65, alfa=False, grabado=None, pintura=
     la sillería: lo grabado más oscuro y hundido. Las demás caras (sin esa
     capa UV) leen el margen blanco del atlas.
 
-    Con `pintura`, las caras con el atributo de color `Pintura` (cargar_piezas)
-    salen de ese color: el cielo azul del belén.
+    Con `pintura`, las caras con el atributo `Pintado` a 1 (cargar_piezas) salen
+    del color del atributo `Pintura`: el cielo azul del belén. Se mezcla por
+    `Pintado` (un float) y no por el alfa del color porque en una malla sin
+    el atributo el nodo Attribute da alfa 1 y color negro; el float, 0.
     """
     m = bpy.data.materials.new(nombre)
     nt = m.node_tree
@@ -111,9 +114,11 @@ def mat_madera(nombre, color, rugosidad=0.65, alfa=False, grabado=None, pintura=
         madera = bsdf.inputs["Base Color"].links[0].from_socket
         attr = nt.nodes.new("ShaderNodeAttribute")
         attr.attribute_name = ATRIBUTO_PINTURA
+        pintado = nt.nodes.new("ShaderNodeAttribute")
+        pintado.attribute_name = ATRIBUTO_PINTADO
         pinta = nt.nodes.new("ShaderNodeMix")
         pinta.data_type = "RGBA"
-        nt.links.new(attr.outputs["Alpha"], pinta.inputs["Factor"])
+        nt.links.new(pintado.outputs["Fac"], pinta.inputs["Factor"])
         nt.links.new(madera, pinta.inputs["A"])
         nt.links.new(attr.outputs["Color"], pinta.inputs["B"])
         nt.links.new(pinta.outputs["Result"], bsdf.inputs["Base Color"])
@@ -222,17 +227,21 @@ def color_lineal(hexa):
 
 
 def pintar(malla, pintura, colocacion):
-    """Atributo de color `Pintura`: el color en la cara de fuera que mira hacia
-    `pintura["normal"]` (global), alfa 0 en las demás (lo lee mat_madera)."""
+    """Atributos `Pintura` (color) y `Pintado` (1 o 0): el color en la cara de
+    fuera que mira hacia `pintura["normal"]` (global) (lo lee mat_madera)."""
     n = colocacion.to_3x3().transposed() @ Vector(pintura["normal"])
     color = color_lineal(pintura["color"]) + (1.0,)
     lejos = max(v.co.dot(n) for v in malla.vertices)
-    attr = malla.color_attributes.new(ATRIBUTO_PINTURA, "FLOAT_COLOR", "CORNER")
+    malla.color_attributes.new(ATRIBUTO_PINTURA, "FLOAT_COLOR", "CORNER")
+    malla.attributes.new(ATRIBUTO_PINTADO, "FLOAT", "CORNER")
+    # se buscan después de crear los dos: crear uno invalida las referencias a los demás
+    attr, marca = malla.attributes[ATRIBUTO_PINTURA], malla.attributes[ATRIBUTO_PINTADO]
     for poly in malla.polygons:
         pintada = poly.normal.dot(n) > 0.99 and all(malla.vertices[i].co.dot(n) > lejos - 0.01
                                                      for i in poly.vertices)
         for li in poly.loop_indices:
-            attr.data[li].color = color if pintada else (0.0, 0.0, 0.0, 0.0)
+            attr.data[li].color = color if pintada else (0.0, 0.0, 0.0, 1.0)
+            marca.data[li].value = 1.0 if pintada else 0.0
 
 
 def caras_grabadas(malla, abajo=False):
