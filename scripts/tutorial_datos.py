@@ -15,8 +15,8 @@ Lee el .FCStd del elemento (sin modificarlo) y escribe en <su carpeta>/tmp/tutor
 Los capítulos del castillo siguen el orden de CAPITULOS; lo que no esté en
 ninguno va a «Otras piezas» y se lista en `sin_capitulo` (validar.py lo avisa).
 Un juguete suelto tiene un capítulo con sus piezas. Figuras de referencia,
-puertas, puente y máquinas de asedio salen de sus grupos (los tres últimos los
-genera un script: no tienen ficha, se listan en el capítulo de los scripts).
+puertas, puente, máquinas de asedio y belén salen de sus grupos (los cuatro últimos
+los genera un script: no tienen ficha, se listan en el capítulo de los scripts).
 """
 import math
 import os
@@ -79,6 +79,7 @@ GRUPOS_GENERADOS = [
     ("puertas", "Puertas practicables (generadas por script)", "Puertas"),
     ("puente", "Puente levadizo y torno (generados por script)", "PuenteLevadizo"),
     ("asedio", "Máquinas de asedio (generadas por script)", "Asedio"),
+    ("belen", "Belén en capas (generado por script)", "Belen"),
 ]
 TIPOS_DISENO = ("Part::Extrusion", "Part::Mirroring", "Part::FeaturePython", "Part::Box",
                 "Part::Cylinder", "Part::Compound", "Part::Feature")

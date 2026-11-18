@@ -459,7 +459,7 @@ def main():
     esc.render.fps = fps
     raiz = be.raiz_mm()
     atlas = be.atlas_grabado(man)
-    mat_piezas = be.mat_madera("MaderaPiezas", be.COLOR_MADERA, alfa=True, grabado=atlas)
+    mat_piezas = be.mat_madera("MaderaPiezas", be.COLOR_MADERA, alfa=True, grabado=atlas, pintura=True)
     mat_tablero = be.mat_madera("Tablero", be.COLOR_TABLERO, rugosidad=0.8, alfa=True)
     mat_corte = be.mat_emision("LineaCorte", (1, 0, 0, 1), 1.5, alfa=True)
     mat_marcado = be.mat_emision("LineaMarcado", (0, 0.1, 1, 1), 1.5, alfa=True)

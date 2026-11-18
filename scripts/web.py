@@ -551,7 +551,7 @@ def main():
         "<li>Lija los cantos quemados por el láser para evitar astillas.</li>"
         "<li>Cada pieza tiene su número grabado junto a ella en el tablero (las piezas iguales "
         "comparten número). Los de los juguetes sueltos llevan delante una letra (S = silla, "
-        "B = banco, M = mesa, AB = abrevadero, P = parapeto, AR = ariete).</li>"
+        "B = banco, M = mesa, AB = abrevadero, P = parapeto, AR = ariete, BE = belén).</li>"
         "<li>Prueba cada encaje en seco antes de encolar; las piezas nuevas de cada paso salen en "
         "naranja con la dirección en la que entran.</li></ul>"
         + encabezado("Montaje paso a paso", "Step-by-step assembly", "pasos")

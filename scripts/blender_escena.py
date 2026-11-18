@@ -26,6 +26,7 @@ COLOR_METAL = (0.55, 0.55, 0.57, 1)        # imanes, bisagras y otros comprados
 OSCURECER_GRABADO = 0.35                   # color de lo grabado (junta y dibujo) / madera
 PROFUNDIDAD_GRABADO = 0.3                  # mm, solo visual (relieve del render)
 UV_GRABADO = "Grabado"                     # capa UV de la cara grabada (atlas de grabado.py)
+ATRIBUTO_PINTURA = "Pintura"               # color de las caras pintadas (alfa 1) de cada malla
 
 
 def limpiar_escena():
@@ -50,12 +51,15 @@ def atlas_grabado(man):
     return im
 
 
-def mat_madera(nombre, color, rugosidad=0.65, alfa=False, grabado=None):
+def mat_madera(nombre, color, rugosidad=0.65, alfa=False, grabado=None, pintura=False):
     """Material con un nodo Value `Alfa` (animable) para fundidos.
 
     Con `grabado` (atlas_grabado), las caras con capa UV `Grabado` muestran
     la sillería: lo grabado más oscuro y hundido. Las demás caras (sin esa
     capa UV) leen el margen blanco del atlas.
+
+    Con `pintura`, las caras con el atributo de color `Pintura` (cargar_piezas)
+    salen de ese color: el cielo azul del belén.
     """
     m = bpy.data.materials.new(nombre)
     nt = m.node_tree
@@ -103,6 +107,16 @@ def mat_madera(nombre, color, rugosidad=0.65, alfa=False, grabado=None):
         relieve.inputs["Distance"].default_value = PROFUNDIDAD_GRABADO * 0.001  # mundo en m
         nt.links.new(tex.outputs["Color"], relieve.inputs["Height"])
         nt.links.new(relieve.outputs["Normal"], bsdf.inputs["Normal"])
+    if pintura:
+        madera = bsdf.inputs["Base Color"].links[0].from_socket
+        attr = nt.nodes.new("ShaderNodeAttribute")
+        attr.attribute_name = ATRIBUTO_PINTURA
+        pinta = nt.nodes.new("ShaderNodeMix")
+        pinta.data_type = "RGBA"
+        nt.links.new(attr.outputs["Alpha"], pinta.inputs["Factor"])
+        nt.links.new(madera, pinta.inputs["A"])
+        nt.links.new(attr.outputs["Color"], pinta.inputs["B"])
+        nt.links.new(pinta.outputs["Result"], bsdf.inputs["Base Color"])
     if alfa:
         valor = nt.nodes.new("ShaderNodeValue")
         valor.name = valor.label = "Alfa"
@@ -194,9 +208,31 @@ def cargar_piezas(man, raiz, material, clave="piezas"):
             poly.use_smooth = False
         if p.get("grabado_imagen", {}).get("atlas") and "atlas" in man.get("grabado", {}):
             uv_grabado(o.data, p["grabado_imagen"], man["grabado"]["atlas"], p.get("grabado_imagen_b"))
+        if p.get("pintura"):
+            pintar(o.data, p["pintura"], matriz(p["colocacion"]))
         pose(o, matriz(p["colocacion"]))
         objetos[p["id"]] = o
     return objetos
+
+
+def color_lineal(hexa):
+    """'#rrggbb' (sRGB) → (r, g, b) lineal, como los colores de los materiales."""
+    srgb = [int(hexa.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    return tuple(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in srgb)
+
+
+def pintar(malla, pintura, colocacion):
+    """Atributo de color `Pintura`: el color en la cara de fuera que mira hacia
+    `pintura["normal"]` (global), alfa 0 en las demás (lo lee mat_madera)."""
+    n = colocacion.to_3x3().transposed() @ Vector(pintura["normal"])
+    color = color_lineal(pintura["color"]) + (1.0,)
+    lejos = max(v.co.dot(n) for v in malla.vertices)
+    attr = malla.color_attributes.new(ATRIBUTO_PINTURA, "FLOAT_COLOR", "CORNER")
+    for poly in malla.polygons:
+        pintada = poly.normal.dot(n) > 0.99 and all(malla.vertices[i].co.dot(n) > lejos - 0.01
+                                                     for i in poly.vertices)
+        for li in poly.loop_indices:
+            attr.data[li].color = color if pintada else (0.0, 0.0, 0.0, 0.0)
 
 
 def caras_grabadas(malla, abajo=False):

@@ -77,13 +77,26 @@ def contactos_canto_cara(a, b):
                 if c.Area > AREA_MIN:
                     # m: normal exterior de A en el contacto (apunta hacia B).
                     m = V(na)
-                    if a["solido"].isInside(c.CenterOfMass + m * 0.01, 1e-6, False):
+                    p = punto_interior(c)
+                    if a["solido"].isInside(p + m * 0.01, 1e-6, False):
                         m = -m
                     # Caras enrasadas (misma orientación) no son un contacto.
-                    if not b["solido"].isInside(c.CenterOfMass + m * 0.01, 1e-6, False):
+                    if not b["solido"].isInside(p + m * 0.01, 1e-6, False):
                         continue
                     resultado.append((c, m))
     return resultado
+
+
+def punto_interior(cara):
+    """Un punto de la cara: su centro de masas si cae en ella; si no (una cara en anillo, como
+    el marco de las capas del belén, lo tiene en el hueco), el centro del mayor triángulo de
+    su teselado."""
+    centro = cara.CenterOfMass
+    if cara.isInside(centro, 1e-6, True):
+        return centro
+    pts, tris = cara.tessellate(0.1)
+    i, j, k = max(tris, key=lambda t: (pts[t[1]] - pts[t[0]]).cross(pts[t[2]] - pts[t[0]]).Length)
+    return (pts[i] + pts[j] + pts[k]) / 3
 
 
 def numero_segmentos(largo, p):
@@ -503,7 +516,12 @@ def main():
             n_grabado = x["cara_grabado"]   # la dice el modelo (p. ej. las ruedas del ariete)
         else:
             n_grabado = fc_comun.cara_grabada(final, centro, rayos) if x["grabado"] else None
-        pl, n_arriba = fc_comun.marco_local(final, centro, n_grabado)
+        obj = doc.getObject(x["objeto"])
+        pintura = getattr(obj, "Pintura", "")   # cara pintada (solo se ve en los renders)
+        # Sin grabado, la cara de arriba en el tablero es la interior; la pintada si la hay (la
+        # que se ve: las capas del belén salen sin espejar y con el canto limpio por delante).
+        arriba = n_grabado if n_grabado is not None else (V(obj.CaraPintada) if pintura else None)
+        pl, n_arriba = fc_comun.marco_local(final, centro, arriba)
         n_int = fc_comun.normal_interior(final, centro)
         local = fc_comun.a_local(final, pl)
         local.exportBrep(os.path.join(comun.DIR_PIEZAS, x["id"] + ".brep"))
@@ -522,6 +540,7 @@ def main():
             "colocacion": fc_comun.matriz_lista(pl),
             "normal_interior": vec(n_int),
             "normal_grabado": vec(n_arriba) if x["grabado"] else None,
+            "pintura": {"color": pintura, "normal": vec(obj.CaraPintada)} if pintura else None,
             "volumen_original": x["solido"].Volume, "volumen": final.Volume,
             "bbox_local": [lb.XMin, lb.YMin, lb.ZMin, lb.XMax, lb.YMax, lb.ZMax],
         })

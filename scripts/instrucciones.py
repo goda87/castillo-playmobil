@@ -34,6 +34,8 @@ CALIDAD_JPEG = 4  # escala de ffmpeg: 2 = máxima … 31 = mínima
 # Perfil de Ghostscript: /ebook = imágenes a 150 ppp (sobra para A4);
 # /printer = 300 ppp (~9 MB).
 PERFIL_GS = "/ebook"
+# Elementos de género masculino (el castillo, este banco…); los demás, femenino (la silla).
+MASCULINOS = ("castillo", "banco", "abrevadero", "parapeto", "ariete", "belen")
 
 DIRECCION = {  # dirección de salida → desde dónde entra la pieza
     "+z": ("desde arriba", "from above"),
@@ -239,9 +241,13 @@ def main():
     comprados = lista_comprados(man)
     for linea in ([f"• {n} × {articulo}" for articulo, n in comprados]
                   + ["• Cola blanca para madera (no en las piezas desmontables).",
-                     "• Epoxi o cianoacrilato para imanes y bisagras." if comprados else "",
+                     "• Epoxi o cianoacrilato para imanes y bisagras."
+                     if any(c["tipo"] in ("Iman", "Bisagra", "Hembrilla") for c in man.get("comprados", []))
+                     else "",
+                     "• Pintura acrílica y tinte para madera (ver el primer paso)."
+                     if any(p.get("pintura") for p in man["piezas"]) else "",
                      "• Lija fina (grano 180–240) para repasar cantos.",
-                     "• Opcional: mazo de goma para encajar las lengüetas."]):
+                     "• Opcional: mazo de goma para encajar las lengüetas." if man.get("juntas") else ""]):
         if not linea:
             continue
         pag.add(texto(MARGEN + 4, y, linea, 3.8))
@@ -300,17 +306,20 @@ def main():
             "hueco que se desecha: la pieza queda limpia. Al sacarla, apunta el número a lápiz "
             "en su cara interior si te ayuda. Las piezas iguales comparten número.",
         ] + ([
-            f"Los números de {'este' if elemento in ('banco', 'abrevadero', 'parapeto', 'ariete') else 'esta'} "
+            f"Los números de {'este' if elemento in MASCULINOS else 'esta'} "
             f"{titulo.lower()} llevan delante «{info['prefijo']}» ({info['prefijo']}1, {info['prefijo']}2…): "
             "así no se confunden con los de otros juguetes cortados en el mismo tablero.",
         ] if info.get("prefijo") else []) + ([
             "Las piedras de los muros están grabadas en la cara exterior (la que queda hacia "
             "arriba en el tablero): al montar, esa cara mira hacia fuera del castillo. Busca las "
             "piedras sorpresa escondidas en los muros.",
-        ] if man.get("grabado", {}).get("piedras") else []) + [
+        ] if man.get("grabado", {}).get("piedras") else []) + ([
             "Prueba cada encaje en seco antes de encolar. Las lengüetas deben entrar "
             "con una presión suave; si alguna aprieta demasiado, lija un poco.",
-        ] + ([
+        ] if man.get("juntas") else [
+            "Las piezas se pegan cara con cara, sin lengüetas: cola blanca poca y bien repartida, "
+            "con los bordes enrasados, y unos libros encima mientras seca.",
+        ]) + ([
             "Si algunas piezas se cortaron con corte común (encajadas en el tablero, con un solo "
             "borde entre cada dos; lo dice resumen.txt del corte), esas juntas encajan con más "
             "holgura: pon una gota de cola.",
@@ -342,7 +351,7 @@ def main():
             pasos_por_ctx.setdefault(paso["contexto"], []).append(paso["numero"])
         for sub in subs:
             nums = pasos_por_ctx.get(sub["id"], [])
-            destino = (f"{'el' if elemento in ('castillo', 'banco', 'abrevadero', 'parapeto', 'ariete') else 'la'} "
+            destino = (f"{'el' if elemento in MASCULINOS else 'la'} "
                        f"{titulo.lower()}" if sub["contexto"] is None else f"el subconjunto {sub['contexto']}")
             lineas.append(f"Subconjunto {sub['id']} ({len(sub['piezas'])} piezas): pasos "
                           f"{min(nums)}–{max(nums)}; se coloca en {destino} en el paso {sub['paso']}.")

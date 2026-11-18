@@ -27,6 +27,7 @@ ELEMENTOS = {
     "abrevadero": {"prefijo": "AB", "titulo": "Abrevadero", "titulo_en": "Water trough"},
     "parapeto": {"prefijo": "P", "titulo": "Parapeto", "titulo_en": "Mantlet"},
     "ariete": {"prefijo": "AR", "titulo": "Ariete", "titulo_en": "Battering ram"},
+    "belen": {"prefijo": "BE", "titulo": "Belén", "titulo_en": "Nativity ornament"},
 }
 # VarSets que comparten todos los modelos: se editan en el castillo y `preparar.py`
 # los copia a los demás (añade lo que falte y sobrescribe los valores).

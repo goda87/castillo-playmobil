@@ -17,6 +17,7 @@ Elemento = CASTILLO_ELEMENTO (por defecto `castillo`), fichero modelos/<elemento
 - Banco, mesa, silla y abrevadero: crea sus piezas si faltan (crear_accesorios.py);
   la silla lleva una figura Playmobil sentada de referencia.
 - Parapeto y ariete: los regenera (crear_asedio.py).
+- Belén (adorno de Navidad en capas): lo regenera (crear_belen.py).
 
 Solo guarda el .FCStd si ha cambiado algo. Uso: [CASTILLO_ELEMENTO=silla] freecadcmd scripts/preparar.py
 """
@@ -31,6 +32,7 @@ import FreeCAD as App  # noqa: E402
 import comun  # noqa: E402
 import crear_accesorios  # noqa: E402
 import crear_asedio  # noqa: E402
+import crear_belen  # noqa: E402
 import etiquetar  # noqa: E402
 import fc_comun  # noqa: E402
 
@@ -174,6 +176,8 @@ def main():
             cambios += crear_accesorios.actualizar(doc, elemento)
         elif elemento in crear_asedio.VARSET:
             cambios += crear_asedio.actualizar(doc, elemento)
+        elif elemento == crear_belen.ELEMENTO:
+            cambios += crear_belen.actualizar(doc)
         elif nuevo:
             raise SystemExit(f"no sé crear el modelo de «{elemento}»: dibújalo en FreeCAD y guárdalo "
                              f"como {os.path.relpath(comun.FCSTD, comun.RAIZ)}")

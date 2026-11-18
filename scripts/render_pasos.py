@@ -169,7 +169,7 @@ def main():
     be.limpiar_escena()
     raiz = be.raiz_mm()
     grabado = be.atlas_grabado(man)
-    madera = be.mat_madera("Madera", be.COLOR_MADERA, grabado=grabado)
+    madera = be.mat_madera("Madera", be.COLOR_MADERA, grabado=grabado, pintura=True)
     resalte = be.mat_madera("Resalte", be.COLOR_RESALTE, rugosidad=0.5, grabado=grabado)
     mat_flecha = be.mat_emision("Flecha", (0.9, 0.2, 0.05, 1), fuerza=2.0)
     metal = be.mat_metal("Metal")
@@ -185,7 +185,7 @@ def main():
     esc = bpy.context.scene
     bpy.context.view_layer.update()
 
-    lo, hi = caja(objetos.values())
+    lo, hi = caja(list(objetos.values()) + list(comprados.values()))   # el lazo del belén asoma
     encuadrar(cam, objetivo, lo, hi, -62, 26)
     for o in comprados.values():
         o.hide_render = False

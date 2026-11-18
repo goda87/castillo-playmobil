@@ -14,8 +14,9 @@ se vuelve a ejecutar el script automático y se obtienen de nuevo las juntas y
 los ficheros de corte correctos, sin trabajo manual.
 
 Cada juguete es un **elemento** con su propio modelo (`modelos/<elemento>.FCStd`):
-el castillo (con sus puertas, puente levadizo y torno) y los juguetes sueltos
-banco, mesa, silla, abrevadero, parapeto y ariete, **una unidad por fichero**.
+el castillo (con sus puertas, puente levadizo y torno), los juguetes sueltos
+banco, mesa, silla, abrevadero, parapeto y ariete y el belén (un adorno de
+Navidad en capas para colgar del árbol), **una unidad por fichero**.
 Cada elemento tiene su **despiece** precalculado (`scripts/despiece.py`: juntas,
 perfiles 2D, números de pieza y trama grabada) y su **documentación**
 (instrucciones de montaje, tutorial de FreeCAD y vídeo), que no dependen del
@@ -56,7 +57,7 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 
 | Fichero | Descripción |
 |---|---|
-| `modelos/` | Modelos de FreeCAD (1.1.x), uno por elemento: `castillo.FCStd` (el principal) y `banco`, `mesa`, `silla`, `abrevadero`, `parapeto`, `ariete`. Binarios (zip); los cambios se versionan con commits pequeños y descriptivos. |
+| `modelos/` | Modelos de FreeCAD (1.1.x), uno por elemento: `castillo.FCStd` (el principal) y `banco`, `mesa`, `silla`, `abrevadero`, `parapeto`, `ariete`, `belen`. Binarios (zip); los cambios se versionan con commits pequeños y descriptivos. |
 | `pedidos/` | Pedidos de corte (`elemento cantidad` por línea, y opciones del corte si hacen falta: `madera 3: real 3.2, kerf 0.15, juego 0.1`, `tablero 3: 600x600, cantidad 2`, `juego 0, 0.05`, `margen`, `separacion`, `corte_comun abrevadero=parejas`, `nombre`). `completo.txt` es el que corta y documenta el build; `prueba-juego-silla.txt`, la prueba de encaje. |
 | `laser.ini` | Cortadora y tableros: kerf y juego de las juntas, corte común de cada elemento (racimos, parejas o no), tamaño del tablero, margen y separación; si hace falta, la madera de cada grosor (`[madera 3]`: grosor real, kerf y juego) y sus tableros (`[tablero 3 …]`: medidas y cantidad). Solo los usa el corte (`cortar.py`): cambiarlos no rehace ningún despiece. |
 | `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
@@ -90,6 +91,8 @@ scripts/
   crear_puertas.py      puertas practicables generadas desde los huecos (tarea 6)
   crear_puente.py       puente levadizo y su torno (tarea 5)
   crear_asedio.py       máquinas de asedio sueltas: parapeto y ariete (tarea 13)
+  crear_belen.py        belén: adorno de Navidad en capas (tarea 15)
+  belen_escena.py       siluetas de las capas del belén (shapely, sin FreeCAD) y su vista previa
   etiquetar.py          tarea 1 (también se puede lanzar desde la GUI como macro)
   blender_escena.py     escena común de Blender (materiales, piezas, cámara)
   tutorial_datos.py     (freecadcmd, lo lanza tutorial.py) datos y figuras del tutorial de un modelo
@@ -324,7 +327,7 @@ Notas técnicas:
 - Unidades: **mm**.
 - Un modelo por elemento en `modelos/` (ver comun.ELEMENTOS, con el
   `prefijo` de sus números de pieza: S = silla, B = banco, M = mesa, AB =
-  abrevadero, P = parapeto, AR = ariete; el castillo no lleva). Los juguetes
+  abrevadero, P = parapeto, AR = ariete, BE = belén; el castillo no lleva). Los juguetes
   sueltos tienen una sola unidad en el origen, apoyada en la mesa (z = 0);
   en el castillo la mesa es la cara de abajo de la base (z = −`GrosorBase`).
 - Las piezas son casi todas `Part::Extrusion` de un `Sketch` (una placa de
@@ -362,6 +365,7 @@ Notas técnicas:
 | `Suelos` | losas y tarima de los suelos: `LadoLosa` (21), `VariacionLosa`, `EspecialesPorM2`, `AnchoTabla` (8), `LargoTabla` (64), `VariacionTabla`, `Semilla` |
 | `Parapeto` (en su modelo) | parapeto de asedio: `Tablones` (10, de `Tablazon.AnchoTablon`), `Alto` (92), `VariacionAlto`, `Semilla` (silueta), tronera (`VentanaTablones`, `AlturaVentana`, `AltoVentana`), jabalcones (`FondoJabalcon`, `AltoJabalcon`, `AnchoJabalcon`, `RecesoJabalcon`) |
 | `Ariete` (en su modelo) | `Largo` (200), `Ancho` (140), `Alto` (180, pórticos sobre el suelo), `AnchoBarra`, `RecesoPortico`, `AltoCumbrera`, correas (`AltoCorrea`, `AlturaCorrea` 115), tejado (`AlturaAlero` 15, `VueloTejado`, `BisagrasTejado` 2, `MargenBisagraTejado`), `HolguraCabeza` (5, de las cadenas, correas y tejado a la cabeza de una figura), ruedas (`RadioRueda`, `RuedasPorLado`, `DiscosPorRueda`, `DiametroAgujeroRueda`, `MargenRueda`), ejes (`DiametroEje` 5, `HolguraEje`, `MargenEje`, `Juego`), tronco (`DiametroTronco` 20, `LargoTronco` 240, `VueloTronco`, `AlturaTronco`, `SeparacionCadenas`), `GrosorCadena` |
+| `Belen` (en su modelo) | `Diametro` (120: la escena se escala con él), `AnchoMarco` (6), `AnchoMinimo` (2: lo más fino que puede quedar una silueta), colgador (`DiametroAgujero` 4, `MaderaAgujero`), cordel (`GrosorCordel`, `AltoLazo`) |
 | `Playmobil` | medidas aproximadas de la figura (`AltoTotal` 75, `AltoCadera`, piernas, torso, brazos, cabeza) |
 
 Piezas principales: `Base`, `StructWallDerecha/Izquierda`, `Fachada`,
@@ -387,7 +391,7 @@ debajo del tablero. En la mesa (12 mm de alto) la lengüeta lleva hombros; en
 el banco (6 mm, menos de 3 × `DienteMin`) es una sola lengüeta del alto
 entero: el travesaño se pasa por las mortajas con las patas ya puestas.
 Cuántos se cortan lo dice el pedido (`pedidos/completo.txt` para el build:
-6 bancos, 4 abrevaderos, 2 mesas, 8 sillas, 4 parapetos y 1 ariete).
+6 bancos, 4 abrevaderos, 2 mesas, 8 sillas, 4 parapetos, 1 ariete y 1 belén).
 
 Máquinas de asedio sueltas (grupo `Asedio`, madera de 3 mm, generadas por
 `scripts/crear_asedio.py`, ver tarea 13): `parapeto.FCStd` (`ParapetoPanel`,
@@ -397,6 +401,11 @@ Máquinas de asedio sueltas (grupo `Asedio`, madera de 3 mm, generadas por
 comprados `ArieteEjes`, `ArieteTronco`, `ArieteTroncoAnillas`,
 `ArieteTroncoCadenas`, `ArieteTejadoBisagras` y dos figuras de referencia,
 `ArieteFiguras`).
+
+Belén (grupo `Belen`, madera de 3 mm, generado por `scripts/crear_belen.py`,
+ver tarea 15): `belen.FCStd` (las capas `BelenFondo`, `BelenLejos`,
+`BelenEstablo`, `BelenReyes` y `BelenFrente`, la estrella `BelenEstrella` y
+el comprado `BelenCordel`).
 
 Figuras de referencia (grupo `Referencias`, `Fabricacion = Referencia`, el
 build las ignora): `PlaymobilDePie` en el castillo y `PlaymobilSentado` en la
@@ -838,7 +847,8 @@ Estado: **implementado** el grabado en los SVG (`scripts/grabado.py`, paso
   castillo, y los marcos de las puertas, que `crear_puertas.py` orienta
   hacia donde abre la puerta: los rayos no los distinguen porque están
   rodeados de piezas a ras) y van en el tablero con
-  el perfil volteado. Las demás siguen con la cara interior arriba.
+  el perfil volteado. Las demás siguen con la cara interior arriba (o la
+  pintada, si tienen `Pintura`: las capas del belén, sin espejar).
 - **Zona**: `despiece_2d.py` guarda en `zona_grabado` el perfil menos la
   huella de las piezas que tocan la cara grabada (ménsulas, contramarcos,
   suelos…; con `MargenContacto`), encogido `MargenBorde` desde los cortes.
@@ -1246,10 +1256,11 @@ a mano.
   `tutorial_datos.py` (orden de modelado); un objeto nuevo que no esté en
   ninguno va a «Otras piezas» y `validar.py` lo avisa: hay que añadirlo a
   `CAPITULOS`. Un juguete suelto tiene un capítulo con sus piezas. La figura
-  de referencia sale de su grupo; puertas, puente y máquinas de asedio
-  (grupos `Puertas`, `PuenteLevadizo`, `Asedio`) los genera un script: no
-  tienen ficha, se listan en el capítulo de los scripts (el tutorial del
-  parapeto y del ariete explica sus VarSets y cómo generarlos).
+  de referencia sale de su grupo; puertas, puente, máquinas de asedio y
+  belén (grupos `Puertas`, `PuenteLevadizo`, `Asedio`, `Belen`) los genera
+  un script: no tienen ficha, se listan en el capítulo de los scripts (el
+  tutorial del parapeto, del ariete y del belén explica sus VarSets y cómo
+  generarlos).
 - `validar.py` comprueba, para cada elemento del pedido, que su PDF está en
   `out/pdf` y es el de su despiece (al día), que tiene las páginas que dice
   su manifiesto (`salidas.tutorial`) y que nombra todos sus objetos de
@@ -1350,6 +1361,58 @@ caché) y `cortar.py` hace los SVG de cualquier pedido sin FreeCAD.
   pasos, por elemento.
   El `.zip` de `cortar.html` lleva con los SVG un `resumen.txt` (tableros,
   piezas, comprados) y las instrucciones de los elementos pedidos.
+
+### 15. Belén: adorno de Navidad en capas
+
+Estado: **implementado** en `scripts/crear_belen.py` (lo ejecuta
+`preparar.py` en el despiece de `belen`; también se puede lanzar solo con
+`CASTILLO_ELEMENTO=belen`), a partir del VarSet `Belen` de
+`modelos/belen.FCStd`; los objetos del grupo `Belen` no se editan a mano
+(se sobrescriben). Idea de una foto de un adorno de belén en capas cortado
+con láser; las siluetas son un dibujo propio, no una copia.
+
+- **Cinco capas** de 3 mm pegadas cara con cara, de atrás adelante: `Fondo`
+  (disco entero: el cielo, se pinta de azul), `Lejos` (dunas y dos
+  palmeras), `Establo` (colina con el establo y la Sagrada Familia: María,
+  el pesebre con el Niño y José), `Reyes` (duna con los tres Reyes Magos en
+  camello) y `Frente` (suelo delantero con dos ovejas y la mula). La
+  `Estrella` es una pieza suelta pegada al fondo, al nivel de las palmeras.
+  No llevan juntas (`juntas.py` las lista como «se pegan») ni trama
+  grabada: la madera se pinta o se tiñe (lo dice el PDF). Cada pieza
+  lleva las propiedades `Pintura` (color `#rrggbb`) y `CaraPintada`
+  (normal de la cara pintada: la de delante); `juntas.py` las pasa al
+  manifiesto (`pintura` de cada pieza) y los renders y el vídeo pintan esa
+  cara (atributo de color `Pintura` de la malla, que mezcla `mat_madera`):
+  el cielo azul y la madera más clara cuanto más lejos, como en el
+  original. En el tablero, la cara pintada va arriba (la que se ve sale
+  con el canto limpio y las capas se reconocen sin espejar).
+- Cada capa es un disco de `Diametro` con la escena recortada dentro de un
+  marco redondo de `AnchoMarco`: las siluetas quedan unidas al marco y la
+  capa es una sola pieza. Todas llevan arriba el **colgador** con su
+  agujero (`DiametroAgujero`), así que el canto se ve macizo y el agujero
+  atraviesa el adorno; un **cordel** comprado (`BelenCordel`) pasa por él y
+  hace el lazo (`AltoLazo`).
+- Las siluetas están en `belen_escena.py` (Python puro con shapely):
+  primitivas (elipses, trazos, bandas que se estrechan, curvas de Bézier)
+  dibujadas para Ø120 y escaladas con `Diametro`; el marco y el colgador no
+  se escalan. Las esquinas entrantes se redondean y se cierran las
+  rendijas de menos de 1 mm; los huecos diminutos que dejan las patas que
+  se cruzan se rellenan. `belen_escena.vista_previa(ruta)` (con
+  freecadcmd, que trae shapely y matplotlib) dibuja el adorno con los
+  colores del original y cada capa suelta, para revisar el diseño.
+- El modelo está **de pie** sobre la mesa, como cuelga del árbol: el plano
+  de las capas es XZ, la de delante mira a −Y (hacia la cámara de los
+  renders) y el fondo queda detrás. Así el lazo del cordel cabe por encima.
+- Orden de montaje (`MontarDespues`): de atrás adelante, fondo → lejos →
+  estrella → establo → reyes → frente, y el cordel al final (su anfitriona es
+  la capa de delante: no toca nada).
+- El script falla con un error claro si una capa se parte en trozos, si
+  alguna silueta queda más fina que `AnchoMinimo` (apertura morfológica:
+  un trozo que no es una simple punta; en un adorno pequeño las patas de
+  los animales no se pueden cortar), si la estrella toca las palmeras de
+  su capa o si el cordel roza el agujero.
+- Pendiente: cortarlo y ver si los detalles finos (patas, coronas, el
+  cayado) aguantan en contrachapado de 3 mm.
 
 ## Convenciones de trabajo
 
