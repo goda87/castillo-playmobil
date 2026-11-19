@@ -12,9 +12,6 @@ http, p. ej. python3 -m http.server -d out/web):
                       pasos de montaje de cada elemento
                       con las mismas imágenes y textos que su PDF (salen de su
                       despiece, out/elementos/<elemento>/)
-  tutorial.html       tutoriales para rehacer los modelos en FreeCAD, uno por
-                      elemento: descarga del PDF, capítulos con su isométrica y
-                      los parámetros (salen del despiece de cada elemento)
   galeria.html        fotos y vídeos del montaje real (web/galeria/)
   cortar.html         configurar un pedido (elementos, tablero, kerf, juego, corte
                       común), cortarlo y descargar los SVG: todo en el navegador.
@@ -32,9 +29,8 @@ rehacen si el original es más reciente; los ficheros que ya no se generan
 se borran de out/web/.
 
 Lo relativo al PDF va entre <!--pdf--> y <!--/pdf--> para que
-publicar_web.py --sin-pdf lo quite al subir; lo de los tutoriales en PDF,
-entre <!--pdf-tutorial--> y <!--/pdf-tutorial-->, que quita también
---no-tutoriales (no caben en la cuota del hosting).
+publicar_web.py --sin-pdf lo quite al subir. Los tutoriales de FreeCAD no se
+publican: sin sus PDF (no caben en la cuota del hosting) no tienen sentido.
 
 Salida: out/web/. Uso: python3 scripts/web.py
 Ver en local: python3 -m http.server -d out/web
@@ -150,7 +146,7 @@ def tam_legible(ruta):
 
 def pagina(activa, titulo, cuerpo, pie, antes_main=""):
     enlaces = [("index.html", "Inicio"), ("instrucciones.html", "Instrucciones"),
-               ("cortar.html", "Cortar"), ("tutorial.html", "Tutorial FreeCAD"), ("galeria.html", "Galería")]
+               ("cortar.html", "Cortar"), ("galeria.html", "Galería")]
     nav = "".join(f'<a href="{h}"' + (' aria-current="page"' if h == activa else "") + f">{t}</a>"
                   for h, t in enlaces)
     return f"""<!DOCTYPE html>
@@ -184,7 +180,7 @@ def encabezado(es, en, ancla=""):
 # --- Contenidos --------------------------------------------------------------
 
 def preparar_descargas(man):
-    """PDF de instrucciones y del tutorial de cada elemento. Devuelve las instrucciones:
+    """PDF de instrucciones de cada elemento. Devuelve las instrucciones:
     [(elemento, ruta del PDF, páginas)]. (Los SVG de corte salen de cortar.html, para
     cualquier pedido.)"""
     pdfs = []
@@ -196,13 +192,6 @@ def preparar_descargas(man):
         pdfs.append((i["elemento"], pdf, i.get("paginas")))
     if not pdfs:
         raise SystemExit("El manifiesto no tiene instrucciones: ejecuta antes el paso 'corte'.")
-    for t in man.get("tutoriales", []):
-        pdf = os.path.join(comun.DIR_PDF, t["archivo"])
-        if not os.path.exists(pdf):
-            raise SystemExit(f"Falta {pdf}: ejecuta antes los pasos 'despiece' y 'corte'.")
-        copiar(pdf, f"descargas/{t['archivo']}")
-    if not man.get("tutoriales"):
-        raise SystemExit("El manifiesto no tiene tutoriales: ejecuta antes el paso 'corte'.")
     return pdfs
 
 
@@ -347,88 +336,6 @@ def html_galeria(elementos):
     return "".join(partes)
 
 
-def seccion_tutorial(elemento, archivo):
-    """Tutorial de un elemento: presentación, descarga, capítulos con su isométrica y sus
-    parámetros (los VarSets propios; los compartidos salen en el del castillo)."""
-    info = comun.ELEMENTOS[elemento]
-    d = comun.dir_elemento(elemento)
-    tut = comun.leer_json(os.path.join(d, "manifest.json"))["salidas"]["tutorial"]
-    dir_tut = os.path.join(d, "tmp", "tutorial")
-    datos = comun.leer_json(os.path.join(dir_tut, "datos.json"))
-    objetos = {c["clave"]: c["objetos"] for c in datos["capitulos"]}
-    n_diseno = sum(1 for c in datos["capitulos"] if c["clave"] not in ("puertas", "puente", "asedio") for o in c["objetos"]
-                   if o["type"] in ("Part::Extrusion", "Part::Mirroring", "Part::FeaturePython"))
-    n_sketch = sum(1 for os_ in objetos.values() for o in os_ if "sketch" in o)
-    pdf = os.path.join(comun.DIR_PDF, archivo)
-
-    def pagina_pdf(entrada):
-        return (f'<!--pdf-tutorial--><span class="pag">pág. {entrada["pagina"]}</span><!--/pdf-tutorial-->'
-                if entrada.get("pagina") else "")
-
-    tarjetas, otras = [], []
-    for entrada in tut["indice"]:
-        clave = entrada["id"]
-        iso = os.path.join(dir_tut, "fig", f"iso_{clave}.svg")
-        if clave in objetos and os.path.exists(iso):
-            img = copiar(iso, f"media/tutorial/{elemento}/{clave}.svg")
-            nombres = ", ".join(escape(o["label"]) for o in objetos[clave][:6])
-            if len(objetos[clave]) > 6:
-                nombres += f" y {len(objetos[clave]) - 6} más"
-            tarjetas.append(
-                f'<figure class="capitulo"><img src="{img}" alt="{escape(entrada["titulo"])}" loading="lazy">'
-                f'<figcaption><b>{escape(entrada["titulo"])}</b>{pagina_pdf(entrada)}'
-                f'<span>{nombres}</span></figcaption></figure>')
-        else:
-            otras.append(f"<li>{escape(entrada['titulo'])}{pagina_pdf(entrada)}</li>")
-    final = copiar(os.path.join(dir_tut, "fig", "iso_final_todo.svg"), f"media/tutorial/{elemento}/modelo.svg")
-    parametros = []
-    propios = [vs for vs in datos["varsets"] if vs["vars"] and not vs.get("compartido")]
-    for vs in propios:
-        filas = "".join(f"<tr><td><code>{escape(v['nombre'])}</code></td><td>{escape(v['valor'])}</td>"
-                        f"<td>{escape(v['doc'])}</td></tr>" for v in vs["vars"])
-        parametros.append(f"<details><summary><b>{escape(vs['label'])}</b> · {len(vs['vars'])} parámetros"
-                          f'</summary><div class="tabla"><table><tr><th>Parámetro</th><th>Valor</th>'
-                          f"<th>Descripción</th></tr>{filas}</table></div></details>")
-    que = (f"los {len(propios)} conjuntos de parámetros, {n_sketch} sketches con cada vértice, cota y expresión, "
-           f"y los {n_diseno} objetos de diseño (extrusiones, simetrías y matrices)" if n_diseno else
-           f"sus {len(propios)} conjuntos de parámetros y cómo generar sus piezas con su script")
-    return (
-        encabezado(info["titulo"], f"{info['titulo_en']} · modelos/{elemento}.FCStd", f"tutorial-{elemento}")
-        + '<div class="tutorial-intro">'
-        f'<img src="{final}" alt="{escape(info["titulo"])} en FreeCAD" loading="lazy"><div>'
-        f"<p>Cómo reconstruir <code>modelos/{elemento}.FCStd</code> desde cero, a mano: {que}.</p>"
-        '<!--pdf-tutorial--><div class="botones">'
-        f'<a class="boton" href="descargas/{archivo}" download>Tutorial de {escape(comun.titulo_en_frase(elemento))} '
-        f"en PDF ({tut['paginas']} págs., {tam_legible(pdf)})</a></div><!--/pdf-tutorial-->"
-        + ("<ul>" + "".join(otras) + "</ul>" if otras else "")
-        + "</div></div>"
-        + (f'<div class="capitulos">{"".join(tarjetas)}</div>' if tarjetas else "")
-        + (f'<h3>Parámetros</h3><div class="parametros">{"".join(parametros)}</div>' if parametros else ""))
-
-
-def cuerpo_tutorial(man):
-    """Página de los tutoriales: presentación y una sección por elemento del pedido."""
-    tutoriales = [(t["elemento"], t["archivo"]) for t in man["tutoriales"]]
-    version = ".".join(comun.leer_json(os.path.join(comun.dir_elemento(tutoriales[0][0]), "tmp", "tutorial",
-                                                    "datos.json"))["version"])
-    indice = "".join(f'<a href="#tutorial-{e}">{escape(comun.ELEMENTOS[e]["titulo"])}</a>' for e, _ in tutoriales)
-    return (
-        encabezado("Tutoriales de FreeCAD", "Rebuild each parametric model in FreeCAD, step by step")
-        + "<p>Cada juguete está diseñado en <b>FreeCAD</b> como un modelo <b>paramétrico</b>, en su propio "
-        "fichero: cada pieza de madera es un sketch extruido el grosor de la tabla, y todas las medidas salen de "
-        "unos pocos parámetros. Si cambias la altura de una planta del castillo, todo el castillo se reajusta.</p>"
-        "<p>Cada tutorial explica cómo reconstruir un modelo desde cero, a mano. Se generan automáticamente "
-        f"desde los modelos, así que siempre coinciden con el diseño actual (FreeCAD {escape(version)}).</p>"
-        '<p class="en">Step-by-step guides, generated from the models themselves, to rebuild every sketch, '
-        "constraint and expression by hand.</p>"
-        + "<p>Con cada uno van sus parámetros (VarSets) con los valores actuales del diseño: cambia uno en "
-        "FreeCAD, recalcula y vuelve a lanzar el build para obtener los nuevos planos de corte, instrucciones, "
-        "tutoriales y vídeos. Los compartidos (<i>Madera</i>, <i>Laser</i>, <i>Silleria</i>…) salen con el "
-        "castillo, que es donde se editan.</p>"
-        f'<nav class="indice-pasos" aria-label="Tutoriales">{indice}</nav>'
-        + "".join(seccion_tutorial(e, a) for e, a in tutoriales))
-
-
 VISOR = """
 <dialog class="visor" id="visor"><button aria-label="Cerrar">×</button><div></div><p></p></dialog>
 <script>
@@ -500,8 +407,6 @@ def main():
         "<p>Paso a paso y planos de corte en SVG<!--pdf--> y el PDF para imprimir<!--/pdf-->.</p></a>"
         '<a class="seccion" href="cortar.html"><h3>Cortar un pedido</h3>'
         "<p>Elige juguetes, tablero y láser y descarga los SVG para la cortadora.</p></a>"
-        '<a class="seccion" href="tutorial.html"><h3>Tutoriales de FreeCAD</h3>'
-        "<p>Cómo rehacer cada modelo paramétrico paso a paso, pieza a pieza.</p></a>"
         '<a class="seccion" href="galeria.html"><h3>Galería</h3>'
         f"<p>Fotos y vídeos del castillo real ({len(fotos)}).</p></a></div>"
         + (encabezado("Últimas fotos", "Latest photos") + muestra
@@ -561,10 +466,6 @@ def main():
         + "".join(secciones_pasos))
     escribir("instrucciones.html", pagina("instrucciones.html", f"Instrucciones · {TITULO}", cuerpo, pie))
 
-    # --- Tutorial de FreeCAD ---
-    escribir("tutorial.html", pagina("tutorial.html", f"Tutorial FreeCAD · {TITULO}",
-                                     cuerpo_tutorial(man), pie))
-
     # --- Cortar un pedido (en el navegador) ---
     mb_inicio = (cortador["bytes_programa"] + max(e["bytes"] for e in cortador["elementos"])) / 1e6 + 12
     with open(os.path.join(comun.FUENTE_WEB, "cortar.html"), encoding="utf-8") as f:
@@ -595,7 +496,7 @@ def main():
     total = sum(os.path.getsize(os.path.join(comun.DIR_WEB, r)) for r in generados)
     man.setdefault("salidas", {})["web"] = {
         "directorio": comun.DIR_WEB,
-        "paginas": ["index.html", "instrucciones.html", "cortar.html", "tutorial.html", "galeria.html"],
+        "paginas": ["index.html", "instrucciones.html", "cortar.html", "galeria.html"],
         "archivos": len(generados), "galeria": len(fotos), "bytes": total}
     comun.escribir_manifiesto(man)
     print(f"{comun.DIR_WEB}: 5 páginas, {len(generados)} ficheros ({total / 1e6:.1f} MB), "

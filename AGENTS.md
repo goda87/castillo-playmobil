@@ -127,9 +127,9 @@ out/
   svg_vectorial/        los mismos SVG con el grabado trazado en vectores (para Rhino)
   grabado/atlas.png     todas las tramas del pedido juntas, a 4 px/mm, para los renders de Blender
   pdf/instrucciones-<elemento>.pdf  copia de las de cada elemento del pedido (para la web)
-  pdf/tutorial-<elemento>.pdf       copia del tutorial de cada elemento del pedido (para la web)
+  pdf/tutorial-<elemento>.pdf       copia del tutorial de cada elemento del pedido (no se publica)
   video/<elemento>.mp4  copia del vídeo de cada elemento del pedido (no se publica)
-  web/                  la web lista para subir (index, instrucciones, cortar, tutorial, galería);
+  web/                  la web lista para subir (index, instrucciones, cortar, galería);
                         cortar/ con el despiece de cada elemento para cortar en el navegador
   piedras/              piedras leídas de las fotos (PNG RGBA, indice.json, control/)
   informe_validacion.json
@@ -1180,13 +1180,12 @@ subtítulos en inglés, como el PDF):
   elemento**, con las mismas imágenes y textos que su PDF (salen de su
   despiece; `instrucciones.textos_paso`, compartido). Los SVG de corte no
   se publican sueltos: salen de `cortar.html`, para cualquier pedido.
-- **Tutorial FreeCAD** (`tutorial.html`): los tutoriales para rehacer los
-  modelos (tarea 12), una sección por elemento del pedido completo: la
-  descarga de su PDF, lo que incluye, una tarjeta por capítulo con su
-  isométrica (lo nuevo en naranja) y la página del PDF donde empieza
-  (índice de `salidas.tutorial` en el manifiesto del elemento), y sus
-  VarSets con sus valores actuales (los compartidos, con el castillo). Sale
-  del despiece de cada elemento (`tmp/tutorial/`).
+- Los **tutoriales de FreeCAD** (tarea 12) **no se publican**: hubo una
+  página `tutorial.html` con la descarga del PDF de cada elemento, sus
+  capítulos y sus VarSets, pero con el árbol de Navidad la web completa
+  (53 MB) ya no cabía en los 50 MB del hosting (los tutoriales en PDF son
+  ~21 MB; 10 el del castillo) y sin los PDF la página no tenía sentido.
+  Siguen en `out/pdf/` y en la carpeta de cada elemento.
 - **Galería** (`galeria.html`): fotos y vídeos del montaje real puestos
   en `web/galeria/` (ver su `LEEME.md`): orden por nombre de fichero,
   pie de foto opcional en `<nombre>.txt`, visor a pantalla completa.
@@ -1224,10 +1223,10 @@ Reglas:
 - Todo lo de `out/web/` se genera; los textos fijos se editan en `web/`.
   Lo que ya no se genera (fotos borradas, tableros que desaparecen) se
   borra de `out/web/` en cada build.
-- `validar.py` comprueba que están las cinco páginas, que no hay enlaces
-  locales rotos, que las descargas (los PDF de instrucciones y tutoriales)
-  son idénticas a las del build y que no se sube ningún vídeo de la
-  animación.
+- `validar.py` comprueba que están las cuatro páginas, que no hay enlaces
+  locales rotos, que las descargas (los PDF de instrucciones) son idénticas
+  a las del build, que no se sube ningún vídeo de la animación y que la web
+  cabe en los 50 MB del hosting (`CUOTA_WEB`).
 - Publicar: `python3 scripts/publicar_web.py [--simular]`. Servidor y
   carpeta en `web/publicar.ini` (no se versiona) o en
   `CASTILLO_FTP_HOST/_USUARIO/_DIR/_TLS`. Usuario y contraseña en
@@ -1239,17 +1238,11 @@ Reglas:
   con la cuota del hosting, si la web cambia mucho, la vieja y la nueva no
   caben a la vez (el FTP corta con `451 Input/output error`). La carpeta
   FTP `/web` es la raíz de goda87.com (`https://goda87.com/cortar.html`).
-- Los PDF (instrucciones y tutoriales) son opcionales al publicar: `--sin-pdf`
+- Los PDF de instrucciones son opcionales al publicar: `--sin-pdf`
   (o `pdf = no` en `web/publicar.ini`) no los sube y quita de las páginas
   subidas todo lo
   que `web.py` marca entre `<!--pdf-->` y `<!--/pdf-->`, para que no
   queden enlaces rotos. Todo lo nuevo que enlace al PDF debe ir marcado.
-  Con el árbol de Navidad la web completa (53 MB) ya no cabe en los 50 MB
-  del hosting: se publica con `--no-tutoriales` (`tutoriales = no` en
-  `web/publicar.ini`), que no sube los tutoriales en PDF (~21 MB; 10 el del
-  castillo) y quita lo marcado entre `<!--pdf-tutorial-->` y
-  `<!--/pdf-tutorial-->` (botón de descarga y páginas de los capítulos);
-  las instrucciones en PDF sí se suben. Queda en ~33 MB.
 
 ### 12. Tutorial para rehacer el modelo en FreeCAD
 
@@ -1273,7 +1266,7 @@ a mano.
   expresión y su nº de restricción de FreeCAD, la extrusión, simetría,
   array o primitiva, y la caja envolvente para comprobar. Al final vienen
   los scripts (`preparar.py`, build) y, en el castillo, un apéndice con la
-  plantilla de ventana. La web los presenta en `tutorial.html` (tarea 11).
+  plantilla de ventana. No se publican en la web (no caben en el hosting, tarea 11).
 - Los vértices fijados con un par de cotas X/Y desde el origen (la mayoría)
   se numeran en magenta y van a una tabla. Las demás cotas se marcan con
   círculos: naranja si tienen expresión, verde si son un número fijo.
@@ -1382,8 +1375,8 @@ caché) y `cortar.py` hace los SVG de cualquier pedido sin FreeCAD.
   siguen valiendo.
 - **Documentación por elemento**: instrucciones (tarea 9), tutorial (tarea
   12) y vídeo (tarea 10) son parte del despiece; la web publica las
-  instrucciones y el tutorial de cada elemento del pedido completo, y sus
-  pasos, por elemento.
+  instrucciones de cada elemento del pedido completo, y sus pasos, por
+  elemento.
   El `.zip` de `cortar.html` lleva con los SVG un `resumen.txt` (tableros,
   piezas, comprados) y las instrucciones de los elementos pedidos.
 

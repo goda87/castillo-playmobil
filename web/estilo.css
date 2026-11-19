@@ -143,20 +143,6 @@ footer { border-top: 1px solid var(--borde); color: var(--suave); font-size: 0.8
   .cabecera nav { margin-left: 0; }
 }
 
-/* Tutorial de FreeCAD */
-.tutorial-intro { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1.5rem; align-items: start; }
-.tutorial-intro > img { background: #fff; border: 1px solid var(--borde); border-radius: 8px; padding: 0.5rem; }
-@media (max-width: 700px) { .tutorial-intro { grid-template-columns: 1fr; } }
-.capitulos { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 1rem; }
-.capitulo { margin: 0; background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 8px; overflow: hidden; }
-.capitulo img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #fff; padding: 0.5rem; }
-.capitulo figcaption { padding: 0.6rem 0.9rem 0.8rem; border-top: 1px solid var(--borde); }
-.capitulo figcaption b { font-family: var(--titulos); color: var(--madera); }
-.capitulo figcaption span:not(.pag) { display: block; color: var(--suave); font-size: 0.85rem; margin-top: 0.2rem; }
-.pag { color: var(--acento); font-size: 0.85rem; margin-left: 0.5rem; white-space: nowrap; }
-.parametros details { margin: 0.4rem 0; }
-.parametros summary { cursor: pointer; }
-
 /* Cortar un pedido (cortar.html) */
 .intro { max-width: 46rem; font-size: 1.05rem; }
 .nota { color: var(--suave); font-size: 0.9rem; max-width: 46rem; }

@@ -31,10 +31,11 @@ Comprueba (errores → el build falla; avisos → se informan):
              de cada pieza con grabado, poses clave exactas (≤ 0,01 mm), la
              duración prevista y su copia en out/video. Con --sin-video lo que
              falte o esté viejo es un aviso.
-  Web        están las cinco páginas, todos sus enlaces locales existen,
-             las descargas (PDF) son idénticas a las del build, la
-             portada lleva la imagen fija y no se sube ningún vídeo de la
-             animación (solo hay MP4 en la galería).
+  Web        están las cuatro páginas, todos sus enlaces locales existen,
+             las descargas (PDF de instrucciones) son idénticas a las del
+             build, la portada lleva la imagen fija, no se sube ningún vídeo
+             de la animación (solo hay MP4 en la galería) y cabe en los 50 MB
+             del hosting.
 
 Valida el pedido que documenta el build (out/manifest.json, ver cortar.py
 --documentacion), que por defecto tiene todos los elementos.
@@ -750,9 +751,12 @@ def validar_videos(inf, man, exigir_video):
                   f"{e}: vídeo copiado a out/video", f"{e}: el vídeo de out/video no es el de su despiece")
 
 
+CUOTA_WEB = 50e6   # bytes que admite el hosting (publicar_web.py)
+
+
 def validar_web(inf, man):
     web = comun.DIR_WEB
-    paginas = ["index.html", "instrucciones.html", "cortar.html", "tutorial.html", "galeria.html"]
+    paginas = ["index.html", "instrucciones.html", "cortar.html", "galeria.html"]
     faltan = [p for p in paginas if not os.path.exists(os.path.join(web, p))]
     if not inf.check(not faltan, f"web: {len(paginas)} páginas generadas", f"web: faltan {', '.join(faltan)}"):
         return
@@ -768,7 +772,7 @@ def validar_web(inf, man):
     inf.check(not rotos, "web: todos los enlaces locales existen",
               f"web: {len(rotos)} enlaces rotos: {', '.join(sorted(rotos)[:5])}")
     copias = [(os.path.join(comun.DIR_PDF, i["archivo"]), os.path.join(web, "descargas", i["archivo"]))
-              for i in man.get("instrucciones", []) + man.get("tutoriales", [])]
+              for i in man.get("instrucciones", [])]
     distintas = [os.path.basename(a) for a, b in copias
                  if not os.path.exists(b) or not filecmp.cmp(a, b, shallow=False)]
     inf.check(not distintas, f"web: descargas al día ({len(copias)} ficheros)",
@@ -782,6 +786,11 @@ def validar_web(inf, man):
                     if f.lower().endswith(".mp4") and not os.path.relpath(raiz, web).startswith("galeria"))
     inf.check(not videos, "web: sin vídeo de la animación",
               f"web: no se debe subir el vídeo: {', '.join(videos)}")
+    # Los tutoriales de FreeCAD no se publican: sin sus PDF no tienen sentido, y con ellos la
+    # web no cabe en el hosting.
+    total = sum(os.path.getsize(os.path.join(raiz, f)) for raiz, _, ficheros in os.walk(web) for f in ficheros)
+    inf.check(total <= CUOTA_WEB, f"web: {total / 1e6:.1f} MB, cabe en el hosting ({CUOTA_WEB / 1e6:.0f} MB)",
+              f"web: {total / 1e6:.1f} MB, no cabe en el hosting ({CUOTA_WEB / 1e6:.0f} MB)")
 
 
 
