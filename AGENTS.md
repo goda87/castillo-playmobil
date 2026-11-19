@@ -1244,6 +1244,12 @@ Reglas:
   subidas todo lo
   que `web.py` marca entre `<!--pdf-->` y `<!--/pdf-->`, para que no
   queden enlaces rotos. Todo lo nuevo que enlace al PDF debe ir marcado.
+  Con el árbol de Navidad la web completa (53 MB) ya no cabe en los 50 MB
+  del hosting: se publica con `--no-tutoriales` (`tutoriales = no` en
+  `web/publicar.ini`), que no sube los tutoriales en PDF (~21 MB; 10 el del
+  castillo) y quita lo marcado entre `<!--pdf-tutorial-->` y
+  `<!--/pdf-tutorial-->` (botón de descarga y páginas de los capítulos);
+  las instrucciones en PDF sí se suben. Queda en ~33 MB.
 
 ### 12. Tutorial para rehacer el modelo en FreeCAD
 

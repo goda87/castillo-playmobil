@@ -32,7 +32,9 @@ rehacen si el original es más reciente; los ficheros que ya no se generan
 se borran de out/web/.
 
 Lo relativo al PDF va entre <!--pdf--> y <!--/pdf--> para que
-publicar_web.py --sin-pdf lo quite al subir.
+publicar_web.py --sin-pdf lo quite al subir; lo de los tutoriales en PDF,
+entre <!--pdf-tutorial--> y <!--/pdf-tutorial-->, que quita también
+--no-tutoriales (no caben en la cuota del hosting).
 
 Salida: out/web/. Uso: python3 scripts/web.py
 Ver en local: python3 -m http.server -d out/web
@@ -360,7 +362,7 @@ def seccion_tutorial(elemento, archivo):
     pdf = os.path.join(comun.DIR_PDF, archivo)
 
     def pagina_pdf(entrada):
-        return (f'<!--pdf--><span class="pag">pág. {entrada["pagina"]}</span><!--/pdf-->'
+        return (f'<!--pdf-tutorial--><span class="pag">pág. {entrada["pagina"]}</span><!--/pdf-tutorial-->'
                 if entrada.get("pagina") else "")
 
     tarjetas, otras = [], []
@@ -395,9 +397,9 @@ def seccion_tutorial(elemento, archivo):
         + '<div class="tutorial-intro">'
         f'<img src="{final}" alt="{escape(info["titulo"])} en FreeCAD" loading="lazy"><div>'
         f"<p>Cómo reconstruir <code>modelos/{elemento}.FCStd</code> desde cero, a mano: {que}.</p>"
-        '<!--pdf--><div class="botones">'
+        '<!--pdf-tutorial--><div class="botones">'
         f'<a class="boton" href="descargas/{archivo}" download>Tutorial de {escape(comun.titulo_en_frase(elemento))} '
-        f"en PDF ({tut['paginas']} págs., {tam_legible(pdf)})</a></div><!--/pdf-->"
+        f"en PDF ({tut['paginas']} págs., {tam_legible(pdf)})</a></div><!--/pdf-tutorial-->"
         + ("<ul>" + "".join(otras) + "</ul>" if otras else "")
         + "</div></div>"
         + (f'<div class="capitulos">{"".join(tarjetas)}</div>' if tarjetas else "")
