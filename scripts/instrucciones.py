@@ -35,7 +35,7 @@ CALIDAD_JPEG = 4  # escala de ffmpeg: 2 = máxima … 31 = mínima
 # /printer = 300 ppp (~9 MB).
 PERFIL_GS = "/ebook"
 # Elementos de género masculino (el castillo, este banco…); los demás, femenino (la silla).
-MASCULINOS = ("castillo", "banco", "abrevadero", "parapeto", "ariete", "belen")
+MASCULINOS = ("castillo", "banco", "abrevadero", "parapeto", "ariete", "belen", "arbol")
 
 DIRECCION = {  # dirección de salida → desde dónde entra la pieza
     "+z": ("desde arriba", "from above"),
@@ -307,7 +307,7 @@ def main():
             "en su cara interior si te ayuda. Las piezas iguales comparten número.",
         ] + ([
             f"Los números de {'este' if elemento in MASCULINOS else 'esta'} "
-            f"{titulo.lower()} llevan delante «{info['prefijo']}» ({info['prefijo']}1, {info['prefijo']}2…): "
+            f"{titulo[:1].lower() + titulo[1:]} llevan delante «{info['prefijo']}» ({info['prefijo']}1, {info['prefijo']}2…): "
             "así no se confunden con los de otros juguetes cortados en el mismo tablero.",
         ] if info.get("prefijo") else []) + ([
             "Las piedras de los muros están grabadas en la cara exterior (la que queda hacia "
@@ -352,7 +352,7 @@ def main():
         for sub in subs:
             nums = pasos_por_ctx.get(sub["id"], [])
             destino = (f"{'el' if elemento in MASCULINOS else 'la'} "
-                       f"{titulo.lower()}" if sub["contexto"] is None else f"el subconjunto {sub['contexto']}")
+                       f"{titulo[:1].lower() + titulo[1:]}" if sub["contexto"] is None else f"el subconjunto {sub['contexto']}")
             lineas.append(f"Subconjunto {sub['id']} ({len(sub['piezas'])} piezas): pasos "
                           f"{min(nums)}–{max(nums)}; se coloca en {destino} en el paso {sub['paso']}.")
         bloques.append(("Plan de montaje · Assembly plan", lineas))

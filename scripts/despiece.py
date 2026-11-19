@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Despiece de cada elemento: del modelo de FreeCAD a piezas listas para cortar.
 
-Cada elemento (castillo, banco, mesa, silla, abrevadero, parapeto, ariete, belén;
-ver comun.ELEMENTOS) tiene su modelo en modelos/<elemento>.FCStd y su despiece en
+Cada elemento (castillo, banco, mesa, silla, abrevadero, parapeto, ariete, belén,
+árbol; ver comun.ELEMENTOS) tiene su modelo en modelos/<elemento>.FCStd y su despiece en
 out/elementos/<elemento>/, que no depende del tablero ni de cuántos se corten:
 
   preparar   freecadcmd  crea el modelo si falta, copia los VarSets compartidos
-                         del castillo, etiqueta y regenera puertas, puente, asedio o belén
+                         del castillo, etiqueta y regenera puertas, puente, asedio, belén o árbol
   juntas     freecadcmd  juntas de peine → piezas/*.brep|stl, manifest.json
   perfiles   freecadcmd  perfiles 2D a su medida, números de pieza, corte común y zonas
                          de grabado → unidades.json
@@ -64,6 +64,7 @@ PREVIEW = os.environ.get("CASTILLO_PREVIEW") == "1"
 PASOS = [
     ("preparar", FREECAD, "preparar.py",
      ["etiquetar.py", "crear_accesorios.py", "crear_asedio.py", "crear_belen.py", "belen_escena.py",
+      "crear_arbol.py",
       "crear_puertas.py", "crear_puente.py"], [], []),
     ("juntas", FREECAD, "juntas.py", ["perfiles.py", "planificador.py"], ["manifest.json"], []),
     ("perfiles", FREECAD, "despiece_2d.py", ["nesting.py"], ["unidades.json"], ["juntas"]),

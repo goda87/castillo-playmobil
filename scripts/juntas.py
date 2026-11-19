@@ -416,6 +416,16 @@ def vec(v):
     return [v.x, v.y, v.z]
 
 
+def color_pintura(obj, indice):
+    """Color (#rrggbb) de la pieza `indice` del objeto, o "" si no se pinta: el de su lugar en
+    `Pinturas` (uno por sólido, p. ej. las bolas del árbol) o, si no, `Pintura`. Se pinta la
+    cara de `CaraPintada` o, con `PinturaEntera`, la pieza entera (las dos caras y los cantos)."""
+    pinturas = list(getattr(obj, "Pinturas", None) or [])
+    if len(pinturas) == len(obj.Shape.Solids):
+        return pinturas[indice]
+    return getattr(obj, "Pintura", "")
+
+
 def main():
     comun.asegurar_dirs()
     doc = fc_comun.abrir_documento()
@@ -517,10 +527,12 @@ def main():
         else:
             n_grabado = fc_comun.cara_grabada(final, centro, rayos) if x["grabado"] else None
         obj = doc.getObject(x["objeto"])
-        pintura = getattr(obj, "Pintura", "")   # cara pintada (solo se ve en los renders)
+        pintura = color_pintura(obj, x["indice"])   # solo se ve en los renders
+        entera = bool(pintura) and bool(getattr(obj, "PinturaEntera", False))
+        cara_pintada = V(getattr(obj, "CaraPintada", V(0, 0, 1)))
         # Sin grabado, la cara de arriba en el tablero es la interior; la pintada si la hay (la
         # que se ve: las capas del belén salen sin espejar y con el canto limpio por delante).
-        arriba = n_grabado if n_grabado is not None else (V(obj.CaraPintada) if pintura else None)
+        arriba = n_grabado if n_grabado is not None else (cara_pintada if pintura and not entera else None)
         pl, n_arriba = fc_comun.marco_local(final, centro, arriba)
         n_int = fc_comun.normal_interior(final, centro)
         local = fc_comun.a_local(final, pl)
@@ -540,7 +552,8 @@ def main():
             "colocacion": fc_comun.matriz_lista(pl),
             "normal_interior": vec(n_int),
             "normal_grabado": vec(n_arriba) if x["grabado"] else None,
-            "pintura": {"color": pintura, "normal": vec(obj.CaraPintada)} if pintura else None,
+            "pintura": ({"color": pintura, "normal": vec(cara_pintada), "entera": entera}
+                        if pintura else None),
             "volumen_original": x["solido"].Volume, "volumen": final.Volume,
             "bbox_local": [lb.XMin, lb.YMin, lb.ZMin, lb.XMax, lb.YMax, lb.ZMax],
         })

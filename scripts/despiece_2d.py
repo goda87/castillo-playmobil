@@ -146,7 +146,8 @@ def etiquetar_unidad(u, numeros, p):
 
     1. Dentro de un hueco de la propia pieza (el recorte se desecha).
     2. Fuera de la pieza, en un hueco libre del rectángulo de la unidad.
-    3. Fuera de la pieza, en una franja que se añade debajo de la unidad.
+    3. Fuera de la pieza, en una franja que se añade debajo de la unidad (con más filas si
+       hace falta: en una unidad pequeña no caben los números de todas sus piezas en una).
     Siempre a una distancia >= margen de la pieza a su medida (ver colocar_numero).
     Devuelve [(pid, trazos)] en coordenadas de la unidad.
     """
@@ -171,8 +172,14 @@ def etiquetar_unidad(u, numeros, p):
         zonas = [f for h in huecos for f in libre(h)]
         fuera = libre(rectangulo(bb.XMin, bb.YMin, bb.XMax, bb.YMax).cut(union))
         zonas += sorted(fuera, key=lambda f: f.distToShape(Part.Vertex(c))[0])
-        con_franja = libre(rectangulo(bb.XMin, bb.YMin - franja, bb.XMax, bb.YMax).cut(union))
-        zonas += sorted(con_franja, key=lambda f: f.distToShape(Part.Vertex(c))[0])
+        # La franja es tan ancha como la unidad. Si no basta: tan ancha como el número, si la
+        # unidad es más estrecha (el tapón de un regalo del árbol), y con más filas.
+        ancho = trazos_texto(numero, altura)[1] + 2 * (max(1.0, altura * 0.3) + comun.KERF_MAX / 2) + 0.2
+        sobra = max(0.0, ancho - (bb.XMax - bb.XMin)) / 2
+        for filas, s in [(1, 0.0)] + [(f, sobra) for f in (1, 2, 3) if (f, sobra) != (1, 0.0)]:
+            con_franja = libre(rectangulo(bb.XMin - s, bb.YMin - filas * franja, bb.XMax + s,
+                                          bb.YMax).cut(union))
+            zonas += sorted(con_franja, key=lambda f: f.distToShape(Part.Vertex(c))[0])
         for zona in zonas:
             if zona.Area < altura * altura:
                 continue
@@ -183,7 +190,7 @@ def etiquetar_unidad(u, numeros, p):
                 ocupado.append(caja)
                 break
         else:
-            raise RuntimeError(f"{pid}: no hay sitio para el número de pieza")
+            raise RuntimeError(f"{pid}: no hay sitio para el número de pieza ({u['tipo']} {u['nombre']})")
     return etiquetas
 
 

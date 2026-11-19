@@ -9,3 +9,4 @@ silla 8
 parapeto 4
 ariete 1
 belen 1
+arbol 1

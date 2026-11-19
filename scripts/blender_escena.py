@@ -228,7 +228,9 @@ def color_lineal(hexa):
 
 def pintar(malla, pintura, colocacion):
     """Atributos `Pintura` (color) y `Pintado` (1 o 0): el color en la cara de
-    fuera que mira hacia `pintura["normal"]` (global) (lo lee mat_madera)."""
+    fuera que mira hacia `pintura["normal"]` (global) o, si `pintura["entera"]`,
+    en toda la pieza (lo lee mat_madera)."""
+    entera = pintura.get("entera", False)
     n = colocacion.to_3x3().transposed() @ Vector(pintura["normal"])
     color = color_lineal(pintura["color"]) + (1.0,)
     lejos = max(v.co.dot(n) for v in malla.vertices)
@@ -237,8 +239,8 @@ def pintar(malla, pintura, colocacion):
     # se buscan después de crear los dos: crear uno invalida las referencias a los demás
     attr, marca = malla.attributes[ATRIBUTO_PINTURA], malla.attributes[ATRIBUTO_PINTADO]
     for poly in malla.polygons:
-        pintada = poly.normal.dot(n) > 0.99 and all(malla.vertices[i].co.dot(n) > lejos - 0.01
-                                                     for i in poly.vertices)
+        pintada = entera or (poly.normal.dot(n) > 0.99 and all(malla.vertices[i].co.dot(n) > lejos - 0.01
+                                                               for i in poly.vertices))
         for li in poly.loop_indices:
             attr.data[li].color = color if pintada else (0.0, 0.0, 0.0, 1.0)
             marca.data[li].value = 1.0 if pintada else 0.0

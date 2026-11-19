@@ -38,9 +38,10 @@ PAGINAS = {}  # nº de capítulo del índice → página
 
 E = html.escape
 # Capítulos generados por script: no se dibujan a mano, se listan en «scripts».
-GENERADOS = ("puertas", "puente", "asedio", "belen")
+GENERADOS = ("puertas", "puente", "asedio", "belen", "arbol")
 # Juguetes sueltos que genera un script: capítulo del grupo → (grupo, script)
-GENERADORES = {"asedio": ("Asedio", "crear_asedio.py"), "belen": ("Belen", "crear_belen.py")}
+GENERADORES = {"asedio": ("Asedio", "crear_asedio.py"), "belen": ("Belen", "crear_belen.py"),
+               "arbol": ("Arbol", "crear_arbol.py")}
 CASTILLO = ELEMENTO == "castillo"
 TITULO = comun.ELEMENTOS[ELEMENTO]["titulo"]
 TITULO_EN = comun.ELEMENTOS[ELEMENTO]["titulo_en"]
@@ -458,15 +459,17 @@ def maquetar():
     if CASTILLO:
         que = ("""<code>castillo.FCStd</code>, un castillo gótico de juguete para figuras Playmobil (≈ 75 mm),
 hecho con <b>placas de madera cortadas con láser</b>. Cada juguete suelto (banco, mesa, silla, abrevadero,
-parapeto y ariete) y el belén para el árbol tienen su propio fichero y su propio tutorial.""",
+parapeto y ariete), el belén para el árbol y el árbol de Navidad tienen su propio fichero y su propio
+tutorial.""",
                "El castillo con sus puertas, el puente levadizo y la figura de referencia.",
                "si mañana cambias la altura de una planta, todo el castillo se reajusta solo",
                "las juntas de peine, los ficheros de corte, las puertas practicables, el puente levadizo y las "
                "etiquetas de fabricación")
     elif generado_por_script():
-        de_que = (" en capas, un adorno de Navidad para colgar del árbol" if ELEMENTO == "belen" else
-                  " de juguete para el castillo gótico Playmobil")
-        que = (f"""<code>{ELEMENTO}.FCStd</code>: {E(TITULO.lower())}{de_que},
+        de_que = {"belen": " en capas, un adorno de Navidad para colgar del árbol",
+                  "arbol": " para las figuras del castillo gótico Playmobil, con su peana, bolas, "
+                           "estrella y regalos"}.get(ELEMENTO, " de juguete para el castillo gótico Playmobil")
+        que = (f"""<code>{ELEMENTO}.FCStd</code>: {E(comun.titulo_en_frase(ELEMENTO))}{de_que},
 hecho con <b>placas de madera cortadas con láser</b>. Una sola unidad: cuántas se cortan lo decide el pedido.
 Sus piezas las genera <code>scripts/{generador()[1]}</code> a partir de su VarSet: aquí se explica qué
 parámetros tiene y cómo generarlo.""",
@@ -474,7 +477,7 @@ parámetros tiene y cómo generarlo.""",
                "sus piezas (las genera un script), las juntas de peine, los ficheros de corte y las etiquetas de "
                "fabricación")
     else:
-        que = (f"""<code>{ELEMENTO}.FCStd</code>: {E(TITULO.lower())} de juguete para el castillo gótico Playmobil,
+        que = (f"""<code>{ELEMENTO}.FCStd</code>: {E(comun.titulo_en_frase(ELEMENTO))} de juguete para el castillo gótico Playmobil,
 hecho con <b>placas de madera cortadas con láser</b>. Una sola unidad: cuántas se cortan lo decide el pedido
 (<code>scripts/cortar.py</code>).""",
                f"{TITULO} montado.", "si cambias una medida de su VarSet, todo se reajusta solo",
@@ -774,7 +777,7 @@ a ellos las piezas cuando las termines (el grupo <b>Puertas</b> lo crea el scrip
 ordenan el árbol; lo que leen los scripts son las propiedades de fabricación.</p>"""
 ARBOL_SUELTO = """<p>Un juguete suelto tiene pocas piezas: no hacen falta grupos. Si lleva figura de referencia, ponla
 en un grupo (<span class="cmd">Std_Group</span>) <b>Referencias</b>; las piezas que genera un script van en el suyo
-(<b>Asedio</b>, <b>Belen</b>). Los grupos solo ordenan el árbol; lo que leen los scripts son las propiedades de fabricación.</p>"""
+(<b>Asedio</b>, <b>Belen</b>, <b>Arbol</b>). Los grupos solo ordenan el árbol; lo que leen los scripts son las propiedades de fabricación.</p>"""
 PARAMETROS_CASTILLO = """Los de la figura, puertas, imanes y bisagras solo hacen falta cuando llegues a esos
 capítulos. Los compartidos (<i>Madera</i>, <i>Laser</i>, <i>Silleria</i>, <i>Tablazon</i>, <i>Suelos</i>,
 <i>Hembrilla</i>, <i>Bisagra</i>, <i>Playmobil</i>) se editan solo aquí, en el castillo: <code>scripts/preparar.py</code> los copia a
@@ -786,7 +789,7 @@ expresiones de las piezas usan, por ejemplo, <code>&lt;&lt;Madera&gt;&gt;.Grosor
 
 def generador():
     """(grupo, script) que genera sus piezas (crear_asedio.py: parapeto, ariete; crear_belen.py:
-    belén), o None si se dibuja a mano."""
+    belén; crear_arbol.py: árbol de Navidad), o None si se dibuja a mano."""
     return next((GENERADORES[c["clave"]] for c in D["capitulos"] if c["clave"] in GENERADORES), None)
 
 

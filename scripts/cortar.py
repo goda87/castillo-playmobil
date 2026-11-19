@@ -920,7 +920,7 @@ def componer(pedido, despieces, piezas, ids, hojas, unidades, p, avisos, resumen
             juntas += [mover_junta(j, t, mapa) for j in man.get("juntas", [])]
             a_tope += [dict(j, A=mapa[j["A"]], B=mapa[j["B"]]) for j in man.get("juntas_a_tope", [])]
             pegadas += [[mapa[a], mapa[b]] for a, b in man.get("pegadas", [])]
-        etiqueta = comun.ELEMENTOS[elemento]["titulo"].lower()
+        etiqueta = comun.titulo_en_frase(elemento)
         avisos_j += [f"{etiqueta}: {a}" for a in man.get("avisos", [])]
         errores += [f"{etiqueta}: {a}" for a in man.get("errores", [])]
         avisos_svg += [f"{etiqueta}: {a}" for a in man.get("avisos_svg", [])]

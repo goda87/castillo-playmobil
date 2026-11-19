@@ -28,6 +28,7 @@ ELEMENTOS = {
     "parapeto": {"prefijo": "P", "titulo": "Parapeto", "titulo_en": "Mantlet"},
     "ariete": {"prefijo": "AR", "titulo": "Ariete", "titulo_en": "Battering ram"},
     "belen": {"prefijo": "BE", "titulo": "Belén", "titulo_en": "Nativity ornament"},
+    "arbol": {"prefijo": "AN", "titulo": "Árbol de Navidad", "titulo_en": "Christmas tree"},
 }
 # VarSets que comparten todos los modelos: se editan en el castillo y `preparar.py`
 # los copia a los demás (añade lo que falte y sobrescribe los valores).
@@ -53,6 +54,12 @@ DIR_ELEMENTOS = os.path.join(OUT_RAIZ, "elementos")
 
 def dir_elemento(nombre):
     return os.path.join(DIR_ELEMENTOS, nombre)
+
+
+def titulo_en_frase(elemento):
+    """Título del elemento en medio de una frase: «castillo», «árbol de Navidad»."""
+    titulo = ELEMENTOS[elemento]["titulo"]
+    return titulo[:1].lower() + titulo[1:]
 
 
 def clave_numero(n):

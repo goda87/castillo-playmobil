@@ -396,7 +396,7 @@ def seccion_tutorial(elemento, archivo):
         f'<img src="{final}" alt="{escape(info["titulo"])} en FreeCAD" loading="lazy"><div>'
         f"<p>Cómo reconstruir <code>modelos/{elemento}.FCStd</code> desde cero, a mano: {que}.</p>"
         '<!--pdf--><div class="botones">'
-        f'<a class="boton" href="descargas/{archivo}" download>Tutorial de {escape(info["titulo"].lower())} '
+        f'<a class="boton" href="descargas/{archivo}" download>Tutorial de {escape(comun.titulo_en_frase(elemento))} '
         f"en PDF ({tut['paginas']} págs., {tam_legible(pdf)})</a></div><!--/pdf-->"
         + ("<ul>" + "".join(otras) + "</ul>" if otras else "")
         + "</div></div>"
@@ -551,7 +551,7 @@ def main():
         "<li>Lija los cantos quemados por el láser para evitar astillas.</li>"
         "<li>Cada pieza tiene su número grabado junto a ella en el tablero (las piezas iguales "
         "comparten número). Los de los juguetes sueltos llevan delante una letra (S = silla, "
-        "B = banco, M = mesa, AB = abrevadero, P = parapeto, AR = ariete, BE = belén).</li>"
+        "B = banco, M = mesa, AB = abrevadero, P = parapeto, AR = ariete, BE = belén, AN = árbol de Navidad).</li>"
         "<li>Prueba cada encaje en seco antes de encolar; las piezas nuevas de cada paso salen en "
         "naranja con la dirección en la que entran.</li></ul>"
         + encabezado("Montaje paso a paso", "Step-by-step assembly", "pasos")

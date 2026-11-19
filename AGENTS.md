@@ -15,8 +15,9 @@ los ficheros de corte correctos, sin trabajo manual.
 
 Cada juguete es un **elemento** con su propio modelo (`modelos/<elemento>.FCStd`):
 el castillo (con sus puertas, puente levadizo y torno), los juguetes sueltos
-banco, mesa, silla, abrevadero, parapeto y ariete y el belén (un adorno de
-Navidad en capas para colgar del árbol), **una unidad por fichero**.
+banco, mesa, silla, abrevadero, parapeto y ariete, el belén (un adorno de
+Navidad en capas para colgar del árbol) y el árbol de Navidad (con su peana,
+bolas, estrella y regalos), **una unidad por fichero**.
 Cada elemento tiene su **despiece** precalculado (`scripts/despiece.py`: juntas,
 perfiles 2D, números de pieza y trama grabada) y su **documentación**
 (instrucciones de montaje, tutorial de FreeCAD y vídeo), que no dependen del
@@ -57,7 +58,7 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 
 | Fichero | Descripción |
 |---|---|
-| `modelos/` | Modelos de FreeCAD (1.1.x), uno por elemento: `castillo.FCStd` (el principal) y `banco`, `mesa`, `silla`, `abrevadero`, `parapeto`, `ariete`, `belen`. Binarios (zip); los cambios se versionan con commits pequeños y descriptivos. |
+| `modelos/` | Modelos de FreeCAD (1.1.x), uno por elemento: `castillo.FCStd` (el principal) y `banco`, `mesa`, `silla`, `abrevadero`, `parapeto`, `ariete`, `belen`, `arbol`. Binarios (zip); los cambios se versionan con commits pequeños y descriptivos. |
 | `pedidos/` | Pedidos de corte (`elemento cantidad` por línea, y opciones del corte si hacen falta: `madera 3: real 3.2, kerf 0.15, juego 0.1`, `tablero 3: 600x600, cantidad 2`, `juego 0, 0.05`, `margen`, `separacion`, `corte_comun abrevadero=parejas`, `nombre`). `completo.txt` es el que corta y documenta el build; `prueba-juego-silla.txt`, la prueba de encaje. |
 | `laser.ini` | Cortadora y tableros: kerf y juego de las juntas, corte común de cada elemento (racimos, parejas o no), tamaño del tablero, margen y separación; si hace falta, la madera de cada grosor (`[madera 3]`: grosor real, kerf y juego) y sus tableros (`[tablero 3 …]`: medidas y cantidad). Solo los usa el corte (`cortar.py`): cambiarlos no rehace ningún despiece. |
 | `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
@@ -93,6 +94,7 @@ scripts/
   crear_asedio.py       máquinas de asedio sueltas: parapeto y ariete (tarea 13)
   crear_belen.py        belén: adorno de Navidad en capas (tarea 15)
   belen_escena.py       siluetas de las capas del belén (shapely, sin FreeCAD) y su vista previa
+  crear_arbol.py        árbol de Navidad con peana, bolas, estrella y regalos (tarea 16)
   etiquetar.py          tarea 1 (también se puede lanzar desde la GUI como macro)
   blender_escena.py     escena común de Blender (materiales, piezas, cámara)
   tutorial_datos.py     (freecadcmd, lo lanza tutorial.py) datos y figuras del tutorial de un modelo
@@ -327,7 +329,7 @@ Notas técnicas:
 - Unidades: **mm**.
 - Un modelo por elemento en `modelos/` (ver comun.ELEMENTOS, con el
   `prefijo` de sus números de pieza: S = silla, B = banco, M = mesa, AB =
-  abrevadero, P = parapeto, AR = ariete, BE = belén; el castillo no lleva). Los juguetes
+  abrevadero, P = parapeto, AR = ariete, BE = belén, AN = árbol de Navidad; el castillo no lleva). Los juguetes
   sueltos tienen una sola unidad en el origen, apoyada en la mesa (z = 0);
   en el castillo la mesa es la cara de abajo de la base (z = −`GrosorBase`).
 - Las piezas son casi todas `Part::Extrusion` de un `Sketch` (una placa de
@@ -366,6 +368,7 @@ Notas técnicas:
 | `Parapeto` (en su modelo) | parapeto de asedio: `Tablones` (10, de `Tablazon.AnchoTablon`), `Alto` (92), `VariacionAlto`, `Semilla` (silueta), tronera (`VentanaTablones`, `AlturaVentana`, `AltoVentana`), jabalcones (`FondoJabalcon`, `AltoJabalcon`, `AnchoJabalcon`, `RecesoJabalcon`) |
 | `Ariete` (en su modelo) | `Largo` (200), `Ancho` (140), `Alto` (180, pórticos sobre el suelo), `AnchoBarra`, `RecesoPortico`, `AltoCumbrera`, correas (`AltoCorrea`, `AlturaCorrea` 115), tejado (`AlturaAlero` 15, `VueloTejado`, `BisagrasTejado` 2, `MargenBisagraTejado`), `HolguraCabeza` (5, de las cadenas, correas y tejado a la cabeza de una figura), ruedas (`RadioRueda`, `RuedasPorLado`, `DiscosPorRueda`, `DiametroAgujeroRueda`, `MargenRueda`), ejes (`DiametroEje` 5, `HolguraEje`, `MargenEje`, `Juego`), tronco (`DiametroTronco` 20, `LargoTronco` 240, `VueloTronco`, `AlturaTronco`, `SeparacionCadenas`), `GrosorCadena` |
 | `Belen` (en su modelo) | `Diametro` (120: la escena se escala con él), `AnchoMarco` (6), `AnchoMinimo` (2: lo más fino que puede quedar una silueta), colgador (`DiametroAgujero` 4, `MaderaAgujero`), cordel (`GrosorCordel`, `AltoLazo`) |
+| `Arbol` (en su modelo) | `Alto` (110, de la peana a la punta), `Ancho` (84, el piso de abajo), `Pisos` (4), tronco (`AltoTronco`, `AnchoTronco` 14), peana (`LadoPeana` 46, `AltoPeana` 22), `RadioEstrella` (12), `DiametroBola` (9), `LadoRegalo` (24, el mediano; el grande y el pequeño salen de él), `HolguraTapa` (0,3), `AnchoMinimo` (2) |
 | `Playmobil` | medidas aproximadas de la figura (`AltoTotal` 75, `AltoCadera`, piernas, torso, brazos, cabeza) |
 
 Piezas principales: `Base`, `StructWallDerecha/Izquierda`, `Fachada`,
@@ -391,7 +394,8 @@ debajo del tablero. En la mesa (12 mm de alto) la lengüeta lleva hombros; en
 el banco (6 mm, menos de 3 × `DienteMin`) es una sola lengüeta del alto
 entero: el travesaño se pasa por las mortajas con las patas ya puestas.
 Cuántos se cortan lo dice el pedido (`pedidos/completo.txt` para el build:
-6 bancos, 4 abrevaderos, 2 mesas, 8 sillas, 4 parapetos, 1 ariete y 1 belén).
+6 bancos, 4 abrevaderos, 2 mesas, 8 sillas, 4 parapetos, 1 ariete, 1 belén y
+1 árbol de Navidad).
 
 Máquinas de asedio sueltas (grupo `Asedio`, madera de 3 mm, generadas por
 `scripts/crear_asedio.py`, ver tarea 13): `parapeto.FCStd` (`ParapetoPanel`,
@@ -406,6 +410,15 @@ Belén (grupo `Belen`, madera de 3 mm, generado por `scripts/crear_belen.py`,
 ver tarea 15): `belen.FCStd` (las capas `BelenFondo`, `BelenLejos`,
 `BelenEstablo`, `BelenReyes` y `BelenFrente`, la estrella `BelenEstrella` y
 el comprado `BelenCordel`).
+
+Árbol de Navidad (grupo `Arbol`, madera de 3 mm, generado por
+`scripts/crear_arbol.py`, ver tarea 16): `arbol.FCStd` (la peana
+`ArbolPeanaFondo`, `ArbolPeanaFrentes`, `ArbolPeanaCostados` y
+`ArbolPeanaTapa`; las mitades del árbol `ArbolRanuraArriba` y
+`ArbolRanuraAbajo`; las bolas `ArbolBolasDelante`, `ArbolBolasDetras`,
+`ArbolBolasIzquierda` y `ArbolBolasDerecha`; `ArbolEstrella`; las cajas
+`ArbolRegaloGrande`, `ArbolRegaloMediano` y `ArbolRegaloPequeno`, y
+`ArbolRegalosTapones`, `ArbolRegalosTapas` y `ArbolRegalosLazos`).
 
 Figuras de referencia (grupo `Referencias`, `Fabricacion = Referencia`, el
 build las ignora): `PlaymobilDePie` en el castillo y `PlaymobilSentado` en la
@@ -551,7 +564,10 @@ el nesting y los SVG en `scripts/cortar.py` (Python puro, por pedido):
   del material de la pieza**, para que no se vea en el castillo: primero
   dentro de un hueco de la propia pieza (ventana, ranura… que se desecha);
   si no cabe, junto a la pieza en un hueco libre de su rectángulo; si
-  tampoco, en una franja de ~7 mm reservada debajo de ella. Siempre a
+  tampoco, en una franja de ~7 mm reservada debajo de ella (tan ancha como
+  el número si la pieza es más estrecha, y con más filas si en una unidad
+  pequeña no caben los de todas sus piezas: las cajas de los regalos del
+  árbol). Siempre a
   ≥ 1 mm del corte: el despiece lo coloca a ≥ 1 mm + `comun.KERF_MAX`/2
   (0,25 mm) de la pieza a su medida, y el kerf no puede pasar de
   `KERF_MAX` (0,5 mm). `validar.py` comprueba que ningún trazo cae sobre una
@@ -848,7 +864,8 @@ Estado: **implementado** el grabado en los SVG (`scripts/grabado.py`, paso
   hacia donde abre la puerta: los rayos no los distinguen porque están
   rodeados de piezas a ras) y van en el tablero con
   el perfil volteado. Las demás siguen con la cara interior arriba (o la
-  pintada, si tienen `Pintura`: las capas del belén, sin espejar).
+  pintada, si tienen `Pintura`: las capas del belén, sin espejar; las que
+  se pintan enteras, `PinturaEntera`, con la interior).
 - **Zona**: `despiece_2d.py` guarda en `zona_grabado` el perfil menos la
   huella de las piezas que tocan la cara grabada (ménsulas, contramarcos,
   suelos…; con `MargenContacto`), encogido `MargenBorde` desde los cortes.
@@ -1258,11 +1275,11 @@ a mano.
   `tutorial_datos.py` (orden de modelado); un objeto nuevo que no esté en
   ninguno va a «Otras piezas» y `validar.py` lo avisa: hay que añadirlo a
   `CAPITULOS`. Un juguete suelto tiene un capítulo con sus piezas. La figura
-  de referencia sale de su grupo; puertas, puente, máquinas de asedio y
-  belén (grupos `Puertas`, `PuenteLevadizo`, `Asedio`, `Belen`) los genera
-  un script: no tienen ficha, se listan en el capítulo de los scripts (el
-  tutorial del parapeto, del ariete y del belén explica sus VarSets y cómo
-  generarlos).
+  de referencia sale de su grupo; puertas, puente, máquinas de asedio,
+  belén y árbol de Navidad (grupos `Puertas`, `PuenteLevadizo`, `Asedio`,
+  `Belen`, `Arbol`) los genera un script: no tienen ficha, se listan en el
+  capítulo de los scripts (el tutorial del parapeto, del ariete, del belén y
+  del árbol explica sus VarSets y cómo generarlos).
 - `validar.py` comprueba, para cada elemento del pedido, que su PDF está en
   `out/pdf` y es el de su despiece (al día), que tiene las páginas que dice
   su manifiesto (`salidas.tutorial`) y que nombra todos sus objetos de
@@ -1387,7 +1404,8 @@ con láser; las siluetas son un dibujo propio, no una copia.
   cara (atributo de color `Pintura` de la malla, que mezcla `mat_madera`):
   el cielo azul y la madera más clara cuanto más lejos, como en el
   original. En el tablero, la cara pintada va arriba (la que se ve sale
-  con el canto limpio y las capas se reconocen sin espejar).
+  con el canto limpio y las capas se reconocen sin espejar). Un color por
+  pieza o la pieza entera pintada: ver tarea 16.
 - Cada capa es un disco de `Diametro` con la escena recortada dentro de un
   marco redondo de `AnchoMarco`: las siluetas quedan unidas al marco y la
   capa es una sola pieza. Todas llevan arriba el **colgador** con su
@@ -1415,6 +1433,73 @@ con láser; las siluetas son un dibujo propio, no una copia.
   su capa o si el cordel roza el agujero.
 - Pendiente: cortarlo y ver si los detalles finos (patas, coronas, el
   cayado) aguantan en contrachapado de 3 mm.
+
+### 16. Árbol de Navidad con peana, bolas y regalos
+
+Estado: **implementado** en `scripts/crear_arbol.py` (lo ejecuta
+`preparar.py` en el despiece de `arbol`; también se puede lanzar solo con
+`CASTILLO_ELEMENTO=arbol`), a partir del VarSet `Arbol` de
+`modelos/arbol.FCStd`; los objetos del grupo `Arbol` no se editan a mano
+(se sobrescriben). Un árbol para las figuras, de unos 14 cm con la
+estrella (casi dos figuras de alto), en madera de 3 mm.
+
+- **Árbol**: dos siluetas de `Pisos` pisos de ramas (costados un poco
+  cóncavos, puntas romas) encajadas en cruz **a media madera**, sin cola:
+  `ArbolRanuraArriba` (plano XZ) tiene la ranura desde arriba y
+  `ArbolRanuraAbajo` (plano YZ), desde abajo, hasta la misma altura (a
+  medio camino entre el fondo de la peana y el corte de arriba de A). A se
+  corta arriba donde sus dos puntas, a los lados de la ranura, quedarían
+  más finas que `AnchoMinimo` o tocarían la estrella; la punta de B sigue,
+  estrechada a dos grosores, hasta el centro de la estrella. Las dos son
+  `Desmontable`: el árbol se desmonta para guardarlo plano.
+- **Peana**: un cajón de `LadoPeana` × `AltoPeana` con juntas de peine
+  (las hace `juntas.py`); su tapa tiene un **agujero en cruz** por el que
+  entran los dos troncos, que apoyan en el fondo.
+- **Bolas**: discos de `DiametroBola` con su asa, pegados de plano en las
+  puntas de las ramas de las dos caras de cada mitad (un objeto por cara:
+  así cada paso de las instrucciones pega las de una cara). En cada hueco
+  de la cruz se ven dos alas: una lleva bolas en los pisos pares y la otra
+  en los impares. Cada bola se pone lo más cerca de la punta y lo más
+  colgada que deje apoyar `APOYO_BOLA` de su área en la rama, y lejos de
+  la ranura (por ahí pasan la otra mitad y sus bolas).
+- **Estrella** de cinco puntas en el plano de A, con una ranura desde
+  abajo que abraza la punta de B; `Desmontable`.
+- **Regalos**: tres cajas (grande, mediano y pequeño, de `LadoRegalo`; un
+  objeto por caja, así se monta una entera cada vez) con juntas de peine,
+  en los huecos de delante de la cruz, a `SEPARACION_REGALOS` (6 mm) de la
+  peana, de las bolas y entre sí: con 2 mm un costado no podía soltarse de
+  sus lengüetas y el planificador sacaba piezas de la peana fuera de orden.
+  La **tapa** se quita (`Desmontable`): debajo lleva pegado un tapón que
+  entra en la boca de la caja con `HolguraTapa` y encima un **lazo** de pie
+  con una espiga en una ranura de la tapa (0,5 mm más corta que la tapa:
+  no toca el tapón, así no le hace juntas `juntas.py`).
+- Los encajes de las piezas `Desmontable` (media madera, agujero en cruz,
+  ranuras de la estrella y del lazo) están dibujados por el script a su
+  medida: el juego lo pone el corte. Para que una espiga entre en su ranura,
+  el redondeo de las puntas (`buffer(-r).buffer(r)` de shapely) se recorta
+  con la silueta: los arcos en cuerdas dejaban unas milésimas de más en las
+  esquinas entrantes y el comprobador exacto del montaje lo veía como choque.
+- **Pintura entera y un color por pieza**: además de `Pintura` y
+  `CaraPintada` (tarea 15), un objeto puede llevar `Pinturas` (un color por
+  sólido: las bolas de cada cara, rojas, doradas y azules) y
+  `PinturaEntera` (se pinta toda la pieza, las dos caras y los cantos: el
+  árbol verde, la estrella dorada, los regalos). `juntas.py` lo pasa al
+  manifiesto (`pintura.entera`) y `blender_escena.pintar` pinta todas las
+  caras de la malla; en el tablero, la cara de arriba es la interior.
+- Orden de montaje (`MontarDespues`): peana → mitad con la ranura arriba →
+  la otra mitad → bolas → estrella → cajas (grande, mediano, pequeño) →
+  tapones → tapas → lazos. Las bolas, la estrella y los regalos son piezas
+  sueltas para el planificador (no tienen juntas con nada): se montan al
+  final, por familias, en el orden de los objetos. Como en el belén, lo
+  que se pega cara con cara entra desde arriba.
+- El script falla con un error claro si alguna silueta (mitades, estrella,
+  lazos) se parte o tiene trozos más finos que `AnchoMinimo`, si dos piezas
+  se meten una en otra, si una bola no apoya en su rama o queda junto a la
+  ranura, si la peana o un regalo son demasiado bajos para sus juntas, si
+  el tronco no cabe en la peana o si un regalo queda a menos de
+  `SEPARACION_REGALOS` de otra pieza.
+- Pendiente: cortarlo y probar con figuras reales el tamaño, el encaje a
+  media madera (con el juego del corte) y si la estrella se sujeta sin cola.
 
 ## Convenciones de trabajo
 
