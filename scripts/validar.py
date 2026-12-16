@@ -18,6 +18,11 @@ Comprueba (errores → el build falla; avisos → se informan):
              capa `grabado`: sin imágenes, un trazado por imagen de trama,
              dentro del rectángulo de la imagen y del área útil, y con la
              misma área grabada que el bitmap (± `TOLERANCIA_AREA_VECTOR`).
+  Capas      cada SVG tiene su versión en out/svg_capas (svg_capas.py) con las capas
+             area, grabado, registro (si la hay) y corte y nada fuera de ellas; cada
+             elemento con el color de su capa; el contorno del tablero en `area`; y la
+             misma geometría: cortes y registro de out/svg, en `grabado` sus números y
+             la trama de out/svg_vectorial.
   Montaje    (de cada elemento del pedido, en su despiece) todas las piezas tienen
              paso y dirección, cada pieza y cada comprado se colocan una vez y
              los comprados después de sus piezas; las forzadas se listan como aviso.
@@ -503,6 +508,85 @@ def validar_svg_vectorial(inf, man):
               f"vectorial: área distinta de la del bitmap: {areas_mal}")
 
 
+_RE_ELEMENTO_SVG = re.compile(r"<(path|circle|line|rect)\b([^>]*)/>")
+ESTILO_SVG = ("fill", "stroke", "stroke-width", "data-capa")
+
+
+def elementos_capa(contenido, sin=ESTILO_SVG):
+    """[(etiqueta, {atributo: valor})] de los elementos de una capa; sin los atributos `sin`."""
+    return [(m.group(1), {k: v for k, v in re.findall(r'([\w:-]+)="([^"]*)"', m.group(2)) if k not in sin})
+            for m in _RE_ELEMENTO_SVG.finditer(contenido)]
+
+
+def validar_svg_capas(inf, man):
+    """out/svg_capas: los mismos SVG con cada cosa en su capa y el color de su capa (Rhino)."""
+    import grabado
+    import svg_capas
+
+    colores = {"area": [("none", comun.COLOR_AREA)], "registro": [("none", grabado.COLOR_REGISTRO)],
+               "corte": [("none", comun.COLOR_CORTE)],
+               "grabado": [(comun.COLOR_GRABADO, "none"), ("none", comun.COLOR_GRABADO)]}
+    por_hoja = {a: h for h in man["hojas"] for a in (h["archivo"], h.get("cara_b")) if a}
+    archivos = comun.archivos_svg(man)
+    faltan, estructura, color_mal, area_mal, distintos = [], [], [], [], []
+    for archivo in archivos:
+        ruta = os.path.join(comun.DIR_SVG_CAPAS, archivo)
+        if not os.path.exists(ruta):
+            faltan.append(archivo)
+            continue
+        with open(ruta, encoding="utf-8") as f:
+            texto = f.read()
+        with open(os.path.join(comun.DIR_SVG, archivo), encoding="utf-8") as f:
+            normal = svg_capas.capas_de(f.read())
+        ruta_vec = os.path.join(comun.DIR_SVG_VECTORIAL, archivo)
+        vectorial = None
+        if os.path.exists(ruta_vec):
+            with open(ruta_vec, encoding="utf-8") as f:
+                vectorial = svg_capas.capas_de(f.read())
+        cuerpo = texto[texto.find("</title>\n") + len("</title>\n"):]
+        capas = [(m.group(1), m.group(2)) for m in svg_capas._RE_CAPA.finditer(cuerpo)]
+        nombres = [c for c, _ in capas]
+        esperadas = ["area", "grabado"] + (["registro"] if "registro" in normal else []) + ["corte"]
+        if (nombres != esperadas or svg_capas._RE_CAPA.sub("", cuerpo) != "</svg>\n" or "<image" in texto
+                or comun.COLOR_MARCADO.lower() in texto.lower()):
+            estructura.append(f"{archivo}: {', '.join(nombres)}")
+            continue
+        capas = dict(capas)
+        for nombre, contenido in capas.items():
+            for etiqueta, attrs in elementos_capa(contenido, sin=()):
+                if (attrs.get("fill"), attrs.get("stroke")) not in colores[nombre]:
+                    color_mal.append(f"{archivo}: {etiqueta} en {nombre} con fill={attrs.get('fill')} "
+                                     f"stroke={attrs.get('stroke')}")
+                    break
+        h = por_hoja[archivo]
+        rect = f"M 0,0 L {h['ancho']:g},0 L {h['ancho']:g},{h['alto']:g} L 0,{h['alto']:g} Z"
+        area = elementos_capa(capas["area"])
+        if len(area) != 1 or area[0][1].get("d") != rect:
+            area_mal.append(archivo)
+        en_grabado = elementos_capa(capas["grabado"], sin=ESTILO_SVG + ("fill-rule",))
+        tramas = [(e, {k: v for k, v in a.items() if k != "data-tipo"}) for e, a in en_grabado
+                  if a.get("data-tipo") == "trama"]
+        numeros = [(e, a) for e, a in en_grabado if a.get("data-tipo") != "trama"]
+        iguales = (all(elementos_capa(capas.get(c, "")) == elementos_capa(normal.get(c, ""))
+                       for c in ("corte", "registro"))
+                   and numeros == elementos_capa(normal.get("marcado", ""))
+                   and (vectorial is None
+                        or tramas == elementos_capa(vectorial.get("grabado", ""), sin=ESTILO_SVG + ("fill-rule",))))
+        if not iguales:
+            distintos.append(archivo)
+    inf.check(not faltan, f"capas: los {len(archivos)} SVG tienen su versión en out/svg_capas",
+              f"capas: faltan en out/svg_capas: {faltan}")
+    inf.check(not estructura, "capas: area, grabado, registro (si la hay) y corte, nada fuera de ellas, "
+              "sin imágenes ni azul", f"capas: capas que no son las esperadas: {estructura}")
+    inf.check(not color_mal, "capas: cada elemento con el color de su capa",
+              f"capas: elementos con un color que no es el de su capa: {color_mal}")
+    inf.check(not area_mal, "capas: el contorno del tablero en la capa area",
+              f"capas: sin el contorno del tablero en la capa area: {area_mal}")
+    inf.check(not distintos, "capas: cortes y registro de out/svg; números de out/svg y trama de "
+              "out/svg_vectorial en la capa grabado",
+              f"capas: geometría distinta de out/svg o de out/svg_vectorial: {distintos}")
+
+
 def validar_cara_b(inf, man, svgs):
     """Primera pasada (cara B): su SVG con los agujeros de registro, y las marcas
     de alineación en el SVG normal justo donde quedan al voltear el tablero."""
@@ -809,6 +893,7 @@ def main():
     pr(1, "SVG")
     validar_grabado(inf, man, formas)
     validar_svg_vectorial(inf, man)
+    validar_svg_capas(inf, man)
     pr(1, "grabado")
     validar_grupos(inf, man)
     validar_montaje(inf, man)

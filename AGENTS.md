@@ -59,7 +59,7 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 | Fichero | Descripción |
 |---|---|
 | `modelos/` | Modelos de FreeCAD (1.1.x), uno por elemento: `castillo.FCStd` (el principal) y `banco`, `mesa`, `silla`, `abrevadero`, `parapeto`, `ariete`, `belen`, `arbol`. Binarios (zip); los cambios se versionan con commits pequeños y descriptivos. |
-| `pedidos/` | Pedidos de corte (`elemento cantidad` por línea, y opciones del corte si hacen falta: `madera 3: real 3.2, kerf 0.15, juego 0.1`, `tablero 3: 600x600, cantidad 2`, `juego 0, 0.05`, `margen`, `separacion`, `corte_comun abrevadero=parejas`, `nombre`). `completo.txt` es el que corta y documenta el build; `prueba-juego-silla.txt`, la prueba de encaje. |
+| `pedidos/` | Pedidos de corte (`elemento cantidad` por línea, y opciones del corte si hacen falta: `madera 3: real 3.2, kerf 0.15, juego 0.1`, `tablero 3: 600x600, cantidad 2`, `juego 0, 0.05`, `margen`, `separacion`, `corte_comun abrevadero=parejas`, `vectorial no`, `capas no`, `nombre`). `completo.txt` es el que corta y documenta el build; `prueba-juego-silla.txt`, la prueba de encaje. |
 | `laser.ini` | Cortadora y tableros: kerf y juego de las juntas, corte común de cada elemento (racimos, parejas o no), tamaño del tablero, margen y separación; si hace falta, la madera de cada grosor (`[madera 3]`: grosor real, kerf y juego) y sus tableros (`[tablero 3 …]`: medidas y cantidad). Solo los usa el corte (`cortar.py`): cambiarlos no rehace ningún despiece. |
 | `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
 | `referencias/` | Imágenes de estilo (ver arriba) y fotos de las plantillas dibujadas a mano (`piedras*/`, `madera*/`, `suelos*/`, tarea 8). |
@@ -87,6 +87,7 @@ scripts/
   cortar.py             el corte de un pedido (sin FreeCAD): kerf y juego, nesting, SVG, resumen; lo
                         ejecutan cortar.html en el navegador y el paso corte del build
   nesting.py            geometría 2D del corte: kerf y juego, MaxRects, texto de trazo y SVG (sin FreeCAD)
+  svg_capas.py          versión por capas de los SVG del corte, para Rhino (la llama cortar.py)
   crear_accesorios.py   banco, abrevadero, mesa y silla (una unidad por modelo) y figuras Playmobil
                         de referencia (no se fabrican); idempotente
   crear_puertas.py      puertas practicables generadas desde los huecos (tarea 6)
@@ -124,7 +125,8 @@ out/
   piezas/C<nnn>.stl     cada elemento comprado (imán, bisagra…), en coordenadas de su elemento
   svg/<grosor>mm_hoja<N>.svg
   svg/<grosor>mm_hoja<N>_caraB.svg  primera pasada (tablero boca abajo) si alguna pieza va grabada por las dos caras
-  svg_vectorial/        los mismos SVG con el grabado trazado en vectores (para Rhino)
+  svg_vectorial/        los mismos SVG con el grabado trazado en vectores
+  svg_capas/            los mismos SVG por capas, para Rhino (svg_capas.py): area, grabado, registro, corte
   grabado/atlas.png     todas las tramas del pedido juntas, a 4 px/mm, para los renders de Blender
   pdf/instrucciones-<elemento>.pdf  copia de las de cada elemento del pedido (para la web)
   pdf/tutorial-<elemento>.pdf       copia del tutorial de cada elemento del pedido (no se publica)
@@ -147,7 +149,7 @@ En local: `python3 -m http.server -d out/web` y abrir
 Un **pedido** (el formulario de `cortar.html` o un fichero de `pedidos/`,
 que la página carga y guarda) lleva elementos (`castillo 1`, `silla 2`) y, si
 hace falta, opciones del corte, una por línea (`madera`, `tablero`,
-`margen`, `separacion`, `juego`, `corte_comun`, `vectorial`, `nombre`; por
+`margen`, `separacion`, `juego`, `corte_comun`, `vectorial`, `capas`, `nombre`; por
 defecto, las de `laser.ini`). Lo lee `comun.leer_pedido`.
 
 **Madera y tableros**: cada grosor de madera del modelo tiene su madera
@@ -199,7 +201,7 @@ el grosor del modelo.
 
 `cortar.py` es el módulo del corte, el mismo en el navegador y en el build:
 usa el despiece de cada elemento (el build lo pone al día antes) y lo demás
-(kerf y juego, nesting, SVG con grabado, cara B, versión vectorial,
+(kerf y juego, nesting, SVG con grabado, cara B, versiones vectorial y por capas,
 comprobación de que cada pieza está una vez y dentro del área útil,
 `resumen.txt` con tableros, piezas y comprados) es Python puro y tarda
 segundos. Kerf, juego y tablero salen de `laser.ini` (no del modelo: son de
@@ -586,11 +588,32 @@ el nesting y los SVG en `scripts/cortar.py` (Python puro, por pedido):
 - Capa `grabado` (sillería raster, tarea 8): la añade `cortar.py`
   (`grabado.capas_hojas`) debajo de las demás capas, una imagen por pieza
   (las copias de una pieza comparten imagen).
-- **Dos versiones** de cada SVG (también las de la cara B), con los mismos
+- **Tres versiones** de cada SVG (también las de la cara B), con los mismos
   nombres: `out/svg/` con el grabado como imagen (lo leen el PDF, la
-  animación y la web) y `out/svg_vectorial/` con el grabado trazado en
-  vectores, para programas que no importan imágenes (**Rhino**; no se
-  publican en la web). Ver tarea 8.
+  animación y la web), `out/svg_vectorial/` con el grabado trazado en
+  vectores, para programas que no importan imágenes, y `out/svg_capas/`,
+  la de vectores **por capas para Rhino** (las opciones `vectorial` y
+  `capas` del pedido, `sí` por defecto; no se publican en la web). Ver
+  tarea 8.
+- **Versión por capas** (`scripts/svg_capas.py`, la llama `cortar.py`
+  después del grabado): en el Ateneu importan los SVG en Rhino y separan
+  cortes y grabados por capas, no por colores. Cada cosa va en su capa (un
+  `<g>` de primer nivel con `id` e `inkscape:label`, como las capas de
+  Inkscape) y cada elemento lleva escrito el color de su capa (no lo hereda
+  del grupo): `area` (blanco `#FFFFFF`: el contorno del tablero, de (0, 0) a
+  (ancho, alto), para alinear lo que se corta con el cabezal; no se corta),
+  `grabado` (negro: la trama en vectores, como `svg_vectorial`, y también
+  los números de pieza y rótulos, que en las otras versiones van en azul en
+  `marcado`), `registro` (verde, si la hoja tiene cara B) y `corte` (rojo,
+  en el orden de corte). La geometría es la misma que en las otras dos.
+  Va aparte de `grabado.py` para que cambiarla no rehaga el grabado del
+  despiece (ni sus renders ni sus vídeos). `validar.py` comprueba las capas
+  (y que no hay nada fuera de ellas, ni imágenes, ni azul), el color de cada
+  elemento, el contorno del tablero y que la geometría es la de `out/svg`
+  (cortes, registro y números) y `out/svg_vectorial` (trama). Pendiente:
+  comprobar en el Rhino del Ateneu que al importar el SVG cada grupo sale
+  en su capa (la ayuda de Rhino 8 solo dice que «Retain grouping» importa
+  los grupos como grupos).
 
 Requisitos originales (exportación a SVG):
 
@@ -632,6 +655,9 @@ Requisitos originales (exportación a SVG):
   - Rojo `#FF0000`, trazo fino: **corte**.
   - Azul `#0000FF`: **marcado vectorial** (líneas de ayuda, numeración).
   - Negro relleno: **grabado raster** (trama de piedra).
+  - En `out/svg_capas/` (Rhino) manda la capa: los números van en la capa
+    `grabado`, en negro, y hay una capa `area` blanca con el contorno del
+    tablero (ver «Versión por capas» arriba).
 - Identificar cada pieza con un número grabado que no quede visible en la
   pieza terminada (ver «Estado»).
 - Salida en mm reales (`width="…mm"`, `viewBox` en mm).
@@ -1197,7 +1223,8 @@ subtítulos en inglés, como el PDF):
   común de cada elemento; la madera de cada grosor, con su grosor real,
   kerf y juego, y su lista de tableros con medidas y cantidad; prueba de
   encaje con varios juegos; margen y separación,
-  versión vectorial e instrucciones), cortarlo y descargar los SVG (cada uno,
+  versiones por capas para Rhino (marcada por defecto) y vectorial, e
+  instrucciones), cortarlo y descargar los SVG (cada uno,
   con vista previa, o todo en un `.zip` con `resumen.txt`, `corte.json`, el
   pedido y las instrucciones). **Todo se ejecuta en el navegador** y la web
   sigue siendo estática: `web/cortar.js` carga Pyodide (Python 3.12
@@ -1209,7 +1236,7 @@ subtítulos en inglés, como el PDF):
   corte, `web.SCRIPTS_CORTE`, y `laser.ini`), `elementos/<elemento>.zip`
   (manifiesto, unidades e imágenes de grabado de su despiece; se descarga
   solo si el pedido lo lleva) y `<elemento>-vectorial.zip` (trazos, solo si
-  se pide la versión vectorial: el del castillo, 7 MB), y `datos.json`
+  se pide la versión vectorial o la de capas: el del castillo, 7 MB), y `datos.json`
   (elementos, valores de `laser.ini`, pedidos de `pedidos/`). Los `.zip`
   tienen fecha fija: si no cambia el despiece, `publicar_web.py` no los
   vuelve a subir. El formulario se convierte en el texto de un pedido

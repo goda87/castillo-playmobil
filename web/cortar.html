@@ -32,8 +32,13 @@ juegos separados por comas (p. ej. <code>0, 0.05, 0.1, 0.15</code>) el pedido se
 cada copia lleva su juego grabado debajo (J0.05); vacío, se corta normal.</p>
 </fieldset>
 <fieldset class="bloque"><legend>Ficheros <span class="en">Files</span></legend>
-<label class="casilla"><input type="checkbox" id="vectorial"> Versión vectorial del grabado (para
-Rhino; descarga los trazos: <span id="mb-vectorial">?</span> MB más)</label>
+<label class="casilla"><input type="checkbox" id="capas" checked> Versión por capas para Rhino: cada
+cosa en su capa (corte en rojo; grabado en negro, con la trama en vectores y los números; y el
+contorno del tablero en blanco, para alinear con el cabezal)</label>
+<label class="casilla"><input type="checkbox" id="vectorial"> Versión vectorial del grabado, con los
+colores de los SVG normales</label>
+<p class="ayuda">Las dos llevan el grabado en vectores: descargan sus trazos
+(<span id="mb-vectorial">?</span> MB más).</p>
 <!--pdf--><label class="casilla"><input type="checkbox" id="con-instrucciones" checked> Incluir las
 instrucciones de montaje (PDF) en el .zip</label><!--/pdf-->
 </fieldset>

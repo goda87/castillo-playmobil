@@ -58,7 +58,7 @@ TITULO = "Castillo gótico Playmobil"
 # (empaquetado ocuparía ~15 MB de los 50 del hosting).
 PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/"
 # Lo que necesita cortar.py en el navegador (grabado.py importa leer_piedras y plantilla_piedras).
-SCRIPTS_CORTE = ["comun.py", "cortar.py", "nesting.py", "grabado.py",
+SCRIPTS_CORTE = ["comun.py", "cortar.py", "nesting.py", "grabado.py", "svg_capas.py",
                  "leer_piedras.py", "plantilla_piedras.py"]
 IMAGENES = {".jpg", ".jpeg", ".png", ".webp"}
 VIDEOS = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}

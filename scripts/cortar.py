@@ -27,7 +27,10 @@ Un pedido (pedidos/*.txt, el formulario de cortar.html) lleva una línea
                                          copia va junta con su juego grabado debajo (J0.05)
   corte_comun racimos                    bordes compartidos: racimos, parejas o no,
                                          para todo o por elemento (abrevadero=no, …)
-  vectorial sí                           copia con el grabado en vectores (Rhino)
+  vectorial sí                           copia con el grabado en vectores
+  capas sí                               copia por capas para Rhino (svg_capas.py): contorno
+                                         del tablero (blanco, para alinear), grabado (trama
+                                         en vectores y números), registro y corte
   nombre …                               nombre del corte (por defecto, el pedido)
 
 Usa el despiece ya calculado de cada elemento (out/elementos/<elemento>/, ver
@@ -39,7 +42,9 @@ los SVG con su grabado y comprueba que todo queda dentro del área útil y que
 cada pieza está una vez. Salida (el .zip de cortar.html):
   svg/<grosor>mm_hoja<N>.svg        corte (rojo), números (azul) y grabado (imagen)
   svg/<grosor>mm_hoja<N>_caraB.svg  primera pasada, tablero boca abajo (si hace falta)
-  svg_vectorial/                    los mismos con el grabado en vectores (Rhino)
+  svg_vectorial/                    los mismos con el grabado en vectores
+  svg_capas/                        los mismos por capas, para Rhino: area (blanco), grabado
+                                    (trama y números, negro), registro y corte (rojo)
   instrucciones/                    el PDF de montaje de cada elemento del pedido
   corte.json, resumen.txt           pedido, tableros, piezas, corte común y comprados
 
@@ -48,7 +53,7 @@ pieza 3 de la silla; el castillo no lleva): coinciden con los de las
 instrucciones aunque se mezclen elementos en un tablero.
 
 El paso `corte` del build (python3 scripts/cortar.py [pedido], por defecto
-pedidos/completo.txt) escribe en out/ (svg/, svg_vectorial/, pdf/ con las
+pedidos/completo.txt) escribe en out/ (svg/, svg_vectorial/, svg_capas/, pdf/ con las
 instrucciones y los tutoriales de sus elementos, video/ con sus vídeos) y compone
 out/manifest.json, out/piezas/ y out/grabado/atlas.png con todas las piezas del
 pedido en una escena (el castillo y, a su izquierda, los demás elementos) para la
@@ -746,7 +751,7 @@ def comprados_pedido(pedido, despieces):
 
 
 def escribir_resumen(ruta, pedido, p, hojas, piezas, comprados, avisos, carpeta, instrucciones,
-                     despieces, grupos):
+                     despieces, grupos, versiones=()):
     por_id = {pz["id"]: pz for pz in piezas}
     pruebas = p.get("Pruebas")
     lineas = [f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}"
@@ -754,9 +759,9 @@ def escribir_resumen(ruta, pedido, p, hojas, piezas, comprados, avisos, carpeta,
                  f"(cada copia va junta, con su juego grabado debajo: J{pruebas[0]:g}…)" if pruebas else ""),
               f"Maderas y tableros (margen {p['MargenHoja']:g} mm, separación {p['SeparacionPiezas']:g} mm):"]
     lineas += [f"    {t}" for t in comun.texto_tableros(p, juego=not pruebas, hojas=hojas)]
-    lineas += [f"SVG en {carpeta}",
-               "Instrucciones de montaje: " + (", ".join(f"instrucciones/{i['archivo']}" for i in instrucciones)
-                                               or "ninguna"), ""]
+    lineas += [f"SVG en {carpeta}"] + [f"    {v}" for v in versiones]
+    lineas += ["Instrucciones de montaje: " + (", ".join(f"instrucciones/{i['archivo']}" for i in instrucciones)
+                                                or "ninguna"), ""]
     posibles = [e for e, _ in pedido
                 if any(despieces[e]["planes"][m] != despieces[e]["planes"]["no"] for m in ("parejas", "racimos"))]
     if posibles:
@@ -1052,12 +1057,15 @@ def ejecutar(pedido, opciones, salida, comprobar=True, documentacion=False):
         raise SystemExit("juego con varios valores es una prueba de encaje: no vale para la documentación")
     try:
         vectorial = comun.si_no(opciones.get("vectorial", "sí"), "vectorial ")
+        capas = comun.si_no(opciones.get("capas", "sí"), "capas ")
     except ValueError as e:
         raise SystemExit(str(e))
+    import svg_capas
     dir_svg, dir_vec = os.path.join(salida, "svg"), os.path.join(salida, "svg_vectorial")
+    dir_capas = os.path.join(salida, svg_capas.CARPETA)
     if comprobar:
         asegurar_despieces([e for e, _ in pedido])
-    despieces = {e: cargar_despiece(e, vectorial) for e, _ in pedido}
+    despieces = {e: cargar_despiece(e, vectorial or capas) for e, _ in pedido}
     avisos = []
     p = parametros(despieces, opciones, avisos)
     print(f"Pedido: {', '.join(f'{n} × {e}' for e, n in pedido)}"
@@ -1073,8 +1081,8 @@ def ejecutar(pedido, opciones, salida, comprobar=True, documentacion=False):
                     for (e, c, g), us in bloques_pruebas(unidades)]
 
     comprobar_tamanos(unidades, p)
-    for d in (dir_svg, dir_vec):
-        if d == dir_svg or vectorial:
+    for d, usar in ((dir_svg, True), (dir_vec, vectorial), (dir_capas, capas)):
+        if usar:
             os.makedirs(d, exist_ok=True)
         for f in os.listdir(d) if os.path.isdir(d) else []:
             if f.endswith(".svg"):
@@ -1091,6 +1099,8 @@ def ejecutar(pedido, opciones, salida, comprobar=True, documentacion=False):
         trazos.update(man["trazos"])
     resumen_grabado = grabado.capas_hojas(hojas, piezas, p, dir_svg, dir_vec if vectorial else None,
                                           trazos, avisos)
+    if capas:
+        resumen_grabado["capas"] = svg_capas.escribir(hojas, piezas, dir_svg, dir_capas, trazos)
 
     comprados = comprados_pedido(pedido_corte, despieces)
     if documentacion:
@@ -1106,8 +1116,12 @@ def ejecutar(pedido, opciones, salida, comprobar=True, documentacion=False):
             "piezas": [{k: pz.get(k) for k in ("id", "elemento", "copia", "pieza", "numero", "nombre", "label",
                                                "grosor", "kerf", "juego", "hoja")} for pz in piezas],
             "corte_comun": grupos, "comprados": comprados, "instrucciones": instrucciones, "avisos": avisos})
+        versiones = ((["svg_vectorial/: los mismos con el grabado en vectores"] if vectorial else [])
+                     + (["svg_capas/: los mismos por capas, para Rhino: area (contorno del tablero, blanco: "
+                         "para alinear, no se corta), grabado (trama y números, negro), registro (verde) "
+                         "y corte (rojo)"] if capas else []))
         escribir_resumen(os.path.join(salida, "resumen.txt"), pedido, p, hojas, piezas, comprados, avisos,
-                         os.path.relpath(dir_svg, comun.RAIZ), instrucciones, despieces, grupos)
+                         os.path.relpath(dir_svg, comun.RAIZ), instrucciones, despieces, grupos, versiones)
     por_grosor = {}
     for h in hojas:
         por_grosor[h["grosor"]] = por_grosor.get(h["grosor"], 0) + 1
@@ -1119,11 +1133,11 @@ def ejecutar(pedido, opciones, salida, comprobar=True, documentacion=False):
     return {"hojas": hojas, "avisos": avisos}
 
 
-def cortar_texto(texto, base=None, vectorial=None):
+def cortar_texto(texto, base=None, vectorial=None, capas=None):
     """Lo que hace cortar.html en el navegador (web/cortar.js, con Pyodide): corta el
     pedido `texto` (formato de pedidos/*.txt) en <base>/<nombre>/ con los despieces tal como
-    están. `vectorial`, si el pedido no lo dice. Devuelve {ok, error, nombre, carpeta, archivos
-    (rutas relativas), zip (bytes con la carpeta)}."""
+    están. `vectorial` y `capas`, si el pedido no lo dice. Devuelve {ok, error, nombre, carpeta,
+    archivos (rutas relativas), zip (bytes con la carpeta)}."""
     import io
     import zipfile
     base = base or os.path.join(comun.OUT_RAIZ, "corte_web")
@@ -1134,6 +1148,8 @@ def cortar_texto(texto, base=None, vectorial=None):
             raise SystemExit("pedido vacío: pon al menos un elemento")
         if vectorial is not None:
             opciones.setdefault("vectorial", "sí" if vectorial else "no")
+        if capas is not None:
+            opciones.setdefault("capas", "sí" if capas else "no")
         nombre = nombre_salida(pedido, opciones)
         carpeta = os.path.join(base, nombre)
         shutil.rmtree(carpeta, ignore_errors=True)

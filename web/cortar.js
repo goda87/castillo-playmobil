@@ -13,7 +13,7 @@
 //   fichero {ruta, datos}        escribe un fichero (ArrayBuffer); sin datos, lo borra
 //   leer {texto, grosores}       el pedido leído por comun.leer_pedido, con la madera y los
 //                                tableros de cada grosor (comun.madera_de) → {datos: JSON}
-//   cortar {pedido, vectorial}   cortar.cortar_texto → {ok, nombre, archivos, zip}
+//   cortar {pedido, vectorial, capas}  cortar.cortar_texto → {ok, nombre, archivos, zip}
 // y {tipo: "linea", texto} por cada línea que escribe Python.
 function trabajador() {
   let py = null;
@@ -67,8 +67,9 @@ json.dumps(_r)`) }, []];
     cortar(m) {
       py.globals.set("_pedido", m.pedido);
       py.globals.set("_vectorial", !!m.vectorial);
+      py.globals.set("_capas", !!m.capas);
       const r = py.runPython(`
-_r = cortar.cortar_texto(_pedido, vectorial=_vectorial)
+_r = cortar.cortar_texto(_pedido, vectorial=_vectorial, capas=_capas)
 if _r["ok"]:
     open("/tmp/corte.zip", "wb").write(_r["zip"])
 json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
@@ -329,7 +330,9 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
       const campo = document.querySelector(`[data-juego="${nombre}"]`);
       if (campo) campo.value = num(v);
     }
-    if (o.vectorial !== undefined) $("#vectorial").checked = !/^(no|n|false|0)$/i.test(o.vectorial.trim());
+    for (const clave of ["vectorial", "capas"]) {
+      if (o[clave] !== undefined) $("#" + clave).checked = !/^(no|n|false|0)$/i.test(o[clave].trim());
+    }
     for (const [nombre, modo] of Object.entries(r.modos || {})) {
       const sel = document.querySelector(`[data-modo="${nombre}"]`);
       if (sel && !sel.disabled) sel.value = modo;
@@ -340,6 +343,7 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
 
   // --- corte -------------------------------------------------------------------------------
 
+  // `vectorial`: si hacen falta los trazos del grabado (las versiones vectorial y por capas)
   async function prepararElementos(nombres, vectorial, instrucciones) {
     const porNombre = Object.fromEntries(datos.elementos.map((e) => [e.nombre, e]));
     for (const nombre of nombres) {
@@ -379,16 +383,16 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
     if (!pedido.length) return decir("Pon al menos un elemento con cantidad mayor que 0.", "error");
     const texto = textoPedido();
     $("#texto").value = texto;
-    const vectorial = $("#vectorial").checked;
+    const vectorial = $("#vectorial").checked, capas = $("#capas").checked;
     const casilla = $("#con-instrucciones");
     ocupado = true;
     actualizarTexto();
     registro.textContent = "";
     const inicio = performance.now();
     try {
-      await prepararElementos(pedido, vectorial, !!(casilla && casilla.checked));
+      await prepararElementos(pedido, vectorial || capas, !!(casilla && casilla.checked));
       decir("Cortando… (colocando las piezas en los tableros)", "trabajando");
-      const r = await llamar("cortar", { pedido: texto, vectorial });
+      const r = await llamar("cortar", { pedido: texto, vectorial, capas });
       mostrar(r, (performance.now() - inicio) / 1000);
     } catch (err) {
       $("#resultado").hidden = true;
@@ -414,6 +418,7 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
     const avisos = resumen.includes("\nAvisos:\n") ? resumen.split("\nAvisos:\n")[1].trim().split("\n").map((s) => s.trim()) : [];
     const svgs = r.archivos.filter((a) => a.ruta.startsWith("svg/"));
     const vectoriales = r.archivos.filter((a) => a.ruta.startsWith("svg_vectorial/"));
+    const porCapas = r.archivos.filter((a) => a.ruta.startsWith("svg_capas/"));
     const pdfs = r.archivos.filter((a) => a.ruta.startsWith("instrucciones/"));
     $("#resumen").textContent = resumen;
     $("#avisos").innerHTML = avisos.length
@@ -433,10 +438,14 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
           'stroke-width:1.3px}</style>')
         .replace('<g id="grabado"', '<g id="grabado" opacity="0.3"')], { type: "image/svg+xml" }));
       urls.push(vista);
-      const vec = vectoriales.find((v) => v.ruta.endsWith("/" + nombre));
+      // las otras versiones del mismo tablero, con su sufijo para no confundirlas al descargarlas
+      const otras = [[vectoriales, "vectorial"], [porCapas, "capas"]].map(([lista, sufijo]) => {
+        const v = lista.find((x) => x.ruta.endsWith("/" + nombre));
+        return v ? " · " + enlaceDescarga(v.datos, nombre.replace(/\.svg$/, `_${sufijo}.svg`), "image/svg+xml", sufijo, "") : "";
+      }).join("");
       return `<figure><a href="${u}" target="_blank" rel="noopener"><img src="${vista}" alt="${nombre}"></a>
         <figcaption><b>${nombre}</b> · ${mb(a.datos.byteLength)} MB<br>
-        <a href="${u}" download="${nombre}">Descargar SVG</a>${vec ? " · " + enlaceDescarga(vec.datos, nombre.replace(/\.svg$/, "_vectorial.svg"), "image/svg+xml", "vectorial", "") : ""}
+        <a href="${u}" download="${nombre}">Descargar SVG</a>${otras}
         </figcaption></figure>`;
     }).join("");
     $("#resultado").hidden = false;

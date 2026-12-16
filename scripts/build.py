@@ -8,9 +8,10 @@ Pasos (cada uno es un script independiente que se puede lanzar suelto):
                Con caché: solo rehace los elementos (y pasos) cuyo modelo o scripts han
                cambiado; el vídeo de cada elemento, solo si cambia lo que se ve en él
   corte        python3     cortar.py del pedido completo (pedidos/completo.txt): nesting y
-                           SVG → out/svg (grabado en bitmap) y out/svg_vectorial (en
-                           vectores); copia las instrucciones y los tutoriales de cada
-                           elemento a out/pdf y sus vídeos a out/video; compone
+                           SVG → out/svg (grabado en bitmap), out/svg_vectorial (en
+                           vectores) y out/svg_capas (por capas, para Rhino); copia las
+                           instrucciones y los tutoriales de cada elemento a out/pdf y
+                           sus vídeos a out/video; compone
                            out/manifest.json y out/piezas con la escena (castillo y, a su
                            izquierda, los demás elementos)
   web          python3     web estática → out/web (publicar: scripts/publicar_web.py)

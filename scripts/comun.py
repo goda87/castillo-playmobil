@@ -72,7 +72,8 @@ def clave_numero(n):
 
 # Opciones del corte en un pedido (una por línea, `opción valor`). `madera` y `tablero` pueden ir
 # varias veces (una madera por grosor, los tableros que haya de cada uno): quedan en una lista.
-OPCIONES_PEDIDO = ("madera", "tablero", "margen", "separacion", "juego", "corte_comun", "vectorial", "nombre")
+OPCIONES_PEDIDO = ("madera", "tablero", "margen", "separacion", "juego", "corte_comun", "vectorial", "capas",
+                   "nombre")
 OPCIONES_REPETIBLES = ("madera", "tablero")
 # Opciones que ya no existen: ahora van en la madera y los tableros de cada grosor.
 OPCIONES_RETIRADAS = {"hoja": "tablero 900x600 (para todos) o tablero 3: 600x600",
@@ -119,6 +120,7 @@ def leer_pedido(lineas, opciones=None):
 DIR_PIEZAS = os.path.join(OUT, "piezas")
 DIR_SVG = os.path.join(OUT, "svg")
 DIR_SVG_VECTORIAL = os.path.join(OUT, "svg_vectorial")  # los mismos SVG con el grabado en vectores
+DIR_SVG_CAPAS = os.path.join(OUT, "svg_capas")  # los mismos por capas, para Rhino (svg_capas.py)
 DIR_PDF = os.path.join(OUT, "pdf")
 DIR_VIDEO = os.path.join(OUT, "video")
 DIR_TMP = os.path.join(OUT, "tmp")
@@ -419,6 +421,7 @@ SEPARACION_MINIMA = 5.0
 COLOR_CORTE = "#FF0000"
 COLOR_MARCADO = "#0000FF"
 COLOR_GRABADO = "#000000"
+COLOR_AREA = "#FFFFFF"     # contorno del tablero en svg_capas/: para alinear, no se corta
 
 
 def asegurar_dirs():
