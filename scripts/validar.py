@@ -879,7 +879,7 @@ def validar_web(inf, man):
     inf.check(not distintas, f"web: descargas al día ({len(copias)} ficheros)",
               f"web: descargas desactualizadas: {', '.join(distintas)}")
     with open(os.path.join(web, "index.html"), encoding="utf-8") as f:
-        inf.check('src="media/portada.webp"' in f.read(), "web: portada con la imagen fija",
+        inf.check('src="media/portada.webp?v=' in f.read(), "web: portada con la imagen fija",
                   "web: falta la imagen fija en la portada")
     # El hosting admite 50 MB: el vídeo de la animación no se sube (sí los de la galería)
     videos = sorted(os.path.relpath(os.path.join(raiz, f), web)

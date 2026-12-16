@@ -104,12 +104,15 @@ def escribir(rel, contenido):
         f.write(contenido)
 
 
+# Imágenes y vídeos van enlazados con con_version: el servidor no dice cuánto guardarlos y,
+# sin versión, el navegador puede seguir enseñando el render de un modelo viejo.
+
 def imagen_webp(origen, rel, ancho, calidad=82):
     destino = ruta_web(rel)
     if not actualizado(origen, destino):
         ffmpeg("-i", origen, "-frames:v", "1", "-vf", f"scale='min({ancho},iw)':-1",
                "-c:v", "libwebp", "-quality", str(calidad), destino)
-    return rel
+    return con_version(rel)
 
 
 def video_mp4(origen, rel):
@@ -119,7 +122,7 @@ def video_mp4(origen, rel):
         ffmpeg("-i", origen, "-vf", f"scale=-2:'min({ALTO_VIDEO_MAX},ih)'", "-c:v", "libx264",
                "-preset", "slow", "-crf", "24", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
                "-movflags", "+faststart", destino)
-    return rel
+    return con_version(rel)
 
 
 def fotograma(origen, rel, ancho):
@@ -131,7 +134,7 @@ def fotograma(origen, rel, ancho):
                    "-c:v", "libwebp", "-quality", "80", destino)
             if os.path.exists(destino) and os.path.getsize(destino):
                 break
-    return rel
+    return con_version(rel)
 
 
 def slug(nombre):

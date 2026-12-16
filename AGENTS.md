@@ -1262,6 +1262,11 @@ Reglas:
 - Todo lo de `out/web/` se genera; los textos fijos se editan en `web/`.
   Lo que ya no se genera (fotos borradas, tableros que desaparecen) se
   borra de `out/web/` en cada build.
+- El servidor no dice cuánto guardar los ficheros en la caché del
+  navegador: hoja de estilo, `cortar.js`, los `.zip` del corte y todas las
+  imágenes y vídeos (renders de los elementos y de los pasos, portada,
+  galería) se enlazan con `?v=<huella>` (`web.con_version`), así un render
+  nuevo no se queda escondido detrás del viejo.
 - `validar.py` comprueba que están las cuatro páginas, que no hay enlaces
   locales rotos, que las descargas (los PDF de instrucciones) son idénticas
   a las del build, que no se sube ningún vídeo de la animación y que la web
