@@ -100,7 +100,8 @@ scripts/
   blender_escena.py     escena común de Blender (materiales, piezas, cámara)
   tutorial_datos.py     (freecadcmd, lo lanza tutorial.py) datos y figuras del tutorial de un modelo
   web.py                paso web: web estática del proyecto (python3 + ffmpeg), con cortar.html
-  publicar_web.py       sube out/web al servidor FTP (a mano, no es un paso del build)
+  publicar_web.py       sube out/web al servidor FTP y, con --pages, a GitHub Pages (a mano, no es un paso
+                        del build)
   quitar_gps.py         quita el GPS del EXIF de las fotos sin tocar nada más (a mano; validar lo comprueba)
   plantilla_piedras.py  plantillas A4 para dibujar a mano piedras, madera y suelos → in/ (tarea 8, a mano)
   leer_piedras.py       lee las fotos de la plantilla → out/piedras/ (tarea 8, a mano)
@@ -1293,6 +1294,13 @@ Reglas:
   con la cuota del hosting, si la web cambia mucho, la vieja y la nueva no
   caben a la vez (el FTP corta con `451 Input/output error`). La carpeta
   FTP `/web` es la raíz de goda87.com (`https://goda87.com/cortar.html`).
+- **GitHub Pages**: `publicar_web.py --pages` (o `pages = si` en
+  `web/publicar.ini`) publica además en la rama `gh-pages` del remoto
+  `origin` (`https://goda87.github.io/castillo-playmobil/`); `--solo-pages`,
+  sin FTP. La rama es un solo commit sin historia con `out/web` y un
+  `.nojekyll`, subido con `--force-with-lease`, así el repositorio no crece
+  con cada publicación. Lleva siempre los PDF (Pages no tiene la cuota del
+  hosting). `--simular` dice qué ficheros cambian.
 - Los PDF de instrucciones son opcionales al publicar: `--sin-pdf`
   (o `pdf = no` en `web/publicar.ini`) no los sube y quita de las páginas
   subidas todo lo

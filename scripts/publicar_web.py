@@ -22,12 +22,22 @@ secrets/ftp.ini (carpeta ignorada por git; claves `usuario` y `clave` en
 la sección [ftp]), de CASTILLO_FTP_USUARIO / CASTILLO_FTP_CLAVE, de
 ~/.netrc o se piden por teclado.
 
+GitHub Pages (--pages, o `pages = si` en web/publicar.ini): además, la
+rama gh-pages del remoto origin pasa a ser un solo commit, sin historia,
+con out/web y un .nojekyll; se sube con push --force-with-lease (si otro la
+ha cambiado desde que se leyó, falla en vez de pisarla). Sin historia, el
+repositorio no crece con cada publicación. Pages lleva siempre los PDF: no
+tiene la cuota del hosting. --solo-pages no toca el FTP (no hace falta su
+configuración).
+
 Uso:
   python3 scripts/publicar_web.py             sube los cambios
   python3 scripts/publicar_web.py --simular   muestra qué haría, sin conectar
   python3 scripts/publicar_web.py --sin-pdf   sin los PDF de instrucciones:
                                               no se suben (se borran si se subieron
                                               antes) y se quitan sus enlaces
+  python3 scripts/publicar_web.py --pages     FTP y GitHub Pages
+  python3 scripts/publicar_web.py --solo-pages
 """
 
 import argparse
@@ -40,7 +50,9 @@ import netrc
 import os
 import posixpath
 import re
+import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import comun  # noqa: E402
@@ -50,6 +62,8 @@ ESTADO = os.path.join(comun.DIR_TMP, "web_publicado.json")
 RE_PDFS = re.compile(r"^descargas/instrucciones-[\w-]+\.pdf$")
 MARCAS_PDF = re.compile(rb"<!--pdf-->.*?<!--/pdf-->", re.S)
 SECRETOS = os.path.join(comun.RAIZ, "secrets", "ftp.ini")
+PAGES_REMOTO = "origin"
+PAGES_RAMA = "gh-pages"
 
 
 def leer_ini(ruta):
@@ -79,10 +93,15 @@ def configuracion():
     ap.add_argument("--sin-pdf", dest="pdf", action="store_false", help=argparse.SUPPRESS)
     ap.add_argument("--simular", action="store_true", help="no conecta; lista lo que subiría")
     ap.add_argument("--todo", action="store_true", help="sube todo aunque no haya cambiado")
+    pages = (valor("pages", "CASTILLO_PAGES") or "no").lower() in {"1", "si", "sí", "true", "yes"}
+    ap.add_argument("--pages", action=argparse.BooleanOptionalAction, default=pages,
+                    help=f"publica también en GitHub Pages (rama {PAGES_RAMA} de {PAGES_REMOTO})")
+    ap.add_argument("--solo-pages", action="store_true", help="solo GitHub Pages, sin FTP")
     op = ap.parse_args()
+    op.pages = op.pages or op.solo_pages
     op.clave = os.environ.get("CASTILLO_FTP_CLAVE") or secretos.get("clave")
-    if not op.host:
-        ap.error("falta el servidor: --host, CASTILLO_FTP_HOST o web/publicar.ini")
+    if not op.host and not op.solo_pages:
+        ap.error("falta el servidor: --host, CASTILLO_FTP_HOST o web/publicar.ini (o --solo-pages)")
     return op
 
 
@@ -135,10 +154,82 @@ def crear_dirs(ftp, base, rel, hechos):
         hechos.add(actual)
 
 
+def git(*args, entrada=None, env=None):
+    r = subprocess.run(["git", "-C", comun.RAIZ, *args], input=entrada, env=env,
+                       capture_output=True, check=False, text=isinstance(entrada, str) or entrada is None)
+    salida, error = (x if isinstance(x, str) else x.decode(errors="replace") for x in (r.stdout, r.stderr))
+    if r.returncode:
+        raise SystemExit(f"git {' '.join(args)} falló: {error.strip() or r.returncode}")
+    return salida.strip()
+
+
+def arbol_pages():
+    """Árbol de git con out/web (las páginas con los PDF) y un .nojekyll."""
+    locales = sorted(ficheros_locales(True))
+    crudos = [r for r in locales if not r.endswith(".html")]
+    shas = dict(zip(crudos, git("hash-object", "-w", "--stdin-paths",
+                                entrada="\n".join(os.path.join(comun.DIR_WEB, r) for r in crudos)).split()))
+    for r in locales:
+        if r.endswith(".html"):
+            shas[r] = git("hash-object", "-w", "--stdin", entrada=contenido(r, True))
+    shas[".nojekyll"] = git("hash-object", "-w", "--stdin", entrada=b"")
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {**os.environ, "GIT_INDEX_FILE": os.path.join(tmp, "index")}
+        git("update-index", "--add", "--index-info", env=env,
+            entrada="".join(f"100644 {s}\t{r}\n" for r, s in sorted(shas.items())))
+        return git("write-tree", env=env), len(shas)
+
+
+def url_pages():
+    m = re.search(r"github\.com[:/]([^/]+)/(.+?)(?:\.git)?/?$", git("remote", "get-url", PAGES_REMOTO))
+    if not m:
+        return None
+    usuario, repo = m.groups()
+    return f"https://{usuario.lower()}.github.io/" + ("" if repo.lower() == f"{usuario.lower()}.github.io" else f"{repo}/")
+
+
+def publicar_pages(op):
+    remoto = git("ls-remote", "--heads", PAGES_REMOTO, PAGES_RAMA).split("\t")[0]
+    anterior = None
+    if remoto:
+        git("fetch", "-q", PAGES_REMOTO, f"+refs/heads/{PAGES_RAMA}:refs/remotes/{PAGES_REMOTO}/{PAGES_RAMA}")
+        anterior = git("rev-parse", f"{remoto}^{{tree}}")
+    arbol, n = arbol_pages()
+    destino = f"GitHub Pages ({PAGES_REMOTO}/{PAGES_RAMA})"
+    if arbol == anterior:
+        print(f"{destino}: sin cambios ({n} ficheros)")
+        return
+    if anterior:
+        cambios = git("diff-tree", "-r", "--name-status", anterior, arbol).splitlines()
+        cuenta = {k: sum(1 for c in cambios if c.startswith(k)) for k in "AMD"}
+        print(f"{destino}: {cuenta['A']} ficheros nuevos, {cuenta['M']} cambiados, {cuenta['D']} borrados")
+        if op.simular:
+            for c in cambios:
+                print("  ", c.replace("\t", " "))
+    else:
+        print(f"{destino}: la rama no existe, se crea con {n} ficheros")
+    if op.simular:
+        return
+    version = git("describe", "--always", "--dirty")
+    commit = git("commit-tree", arbol, "-m", f"Web generada ({version})")
+    git("update-ref", f"refs/heads/{PAGES_RAMA}", commit)
+    git("push", "-q", f"--force-with-lease={PAGES_RAMA}:{remoto}", PAGES_REMOTO,
+        f"{commit}:refs/heads/{PAGES_RAMA}")
+    print(f"✓ Web publicada en {destino}: {url_pages() or ''} (GitHub tarda un minuto en servirla)")
+
+
 def main():
     op = configuracion()
     if not os.path.exists(os.path.join(comun.DIR_WEB, "index.html")):
         raise SystemExit("No hay web generada: python3 scripts/build.py --solo web")
+    if not op.solo_pages:
+        publicar_ftp(op)
+    if op.pages:
+        publicar_pages(op)
+    return 0
+
+
+def publicar_ftp(op):
     clave_estado = f"{op.host}:{op.dir}"
     estado = comun.leer_json(ESTADO) if os.path.exists(ESTADO) else {}
     anterior = {} if op.todo else estado.get(clave_estado, {})
@@ -155,9 +246,9 @@ def main():
             print("  subir ", r)
         for r in borrar:
             print("  borrar", r)
-        return 0
+        return
     if not subir and not borrar:
-        return 0
+        return
 
     usuario, clave = credenciales(op)
     ftp = ftplib.FTP_TLS(op.host, timeout=60) if op.tls else ftplib.FTP(op.host, timeout=60)
@@ -189,7 +280,6 @@ def main():
         except (ftplib.Error, OSError):
             ftp.close()
     print(f"✓ Web publicada en {op.host}{op.dir}")
-    return 0
 
 
 if __name__ == "__main__":
