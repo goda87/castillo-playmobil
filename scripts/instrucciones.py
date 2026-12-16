@@ -336,11 +336,14 @@ def main():
             f"{', '.join(dos_caras)} llevan madera grabada por las dos caras. Los tableros donde vayan "
             "tienen además un fichero *_caraB.svg y se pasan dos veces por el láser:",
             "1.ª pasada: pon el tablero BOCA ABAJO contra la esquina de referencia y lanza su "
-            "fichero *_caraB.svg: graba la cara de atrás y corta 3 agujeros pequeños.",
+            "fichero *_caraB.svg: graba la cara de atrás.",
             "2.ª pasada: dale la vuelta de izquierda a derecha, como una página, contra la misma "
-            "esquina. Comprueba con el puntero que los agujeros caen en los círculos verdes de la "
-            "capa «registro» del SVG normal (esa capa no se corta ni se graba) y lanza el SVG "
-            "normal: graba la cara de arriba y corta.",
+            "esquina, y lanza el SVG normal: graba la cara de arriba y corta. El tablero tiene que "
+            "medir justo lo que dice el SVG: si es más ancho o más estrecho, la cara de atrás queda "
+            "corrida esa diferencia.",
+            "Si el corte lleva registro (para láseres con cámara o puntero), la 1.ª pasada corta "
+            "también 3 agujeros pequeños: antes de la 2.ª, comprueba que caen en los círculos "
+            "verdes de la capa «registro» del SVG normal (esa capa no se corta ni se graba).",
         ]))
     subs = man["montaje"]["subconjuntos"]
     if subs:

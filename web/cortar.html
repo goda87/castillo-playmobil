@@ -32,6 +32,13 @@ juegos separados por comas (p. ej. <code>0, 0.05, 0.1, 0.15</code>) el pedido se
 cada copia lleva su juego grabado debajo (J0.05); vacío, se corta normal.</p>
 </fieldset>
 <fieldset class="bloque"><legend>Ficheros <span class="en">Files</span></legend>
+<label class="casilla"><input type="checkbox" id="con-registro"> Agujeros y marcas de registro de la
+cara B, para comprobar con la cámara o el puntero del láser que el tablero volteado está en su sitio</label>
+<p class="ayuda">Solo cambia los tableros con piezas grabadas por las dos caras, que se pasan dos veces:
+primero su <code>*_caraB.svg</code> con el tablero boca abajo y después, volteado de izquierda a derecha
+contra la misma esquina, el SVG normal. Con registro, la primera pasada corta además 3 agujeros de 3 mm
+y el SVG normal lleva círculos verdes donde deben caer (capa «registro»: desactívala en el programa del
+láser, no se corta). Sin registro, la primera pasada solo graba.</p>
 <label class="casilla"><input type="checkbox" id="capas" checked> Versión por capas para Rhino: cada
 cosa en su capa (corte en rojo; grabado en negro, con la trama en vectores y los números; y el
 contorno del tablero en blanco, para alinear con el cabezal)</label>

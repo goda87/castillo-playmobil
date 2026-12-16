@@ -72,8 +72,8 @@ def clave_numero(n):
 
 # Opciones del corte en un pedido (una por línea, `opción valor`). `madera` y `tablero` pueden ir
 # varias veces (una madera por grosor, los tableros que haya de cada uno): quedan en una lista.
-OPCIONES_PEDIDO = ("madera", "tablero", "margen", "separacion", "juego", "corte_comun", "vectorial", "capas",
-                   "nombre")
+OPCIONES_PEDIDO = ("madera", "tablero", "margen", "separacion", "juego", "corte_comun", "registro", "vectorial",
+                   "capas", "nombre")
 OPCIONES_REPETIBLES = ("madera", "tablero")
 # Opciones que ya no existen: ahora van en la madera y los tableros de cada grosor.
 OPCIONES_RETIRADAS = {"hoja": "tablero 900x600 (para todos) o tablero 3: 600x600",
@@ -269,7 +269,8 @@ def leer_corte_comun(texto, base, elementos=None):
 
 def leer_laser(ruta=None):
     """Parámetros del corte de laser.ini: Kerf, Juego, AnchoHoja, AltoHoja, MargenHoja,
-    SeparacionPiezas, CorteComun ({elemento: "no" | "parejas" | "racimos"}) y Maderas
+    SeparacionPiezas, Registro (bool: agujeros y marcas de registro de la cara B, para una
+    cortadora con cámara o puntero), CorteComun ({elemento: "no" | "parejas" | "racimos"}) y Maderas
     ({"3": {real, kerf, juego, tableros: [{ancho, alto, cantidad}]}}, lo que dicen sus
     secciones [madera 3] y [tablero 3 …], en su orden; ver madera_de)."""
     import configparser
@@ -293,6 +294,10 @@ def leer_laser(ruta=None):
         raise SystemExit(f"{nombre_ini}: kerf {p['Kerf']:g} fuera de 0–{KERF_MAX:g} mm")
     if not 0 <= p["Juego"] <= JUEGO_MAX:
         raise SystemExit(f"{nombre_ini}: juego {p['Juego']:g} fuera de 0–{JUEGO_MAX:g} mm")
+    try:
+        p["Registro"] = si_no(ini.get("corte", "registro", fallback="sí"), "[corte] registro = ")
+    except ValueError as e:
+        raise SystemExit(f"{nombre_ini}: {e}")
     p["Maderas"] = {}
     for seccion in ini.sections():
         # [madera 3]; [tablero 3], [tablero 3 retal]… (un tablero cada una; detrás del grosor,

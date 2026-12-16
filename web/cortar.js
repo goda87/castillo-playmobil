@@ -190,6 +190,7 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
     ponerMaderas(datos.maderas);
     $("#margen").value = l.MargenHoja;
     $("#separacion").value = l.SeparacionPiezas;
+    $("#con-registro").checked = l.Registro;
     $("#prueba").value = "";
     $("#nombre").value = "";
     for (const el of datos.elementos) {
@@ -264,6 +265,8 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
     }
     if (+$("#margen").value !== l.MargenHoja) lineas.push(`margen ${num($("#margen").value)}`);
     if (+$("#separacion").value !== l.SeparacionPiezas) lineas.push(`separacion ${num($("#separacion").value)}`);
+    const registro = $("#con-registro").checked;
+    if (registro !== l.Registro) lineas.push(`registro ${registro ? "sí" : "no"}`);
     const juego = prueba ? valoresLista($("#prueba").value).map(num) : [];
     const propios = prueba ? [] : datos.elementos
       .map((el) => [el.nombre, document.querySelector(`[data-juego="${el.nombre}"]`).value.trim()])
@@ -330,9 +333,11 @@ json.dumps({k: v for k, v in _r.items() if k != "zip"})`);
       const campo = document.querySelector(`[data-juego="${nombre}"]`);
       if (campo) campo.value = num(v);
     }
+    const si = (v) => !/^(no|n|false|0)$/i.test(v.trim());
     for (const clave of ["vectorial", "capas"]) {
-      if (o[clave] !== undefined) $("#" + clave).checked = !/^(no|n|false|0)$/i.test(o[clave].trim());
+      if (o[clave] !== undefined) $("#" + clave).checked = si(o[clave]);
     }
+    if (o.registro !== undefined) $("#con-registro").checked = si(o.registro);
     for (const [nombre, modo] of Object.entries(r.modos || {})) {
       const sel = document.querySelector(`[data-modo="${nombre}"]`);
       if (sel && !sel.disabled) sel.value = modo;

@@ -27,6 +27,9 @@ Un pedido (pedidos/*.txt, el formulario de cortar.html) lleva una línea
                                          copia va junta con su juego grabado debajo (J0.05)
   corte_comun racimos                    bordes compartidos: racimos, parejas o no,
                                          para todo o por elemento (abrevadero=no, …)
+  registro no                            sin los agujeros de registro de la cara B ni sus
+                                         marcas verdes (para una cortadora sin cámara ni
+                                         puntero; por defecto, el de laser.ini)
   vectorial sí                           copia con el grabado en vectores
   capas sí                               copia por capas para Rhino (svg_capas.py): contorno
                                          del tablero (blanco, para alinear), grabado (trama
@@ -332,6 +335,11 @@ def parametros(despieces, opciones, avisos):
         p["MargenHoja"] = numero(opciones, "margen")
     if opciones.get("separacion"):
         p["SeparacionPiezas"] = numero(opciones, "separacion")
+    if opciones.get("registro"):
+        try:
+            p["Registro"] = comun.si_no(opciones["registro"], "registro ")
+        except ValueError as e:
+            raise SystemExit(str(e))
     if p["SeparacionPiezas"] < comun.SEPARACION_MINIMA:
         avisos.append(f"SeparacionPiezas = {p['SeparacionPiezas']:g} mm; se usa el mínimo de "
                       f"{comun.SEPARACION_MINIMA:g} mm")
@@ -779,7 +787,9 @@ def escribir_resumen(ruta, pedido, p, hojas, piezas, comprados, avisos, carpeta,
                 lineas.append(f"    {e} ({modo}): ninguno (no caben en el tablero)")
         lineas.append("")
     for h in hojas:
-        lineas.append(f"{h['archivo']}" + (f" (+ {h['cara_b']}, primera pasada boca abajo)" if h.get("cara_b") else "")
+        lineas.append(f"{h['archivo']}" + (f" (+ {h['cara_b']}, primera pasada boca abajo"
+                                            + (", con 3 agujeros de registro" if h.get("registro") else "") + ")"
+                                            if h.get("cara_b") else "")
                       + f": {len(h['piezas'])} piezas, {h['longitud_corte'] / 1000:.1f} m de corte, "
                       f"{100 * h['ocupacion']:.0f} % ocupado")
         cuenta = {}
@@ -1047,6 +1057,32 @@ def tableros_video(elemento, salida):
         print("AVISO:", a)
 
 
+_RE_CAPA_REGISTRO = re.compile(r'<g id="registro".*?</g>\n', re.S)
+_RE_AGUJERO_REGISTRO = re.compile(r'<circle data-capa="corte" data-tipo="registro"[^>]*/>\n')
+
+
+def quitar_registro(hojas, carpetas):
+    """Sin registro (opción `registro no`): quita de los SVG de `carpetas` los agujeros de la
+    cara B (su capa de corte queda vacía: la primera pasada solo graba) y la capa `registro`
+    de los SVG normales, y `registro` de las hojas.
+
+    Los pone grabado.capas_hojas; se quitan aquí y no allí porque grabado.py está en la
+    huella del despiece (cambiarlo rehace el grabado, los renders y los vídeos de todos los
+    elementos) y esto es del corte."""
+    for h in hojas:
+        if not h.pop("registro", None):
+            continue
+        for d in carpetas:
+            for archivo, patron in ((h["archivo"], _RE_CAPA_REGISTRO), (h["cara_b"], _RE_AGUJERO_REGISTRO)):
+                ruta = os.path.join(d, archivo)
+                with open(ruta, encoding="utf-8") as f:
+                    svg, n = patron.subn("", f.read())
+                if not n:
+                    raise SystemExit(f"{os.path.relpath(ruta, comun.RAIZ)}: no tiene el registro de la cara B")
+                with open(ruta, "w", encoding="utf-8") as f:
+                    f.write(svg)
+
+
 def ejecutar(pedido, opciones, salida, comprobar=True, documentacion=False):
     """Corta `pedido` ([(elemento, cantidad)]) con `opciones` (las de un pedido) en `salida`.
 
@@ -1099,6 +1135,8 @@ def ejecutar(pedido, opciones, salida, comprobar=True, documentacion=False):
         trazos.update(man["trazos"])
     resumen_grabado = grabado.capas_hojas(hojas, piezas, p, dir_svg, dir_vec if vectorial else None,
                                           trazos, avisos)
+    if not p["Registro"]:
+        quitar_registro(hojas, [dir_svg] + ([dir_vec] if vectorial else []))
     if capas:
         resumen_grabado["capas"] = svg_capas.escribir(hojas, piezas, dir_svg, dir_capas, trazos)
 

@@ -589,8 +589,10 @@ def validar_svg_capas(inf, man):
 
 def validar_cara_b(inf, man, svgs):
     """Primera pasada (cara B): su SVG con los agujeros de registro, y las marcas
-    de alineación en el SVG normal justo donde quedan al voltear el tablero."""
+    de alineación en el SVG normal justo donde quedan al voltear el tablero; sin
+    registro (`registro no`), ni agujeros ni marcas."""
     p = man["parametros"]
+    registro = p.get("Registro", True)
     hojas = [h for h in man["hojas"]
              if any(x.get("grabado_imagen_b") and x["hoja"]["archivo"] == h["archivo"] for x in man["piezas"])]
     if not hojas:
@@ -605,6 +607,11 @@ def validar_cara_b(inf, man, svgs):
             rf'<circle data-capa="{capa}"[^>]*cx="([\d.]+)" cy="([\d.]+)"', texto)]
         agujeros = circulos(svgs[h["cara_b"]], "corte")
         marcas = circulos(svgs[h["archivo"]], "registro")
+        if not registro:
+            if agujeros or marcas or h.get("registro"):
+                malos.append(f"{h['archivo']}: {len(agujeros)} agujeros de registro y {len(marcas)} marcas, "
+                             "y el corte es sin registro")
+            continue
         if len(agujeros) < 3 or len(marcas) != len(agujeros):
             malos.append(f"{h['archivo']}: {len(agujeros)} agujeros de registro y {len(marcas)} marcas")
             continue
@@ -621,7 +628,8 @@ def validar_cara_b(inf, man, svgs):
             if not (p["MargenHoja"] <= a <= h["ancho"] - p["MargenHoja"]
                     and p["MargenHoja"] <= b <= h["alto"] - p["MargenHoja"]):
                 malos.append(f"{h['archivo']}: marca de registro fuera del área útil")
-    inf.check(not malos, f"cara B: {len(hojas)} tableros con primera pasada y registro correcto",
+    inf.check(not malos, f"cara B: {len(hojas)} tableros con primera pasada y "
+              + ("registro correcto" if registro else "sin registro (desactivado)"),
               f"cara B: {'; '.join(malos)}")
 
 

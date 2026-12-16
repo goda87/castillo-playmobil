@@ -60,7 +60,7 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 |---|---|
 | `modelos/` | Modelos de FreeCAD (1.1.x), uno por elemento: `castillo.FCStd` (el principal) y `banco`, `mesa`, `silla`, `abrevadero`, `parapeto`, `ariete`, `belen`, `arbol`. Binarios (zip); los cambios se versionan con commits pequeños y descriptivos. |
 | `pedidos/` | Pedidos de corte (`elemento cantidad` por línea, y opciones del corte si hacen falta: `madera 3: real 3.2, kerf 0.15, juego 0.1`, `tablero 3: 600x600, cantidad 2`, `juego 0, 0.05`, `margen`, `separacion`, `corte_comun abrevadero=parejas`, `vectorial no`, `capas no`, `nombre`). `completo.txt` es el que corta y documenta el build; `prueba-juego-silla.txt`, la prueba de encaje. |
-| `laser.ini` | Cortadora y tableros: kerf y juego de las juntas, corte común de cada elemento (racimos, parejas o no), tamaño del tablero, margen y separación; si hace falta, la madera de cada grosor (`[madera 3]`: grosor real, kerf y juego) y sus tableros (`[tablero 3 …]`: medidas y cantidad). Solo los usa el corte (`cortar.py`): cambiarlos no rehace ningún despiece. |
+| `laser.ini` | Cortadora y tableros: kerf y juego de las juntas, corte común de cada elemento (racimos, parejas o no), tamaño del tablero, margen y separación, y si la cara B lleva registro (`registro`, no: nuestra cortadora no tiene cámara ni puntero); si hace falta, la madera de cada grosor (`[madera 3]`: grosor real, kerf y juego) y sus tableros (`[tablero 3 …]`: medidas y cantidad). Solo los usa el corte (`cortar.py`): cambiarlos no rehace ningún despiece. |
 | `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
 | `referencias/` | Imágenes de estilo (ver arriba) y fotos de las plantillas dibujadas a mano (`piedras*/`, `madera*/`, `suelos*/`, tarea 8). |
 | `scripts/` | Build automático (ver «Build»). |
@@ -149,8 +149,8 @@ En local: `python3 -m http.server -d out/web` y abrir
 Un **pedido** (el formulario de `cortar.html` o un fichero de `pedidos/`,
 que la página carga y guarda) lleva elementos (`castillo 1`, `silla 2`) y, si
 hace falta, opciones del corte, una por línea (`madera`, `tablero`,
-`margen`, `separacion`, `juego`, `corte_comun`, `vectorial`, `capas`, `nombre`; por
-defecto, las de `laser.ini`). Lo lee `comun.leer_pedido`.
+`margen`, `separacion`, `juego`, `corte_comun`, `registro`, `vectorial`, `capas`,
+`nombre`; por defecto, las de `laser.ini`). Lo lee `comun.leer_pedido`.
 
 **Madera y tableros**: cada grosor de madera del modelo tiene su madera
 (`madera 3: real 3.2, kerf 0.15, juego 0.1`: lo que mide de verdad, el
@@ -962,13 +962,20 @@ Estado: **implementado** el grabado en los SVG (`scripts/grabado.py`, paso
   su zona (`zona_grabado_b`, sin las vigas, bisagras…) e imagen
   (`out/grabado/<id>_b.png`, sus dibujos en espejo para que se lean desde
   ese lado). Va en `out/svg/<hoja>_caraB.svg`, la **primera pasada**: el
-  tablero boca abajo y todo en espejo (x → `AnchoHoja` − x), con 3
-  agujeros de registro cortados en sitios libres. En la segunda pasada
-  (el SVG normal) el tablero se voltea de izquierda a derecha contra la
-  misma esquina; la capa `registro` (verde, no se corta ni se graba)
-  marca dónde deben caer los agujeros. El PDF lo explica en «Antes de
-  empezar»; `validar.py` comprueba que al voltear los agujeros caen en
-  las marcas, lejos de los cortes y dentro del área útil.
+  tablero boca abajo y todo en espejo (x → `AnchoHoja` − x). En la
+  segunda pasada (el SVG normal) el tablero se voltea de izquierda a
+  derecha contra la misma esquina (tiene que medir lo que dice el SVG: si
+  no, la cara B queda corrida la diferencia). **Registro** (opcional,
+  `registro` en `[corte]` de `laser.ini` o en el pedido; casilla en
+  `cortar.html`), para cortadoras con cámara o puntero: la primera pasada
+  corta además 3 agujeros de registro en sitios libres y la capa
+  `registro` del SVG normal (verde, no se corta ni se graba) marca dónde
+  deben caer. Los pone `grabado.capas_hojas` y, sin registro, los quita
+  `cortar.quitar_registro` (no `grabado.py`: está en la huella del
+  despiece; la cara B se queda con su capa de corte vacía). El PDF lo
+  explica en «Antes de empezar»; `validar.py` comprueba que al voltear
+  los agujeros caen en las marcas, lejos de los cortes y dentro del área
+  útil (sin registro, que no hay ni agujeros ni marcas).
 - Blender: la cara de abajo de esas piezas lleva su imagen B del atlas.
 
 **Suelos**, también dibujados a mano, siempre por la cara de arriba (la
@@ -1222,7 +1229,8 @@ subtítulos en inglés, como el PDF):
 - **Cortar** (`cortar.html`): configurar un pedido (cantidad, juego y corte
   común de cada elemento; la madera de cada grosor, con su grosor real,
   kerf y juego, y su lista de tableros con medidas y cantidad; prueba de
-  encaje con varios juegos; margen y separación,
+  encaje con varios juegos; margen y separación; registro de la cara B
+  (por defecto, el de `laser.ini`);
   versiones por capas para Rhino (marcada por defecto) y vectorial, e
   instrucciones), cortarlo y descargar los SVG (cada uno,
   con vista previa, o todo en un `.zip` con `resumen.txt`, `corte.json`, el
