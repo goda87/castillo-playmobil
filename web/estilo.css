@@ -96,6 +96,10 @@ summary { cursor: pointer; font-weight: bold; color: var(--madera); }
   min-width: 2.2rem; text-align: center; text-decoration: none; font-size: 0.85rem;
   border: 1px solid var(--borde); border-radius: 4px; padding: 0.15rem 0.3rem; background: var(--tarjeta);
 }
+/* instrucciones: un elemento cada vez (lo elige el script de la página) */
+.elementos a { font-size: 0.95rem; padding: 0.3rem 0.8rem; }
+.elementos a[aria-current] { background: var(--acento); border-color: var(--acento); color: #fff; }
+.montaje[hidden] { display: none; }
 .pasos { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 1.2rem; }
 .paso { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 8px; padding: 1rem; scroll-margin-top: 1rem; }
 .paso header { display: flex; gap: 0.8rem; align-items: flex-start; }

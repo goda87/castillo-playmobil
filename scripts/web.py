@@ -11,7 +11,8 @@ http, p. ej. python3 -m http.server -d out/web):
   instrucciones.html  descargas (un PDF de instrucciones por elemento) y los
                       pasos de montaje de cada elemento
                       con las mismas imágenes y textos que su PDF (salen de su
-                      despiece, out/elementos/<elemento>/)
+                      despiece, out/elementos/<elemento>/); se ven los de un
+                      elemento cada vez, el elegido arriba (SCRIPT_MONTAJE)
   galeria.html        fotos y vídeos del montaje real (web/galeria/)
   cortar.html         configurar un pedido (elementos, tablero, kerf, juego, corte
                       común), cortarlo y descargar los SVG: todo en el navegador.
@@ -173,6 +174,31 @@ def pagina(activa, titulo, cuerpo, pie, antes_main=""):
 </body>
 </html>
 """
+
+
+# Instrucciones: solo se ven los pasos del elemento elegido (el del enlace #montaje-… o
+# #paso-…; si no, el primero). Sin JavaScript se ven todos.
+SCRIPT_MONTAJE = """<script>
+(() => {
+  const secciones = [...document.querySelectorAll(".montaje")];
+  const pestanas = [...document.querySelectorAll(".elementos a")];
+  function mostrar() {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const destino = id ? document.getElementById(id) : null;
+    const dentro = destino && destino.closest(".montaje");
+    const elegida = dentro || secciones[0];
+    for (const s of secciones) s.hidden = s !== elegida;
+    for (const a of pestanas) {
+      if (a.getAttribute("href") === "#" + elegida.id) a.setAttribute("aria-current", "true");
+      else a.removeAttribute("aria-current");
+    }
+    // el navegador no puede ir a un ancla que estaba escondida: se va ahora
+    if (dentro) destino.scrollIntoView();
+  }
+  addEventListener("hashchange", mostrar);
+  mostrar();
+})();
+</script>"""
 
 
 def encabezado(es, en, ancla=""):
@@ -442,9 +468,10 @@ def main():
                          for p in man_e["montaje"]["pasos"])
         indice_elementos.append(f'<a href="#montaje-{elemento}">{escape(info["titulo"])}</a>')
         secciones_pasos.append(
-            encabezado(info["titulo"], info["titulo_en"], f"montaje-{elemento}")
+            f'<section class="montaje" id="montaje-{elemento}">'
+            + encabezado(info["titulo"], info["titulo_en"])
             + f'<nav class="indice-pasos" aria-label="Pasos de {escape(info["titulo"])}">{indice}</nav>'
-            + f'<div class="pasos">{"".join(bloques)}</div>')
+            + f'<div class="pasos">{"".join(bloques)}</div></section>')
     botones_pdf = "".join(
         f'<a class="boton" href="descargas/{os.path.basename(pdf)}" download>{escape(comun.ELEMENTOS[e]["titulo"])} '
         f"(PDF, {paginas} págs., {tam_legible(pdf)})</a>" for e, pdf, paginas in pdfs)
@@ -465,8 +492,8 @@ def main():
         "<li>Prueba cada encaje en seco antes de encolar; las piezas nuevas de cada paso salen en "
         "naranja con la dirección en la que entran.</li></ul>"
         + encabezado("Montaje paso a paso", "Step-by-step assembly", "pasos")
-        + f'<nav class="indice-pasos" aria-label="Elementos">{"".join(indice_elementos)}</nav>'
-        + "".join(secciones_pasos))
+        + f'<nav class="indice-pasos elementos" aria-label="Elementos">{"".join(indice_elementos)}</nav>'
+        + "".join(secciones_pasos) + SCRIPT_MONTAJE)
     escribir("instrucciones.html", pagina("instrucciones.html", f"Instrucciones · {TITULO}", cuerpo, pie))
 
     # --- Cortar un pedido (en el navegador) ---

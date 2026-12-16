@@ -1215,7 +1215,11 @@ subtítulos en inglés, como el PDF):
 - **Instrucciones** (`instrucciones.html`): descarga del PDF de cada
   elemento del pedido completo y **todos los pasos de montaje de cada
   elemento**, con las mismas imágenes y textos que su PDF (salen de su
-  despiece; `instrucciones.textos_paso`, compartido). Los SVG de corte no
+  despiece; `instrucciones.textos_paso`, compartido). Se ven los de un
+  elemento cada vez: arriba se elige cuál (castillo, banco…) y los demás
+  se esconden. Lo hace un script de la página (`web.SCRIPT_MONTAJE`) con
+  el ancla: `#montaje-<elemento>` o `#paso-<elemento>-<n>` enseñan ese
+  elemento; sin ancla, el primero; sin JavaScript se ven todos. Los SVG de corte no
   se publican sueltos: salen de `cortar.html`, para cualquier pedido.
 - Los **tutoriales de FreeCAD** (tarea 12) **no se publican**: hubo una
   página `tutorial.html` con la descarga del PDF de cada elemento, sus
