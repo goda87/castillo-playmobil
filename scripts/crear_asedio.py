@@ -31,7 +31,9 @@ Parapeto (mantelete), visto por detrás y de lado (delante, a la izquierda):
   (peine de esquina). Así se encajan a lo largo de X (el planificador solo
   mueve las piezas a lo largo de los ejes); en el panel inclinado unas
   lengüetas del jabalcón entrarían inclinadas. Por encima del jabalcón el
-  tablón del extremo sigue entero y se apoya en él.
+  tablón del extremo sigue entero y se apoya en él. En el tablero, los
+  jabalcones van con la cara de fuera arriba (`CarasArriba`), como el panel
+  con la de delante: así cada uno puede ir en corte común con el panel.
 
 Ariete, visto de frente y de lado:
 
@@ -665,11 +667,15 @@ def anadir_propiedades(obj, parte, p, extra, partes):
     if fabricacion == "Laser":
         valores.update(Grabado=trama is not None, Trama=trama[0] if trama else "Silleria",
                        DosCaras=bool(trama and trama[1]),
-                       CarasGrabado=extra.get("caras", {}).get(parte, []))
+                       CarasGrabado=extra.get("caras", {}).get(parte, []),
+                       CarasArriba=extra.get("arriba", {}).get(parte, []))
     props = list(crear_puertas.PROPIEDADES)
     if fabricacion == "Laser":
         props.append(("App::PropertyVectorList", "CarasGrabado",
                       "Normal de la cara que se graba, una por pieza (vacío: la elige juntas.py)"))
+        props.append(("App::PropertyVectorList", "CarasArriba",
+                      "Sin grabado ni pintura, normal de la cara que va arriba en el tablero, una por "
+                      "pieza (vacío: la interior)"))
     if fabricacion == "Comprado":
         tipo, texto = articulo(parte, p, extra)
         valores.update(Tipo=tipo, Articulo=texto, Direccion=DIRECCIONES[parte],
@@ -704,8 +710,13 @@ def disenar(p, que):
     else:
         panel, jabalcones = parapeto(p, 0)
         formas = {"Panel": [panel], "Jabalcones": jabalcones}
+        xc = panel.BoundBox.Center.x
+        # Los jabalcones, con la cara de fuera arriba en el tablero, como la de delante del panel
+        # (la grabada): con la interior arriba, para encajar su borde con el del panel uno de los
+        # dos tendría que ir boca abajo y no habría corte común.
+        arriba = {"Jabalcones": [V(1 if s.BoundBox.Center.x > xc else -1, 0, 0) for s in jabalcones]}
         extra = {"vuelco": vuelco(formas.values(), p["mesa"]), "alto_parapeto": panel.BoundBox.ZMax - p["mesa"],
-                 "inclinacion": p["Parapeto"]["Inclinacion"]}
+                 "inclinacion": p["Parapeto"]["Inclinacion"], "arriba": arriba}
     return {k: v for k, v in formas.items() if v}, extra
 
 

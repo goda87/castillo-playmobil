@@ -893,7 +893,9 @@ Estado: **implementado** el grabado en los SVG (`scripts/grabado.py`, paso
   rodeados de piezas a ras) y van en el tablero con
   el perfil volteado. Las demás siguen con la cara interior arriba (o la
   pintada, si tienen `Pintura`: las capas del belén, sin espejar; las que
-  se pintan enteras, `PinturaEntera`, con la interior).
+  se pintan enteras, `PinturaEntera`, con la interior; o la que diga la
+  propiedad `CarasArriba`, una normal por pieza: los jabalcones del
+  parapeto, ver tarea 13).
 - **Zona**: `despiece_2d.py` guarda en `zona_grabado` el perfil menos la
   huella de las piezas que tocan la cara grabada (ménsulas, contramarcos,
   suelos…; con `MargenContacto`), encogido `MargenBorde` desde los cortes.
@@ -1353,7 +1355,13 @@ castillos. Se generan desde los VarSets `Parapeto` y `Ariete` de sus modelos
   panel. Antes iban por detrás, con lengüetas que atravesaban el panel: en
   el panel inclinado entrarían inclinadas, y el planificador solo mueve las
   piezas a lo largo de los ejes. Grabado: trama `Tablones` por las dos
-  caras.
+  caras. En el tablero el panel lleva arriba la cara de delante (la
+  grabada de la segunda pasada) y los jabalcones, la de fuera
+  (`CarasArriba`, la pone el script): con la interior arriba, para
+  encajar el borde del jabalcón con el del panel uno de los dos tendría
+  que ir boca abajo y no habría corte común. Así cada jabalcón puede ir en
+  pareja con el panel (el panel solo cabe en una: la otra queda suelta; los
+  tres juntos no, por la inclinación desperdician tablero, `RATIO_CAJA`).
 - **Ariete**: suelo (trama `Tarima`) sobre dos largueros con los ejes
   (varilla comprada Ø5 que gira en los largueros) y 3 ruedas por lado
   (2 discos pegados entre sí y a la varilla, con dos agujeros de adorno;

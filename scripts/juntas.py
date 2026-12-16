@@ -531,8 +531,15 @@ def main():
         entera = bool(pintura) and bool(getattr(obj, "PinturaEntera", False))
         cara_pintada = V(getattr(obj, "CaraPintada", V(0, 0, 1)))
         # Sin grabado, la cara de arriba en el tablero es la interior; la pintada si la hay (la
-        # que se ve: las capas del belén salen sin espejar y con el canto limpio por delante).
+        # que se ve: las capas del belén salen sin espejar y con el canto limpio por delante), o
+        # la de `CarasArriba` si el modelo la da (los jabalcones del parapeto, la de fuera, como
+        # el panel: si no, no casan en corte común).
         arriba = n_grabado if n_grabado is not None else (cara_pintada if pintura and not entera else None)
+        caras_arriba = list(getattr(obj, "CarasArriba", []))
+        if arriba is None and len(caras_arriba) > x["indice"]:
+            arriba = fc_comun.normal_placa(final)
+            if arriba.dot(V(caras_arriba[x["indice"]])) < 0:
+                arriba = -arriba
         pl, n_arriba = fc_comun.marco_local(final, centro, arriba)
         n_int = fc_comun.normal_interior(final, centro)
         local = fc_comun.a_local(final, pl)
