@@ -53,6 +53,7 @@ import itertools
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -695,8 +696,16 @@ def manifiesto_elemento(e):
     return comun.leer_json(os.path.join(comun.dir_elemento(e), "manifest.json"))
 
 
+def programa(nombre, *args):
+    """[nombre, *args] para subprocess. validar.py va en freecadcmd: si es el flatpak de FreeCAD,
+    los programas del sistema que no trae (pdfinfo, pdftotext) se lanzan fuera, con flatpak-spawn."""
+    if shutil.which(nombre) is None and os.path.exists("/.flatpak-info") and shutil.which("flatpak-spawn"):
+        return ["flatpak-spawn", "--host", nombre, *args]
+    return [nombre, *args]
+
+
 def paginas_pdf(ruta):
-    salida = subprocess.run(["pdfinfo", ruta], capture_output=True, text=True).stdout
+    salida = subprocess.run(programa("pdfinfo", ruta), capture_output=True, text=True).stdout
     return int(next(l.split()[-1] for l in salida.splitlines() if l.startswith("Pages:")))
 
 
@@ -783,7 +792,7 @@ def validar_tutorial(inf, man):
         paginas = paginas_pdf(ruta)
         inf.check(paginas == tut.get("paginas"), f"{e}: tutorial con {paginas} páginas",
                   f"{e}: tutorial con {paginas} páginas ≠ manifiesto ({tut.get('paginas')})")
-        texto = subprocess.run(["pdftotext", ruta, "-"], capture_output=True, text=True).stdout
+        texto = subprocess.run(programa("pdftotext", ruta, "-"), capture_output=True, text=True).stdout
         objetos = [o["label"] for c in comun.leer_json(datos)["capitulos"] for o in c["objetos"]]
         faltan = [o for o in objetos if o not in texto]
         inf.check(not faltan, f"{e}: tutorial con sus {len(objetos)} objetos de diseño",
@@ -833,8 +842,8 @@ def validar_videos(inf, man, exigir_video):
                   f"{e}: vídeo con poses clave exactas (≤ 0,01 mm) y sin choques",
                   f"{e}: vídeo con {len(v['errores_pose'])} poses fuera de tolerancia y "
                   f"{len(v['choques_en_vuelo'])} choques")
-        salida = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                                 "-of", "default=nw=1:nk=1", mp4], capture_output=True, text=True).stdout
+        salida = subprocess.run(programa("ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                         "-of", "default=nw=1:nk=1", mp4), capture_output=True, text=True).stdout
         dur = float(salida.strip() or 0)
         inf.check(abs(dur - v["duracion_s"]) < 0.6, f"{e}: vídeo de {dur:.1f} s",
                   f"{e}: vídeo de {dur:.1f} s (se esperaban {v['duracion_s']:.1f} s)")

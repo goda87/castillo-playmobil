@@ -312,7 +312,9 @@ Notas técnicas:
   `"__main__"` en freecadcmd: usar `fc_comun.es_script_principal(__file__)`.
 - Argumentos: `freecadcmd script.py -- args` / `blender -b -P script.py -- args`.
 - `freecadcmd` es un AppImage: si no puede montarlo con FUSE (p. ej. en un
-  sandbox), lanzar con `APPIMAGE_EXTRACT_AND_RUN=1`.
+  sandbox), lanzar con `APPIMAGE_EXTRACT_AND_RUN=1`. Si es el flatpak, los
+  programas del sistema que no trae (`pdfinfo`, `pdftotext`) se lanzan
+  fuera con `flatpak-spawn --host` (`validar.programa`).
 - Blender usa su propio Python (3.14) sin FreeCAD: los scripts de Blender
   solo leen el manifiesto, los STL y los SVG.
 - PDF sin dependencias de Python: páginas SVG → `rsvg-convert` →
