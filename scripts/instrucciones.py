@@ -420,7 +420,9 @@ def main():
         subprocess.run(["gs", "-q", "-sDEVICE=pdfwrite", f"-dPDFSETTINGS={PERFIL_GS}",
                         "-sColorConversionStrategy=RGB", "-dNOPAUSE", "-dBATCH",
                         "-sOutputFile=-", "-"], stdin=entrada, stdout=salida, check=True)
-    man.setdefault("salidas", {})["pdf"] = {"archivo": destino, "paginas": len(paginas)}
+    # ruta relativa a la raíz, como la del tutorial: el manifiesto va en el .zip de cortar.html
+    man.setdefault("salidas", {})["pdf"] = {"archivo": os.path.relpath(destino, comun.RAIZ),
+                                           "paginas": len(paginas)}
     comun.escribir_manifiesto(man)
     print(f"{destino}: {len(paginas)} páginas, {os.path.getsize(destino) / 1e6:.1f} MB")
 

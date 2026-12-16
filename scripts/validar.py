@@ -41,6 +41,10 @@ Comprueba (errores → el build falla; avisos → se informan):
              build, la portada lleva la imagen fija, no se sube ningún vídeo
              de la animación (solo hay MP4 en la galería) y cabe en los 50 MB
              del hosting.
+  Privacidad (el repositorio es público) ninguna foto de referencias/ ni imagen
+             de la web lleva GPS (quitar_gps.py) y la web no lleva rutas
+             locales (las de la carpeta del proyecto o la de casa), tampoco
+             dentro de sus .zip.
 
 Valida el pedido que documenta el build (out/manifest.json, ver cortar.py
 --documentacion), que por defecto tiene todos los elementos.
@@ -56,6 +60,7 @@ import re
 import shutil
 import subprocess
 import sys
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -64,6 +69,7 @@ import cortar  # noqa: E402
 import despiece_2d  # noqa: E402
 import nesting  # noqa: E402
 import fc_comun  # noqa: E402
+import quitar_gps  # noqa: E402
 
 RANGO_TIPO = {"rotulo": 0, "numero": 0, "hueco": 1, "compartido": 2, "exterior": 3}
 
@@ -894,6 +900,42 @@ def validar_web(inf, man):
               f"web: {total / 1e6:.1f} MB, no cabe en el hosting ({CUOTA_WEB / 1e6:.0f} MB)")
 
 
+def validar_privacidad(inf):
+    """El repositorio y la web son públicos: sin GPS en las fotos ni rutas locales en la web."""
+    def ficheros(raiz):
+        for d, _, nombres in os.walk(raiz):
+            for n in sorted(nombres):
+                yield os.path.join(d, n)
+
+    def con_gps(raiz):
+        malas = []
+        for ruta in ficheros(raiz):
+            if ruta.lower().endswith(quitar_gps.EXTENSIONES):
+                with open(ruta, "rb") as f:
+                    if quitar_gps.tiene_gps(f.read()):
+                        malas.append(os.path.relpath(ruta, comun.RAIZ))
+        return malas
+
+    fotos = con_gps(os.path.join(comun.RAIZ, "referencias"))
+    inf.check(not fotos, "privacidad: ninguna foto de referencias/ lleva GPS",
+              f"privacidad: fotos con GPS (python3 scripts/quitar_gps.py <foto>): {', '.join(fotos)}")
+    web = con_gps(comun.DIR_WEB)
+    inf.check(not web, "privacidad: ninguna imagen de la web lleva GPS",
+              f"privacidad: imágenes de la web con GPS: {', '.join(web)}")
+    locales = [r.encode() for r in {comun.RAIZ, os.path.expanduser("~")} if len(r) > 1]
+    con_rutas = []
+    for ruta in ficheros(comun.DIR_WEB):
+        rel = os.path.relpath(ruta, comun.DIR_WEB)
+        if ruta.endswith(".zip"):
+            with zipfile.ZipFile(ruta) as z:
+                con_rutas += [f"{rel}:{n}" for n in z.namelist() if any(x in z.read(n) for x in locales)]
+        elif ruta.endswith((".html", ".js", ".json", ".css", ".txt", ".svg")):
+            with open(ruta, "rb") as f:
+                if any(x in f.read() for x in locales):
+                    con_rutas.append(rel)
+    inf.check(not con_rutas, "privacidad: la web no lleva rutas locales",
+              f"privacidad: rutas locales en la web: {', '.join(con_rutas[:10])}")
+
 
 def main():
     import despiece
@@ -921,6 +963,7 @@ def main():
     validar_videos(inf, man, exigir_video)
     pr(1, "vídeos")
     validar_web(inf, man)
+    validar_privacidad(inf)
     pr.fin("web")
     comun.escribir_json(os.path.join(comun.OUT, "informe_validacion.json"),
                         {"errores": inf.errores, "avisos": inf.avisos, "correcto": inf.ok})

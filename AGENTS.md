@@ -62,7 +62,7 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 | `pedidos/` | Pedidos de corte (`elemento cantidad` por línea, y opciones del corte si hacen falta: `madera 3: real 3.2, kerf 0.15, juego 0.1`, `tablero 3: 600x600, cantidad 2`, `juego 0, 0.05`, `margen`, `separacion`, `corte_comun abrevadero=parejas`, `vectorial no`, `capas no`, `nombre`). `completo.txt` es el que corta y documenta el build; `prueba-juego-silla.txt`, la prueba de encaje. |
 | `laser.ini` | Cortadora y tableros: kerf y juego de las juntas, corte común de cada elemento (racimos, parejas o no), tamaño del tablero, margen y separación, y si la cara B lleva registro (`registro`, no: nuestra cortadora no tiene cámara ni puntero); si hace falta, la madera de cada grosor (`[madera 3]`: grosor real, kerf y juego) y sus tableros (`[tablero 3 …]`: medidas y cantidad). Solo los usa el corte (`cortar.py`): cambiarlos no rehace ningún despiece. |
 | `*.FCBak` | Copias de seguridad automáticas de FreeCAD. **No** se versionan. |
-| `referencias/` | Imágenes de estilo (ver arriba) y fotos de las plantillas dibujadas a mano (`piedras*/`, `madera*/`, `suelos*/`, tarea 8). |
+| `referencias/` | Imágenes de estilo (ver arriba) y fotos de las plantillas dibujadas a mano (`piedras*/`, `madera*/`, `suelos*/`, tarea 8), **sin GPS**: el repositorio es público (`quitar_gps.py`; `validar.py` lo comprueba). |
 | `scripts/` | Build automático (ver «Build»). |
 | `web/` | Fuentes de la web que no genera el build: `inicio.html` (descripción del proyecto), `estilo.css`, `cortar.html` y `cortar.js` (la página para cortar en el navegador) y `galeria/` (fotos y vídeos del montaje real; solo se versiona su `LEEME.md`). Ver tarea 11. |
 | `in/` | Generados a mano que sí se versionan: las plantillas para dibujar piedras, madera y suelos (`plantilla_piedras.py`). |
@@ -101,6 +101,7 @@ scripts/
   tutorial_datos.py     (freecadcmd, lo lanza tutorial.py) datos y figuras del tutorial de un modelo
   web.py                paso web: web estática del proyecto (python3 + ffmpeg), con cortar.html
   publicar_web.py       sube out/web al servidor FTP (a mano, no es un paso del build)
+  quitar_gps.py         quita el GPS del EXIF de las fotos sin tocar nada más (a mano; validar lo comprueba)
   plantilla_piedras.py  plantillas A4 para dibujar a mano piedras, madera y suelos → in/ (tarea 8, a mano)
   leer_piedras.py       lee las fotos de la plantilla → out/piedras/ (tarea 8, a mano)
   validar.py            paso validar: validación de todas las salidas
@@ -831,7 +832,9 @@ Decisiones (en curso):
   entre piedras se graban; el resto queda como la madera.
 - **Lector** (`scripts/leer_piedras.py`, solo PIL): lee las fotos de
   `referencias/piedras*/`, `madera*/` y `suelos*/` (**se versionan**:
-  son las de verdad, dibujadas por el niño; las carpetas `*Fake` son
+  son las de verdad, dibujadas por el niño, **sin el GPS** que pone el
+  móvil: el repositorio es público; `python3 scripts/quitar_gps.py <fotos>`
+  antes del commit, y `validar.py` falla si alguna lo lleva; las carpetas `*Fake` son
   dibujos de prueba y el lector también las usa; los `.heic` del móvil
   valen si por dentro son JPEG, si no hace falta `pillow_heif`). Funciona con
   rotulador y con **lápiz**, y con fotos hechas de lado, con la hoja
@@ -1274,7 +1277,11 @@ Reglas:
 - `validar.py` comprueba que están las cuatro páginas, que no hay enlaces
   locales rotos, que las descargas (los PDF de instrucciones) son idénticas
   a las del build, que no se sube ningún vídeo de la animación y que la web
-  cabe en los 50 MB del hosting (`CUOTA_WEB`).
+  cabe en los 50 MB del hosting (`CUOTA_WEB`). Como la web y el repositorio
+  son públicos, también que ninguna imagen lleva GPS y que no hay rutas
+  locales (la carpeta del proyecto o la de casa) en las páginas ni dentro
+  de los `.zip`: las rutas que guardan los manifiestos son relativas a la
+  raíz (`salidas.pdf.archivo`, `salidas.tutorial.archivo`).
 - Publicar: `python3 scripts/publicar_web.py [--simular]`. Servidor y
   carpeta en `web/publicar.ini` (no se versiona) o en
   `CASTILLO_FTP_HOST/_USUARIO/_DIR/_TLS`. Usuario y contraseña en
