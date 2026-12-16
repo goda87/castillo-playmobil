@@ -1,10 +1,13 @@
 """Perfiles 2D exactos de las placas y colisiones de sus movimientos.
 
 Todas las placas son prismas (perfil 2D × intervalo) a lo largo de un eje
-global: casi siempre su normal; una placa inclinada que solo gira alrededor
-de un eje (el tejado del ariete) es un prisma a lo largo de ese eje, con su
-sección inclinada como perfil. Los movimientos de montaje son traslaciones a
-lo largo de los ejes. Con eso las colisiones se resuelven en 2D (shapely):
+global: casi siempre su normal. Una placa inclinada que solo gira alrededor
+de un eje es una sucesión de prismas a lo largo de ese eje, con su sección
+inclinada como perfil, uno entre cada dos caras perpendiculares al eje: el
+tejado del ariete es uno solo; el panel del parapeto, uno por tablón (los
+escalones de arriba, la tronera, las lengüetas de los extremos). Los
+movimientos de montaje son traslaciones a lo largo de los ejes. Con eso las
+colisiones se resuelven en 2D (shapely):
 
 - barrer una placa a lo largo de su normal alarga su intervalo de grosor;
 - barrerla en su plano es la suma de Minkowski del perfil con un segmento;
@@ -14,7 +17,8 @@ lo largo de los ejes. Con eso las colisiones se resuelven en 2D (shapely):
   distintas).
 
 Además se muestrea cada perfil en una rejilla de vóxeles para el
-planificador (planificador.py), que no depende de FreeCAD.
+planificador (planificador.py), que no depende de FreeCAD: una máscara 2D y
+un intervalo si la placa es un solo prisma, o los vóxeles en 3D si son varios.
 
 Se usa desde freecadcmd (necesita FreeCAD para cortar los sólidos).
 """
@@ -27,7 +31,6 @@ from shapely import affinity
 from shapely.geometry import Polygon
 
 import FreeCAD as App
-import Part
 
 RESOLUCION = 0.5   # mm por vóxel
 DESFASE = 0.0123   # la rejilla no coincide con caras en cotas redondas
@@ -39,23 +42,40 @@ DESVIACION = 0.01  # mm al discretizar arcos
 EJES = (App.Vector(1, 0, 0), App.Vector(0, 1, 0), App.Vector(0, 0, 1))
 
 
-def eje_normal(solido):
-    """Eje global a lo largo del cual la placa es un prisma: su normal si va a escuadra;
-    si está inclinada, el eje al que son paralelas todas sus caras de canto."""
+def tramos_prisma(solido):
+    """(eje, cortes): la placa es un prisma a lo largo del eje global `eje` en cada tramo
+    entre dos `cortes` consecutivos.
+
+    Si va a escuadra, un solo tramo a lo largo de su normal. Si está inclinada, el eje al
+    que todas sus caras son paralelas (cantos) o perpendiculares (tapas): su sección solo
+    cambia en las tapas, así que hay un tramo entre cada dos (el tejado del ariete, con
+    tapas solo en sus extremos, es un solo prisma)."""
+    bb = solido.BoundBox
+    rangos = [(bb.XMin, bb.XMax), (bb.YMin, bb.YMax), (bb.ZMin, bb.ZMax)]
     caras = [f for f in solido.Faces if f.Surface.TypeId == "Part::GeomPlane"]
     n = max(caras, key=lambda f: f.Area).normalAt(0, 0)
     comp = [abs(n.x), abs(n.y), abs(n.z)]
     i = int(np.argmax(comp))
     if abs(comp[i] - 1) <= 1e-6:
-        return i
+        return i, list(rangos[i])
     for i, e in enumerate(EJES):
-        lo, hi = [(solido.BoundBox.XMin, solido.BoundBox.XMax), (solido.BoundBox.YMin, solido.BoundBox.YMax),
-                  (solido.BoundBox.ZMin, solido.BoundBox.ZMax)][i]
-        if all(_canto_o_tapa(f, e) for f in solido.Faces):
-            seccion = Part.makeFace(solido.slice(e, (lo + hi) / 2), "Part::FaceMakerBullseye")
-            if abs(seccion.Area * (hi - lo) - solido.Volume) < 1e-3 * solido.Volume:
-                return i
-    raise RuntimeError("placa inclinada que no es un prisma a lo largo de ningún eje")
+        if not all(_canto_o_tapa(f, e) for f in solido.Faces):
+            continue
+        lo, hi = rangos[i]
+        cotas = [f.Vertexes[0].Point[i] for f in caras if abs(abs(f.normalAt(0, 0).dot(e)) - 1) < 1e-6]
+        cortes = [lo]
+        for c in sorted(cotas + [hi]):
+            if c - cortes[-1] > LARGO_MIN:
+                cortes.append(c)
+        cortes[-1] = hi
+        volumen = 0.0
+        for c0, c1 in zip(cortes, cortes[1:]):
+            poly = seccion(solido, i, (c0 + c1) / 2)
+            volumen += (poly.area if poly is not None else 0.0) * (c1 - c0)
+        if abs(volumen - solido.Volume) < 1e-3 * solido.Volume:
+            return i, cortes
+    raise RuntimeError("placa inclinada que no es un prisma (ni una sucesión de prismas) a lo "
+                       "largo de ningún eje")
 
 
 def _canto_o_tapa(cara, e):
@@ -67,33 +87,74 @@ def _canto_o_tapa(cara, e):
     return tipo == "Part::GeomCylinder" and abs(abs(cara.Surface.Axis.dot(e)) - 1) < 1e-6
 
 
-class Perfil:
-    """Placa como prisma: perfil 2D en los ejes (a, b) × [lo, hi] en el eje n."""
+def seccion(solido, n, cota):
+    """Sección del sólido por el plano perpendicular al eje n en `cota`, como polígono de
+    shapely en los otros dos ejes (None si no corta)."""
+    a, b = [e for e in range(3) if e != n]
+    poly = None
+    for w in solido.slice(EJES[n], cota):
+        pts = [(p[a], p[b]) for p in w.discretize(Deflection=DESVIACION)]
+        anillo = Polygon(pts).buffer(0)
+        poly = anillo if poly is None else poly.symmetric_difference(anillo)
+    return None if poly is None else shapely.set_precision(poly, REJILLA)
 
-    def __init__(self, solido):
-        self.n = eje_normal(solido)
-        self.a, self.b = [e for e in range(3) if e != self.n]
-        bb = solido.BoundBox
-        self.bb = [(bb.XMin, bb.XMax), (bb.YMin, bb.YMax), (bb.ZMin, bb.ZMax)]
-        self.lo, self.hi = self.bb[self.n]
-        corte = solido.slice(EJES[self.n], (self.lo + self.hi) / 2)
-        poly = None
-        for w in corte:
-            pts = [(p[self.a], p[self.b]) for p in w.discretize(Deflection=DESVIACION)]
-            anillo = Polygon(pts).buffer(0)
-            poly = anillo if poly is None else poly.symmetric_difference(anillo)
-        self.poly = shapely.set_precision(poly, REJILLA)
+
+class Prisma:
+    """Perfil 2D en los ejes (a, b) × [lo, hi] en el eje n, dentro de la caja bb."""
+
+    def __init__(self, n, lo, hi, poly, bb):
+        self.n, self.lo, self.hi, self.poly, self.bb = n, lo, hi, poly, bb
+        self.a, self.b = [e for e in range(3) if e != n]
         self.area = poly.area
 
+
+class Perfil:
+    """Placa como prisma, o sucesión de prismas (`trozos`), a lo largo de un eje global."""
+
+    def __init__(self, solido):
+        n, cortes = tramos_prisma(solido)
+        bb = solido.BoundBox
+        self.bb = [(bb.XMin, bb.XMax), (bb.YMin, bb.YMax), (bb.ZMin, bb.ZMax)]
+        self.trozos = []
+        for lo, hi in zip(cortes, cortes[1:]):
+            poly = seccion(solido, n, (lo + hi) / 2)
+            if poly is None or poly.is_empty:
+                continue
+            caja = self.bb
+            if len(cortes) > 2:
+                a, b = [e for e in range(3) if e != n]
+                x0, y0, x1, y1 = poly.bounds
+                caja = list(self.bb)
+                caja[n], caja[a], caja[b] = (lo, hi), (x0, x1), (y0, y1)
+            self.trozos.append(Prisma(n, lo, hi, poly, caja))
+        if len(self.trozos) == 1:
+            self.area = self.trozos[0].area
+        else:   # la de la placa: volumen / grosor
+            caras = [f for f in solido.Faces if f.Surface.TypeId == "Part::GeomPlane"]
+            nn = max(caras, key=lambda f: f.Area).normalAt(0, 0)
+            ds = [v.Point.dot(nn) for v in solido.Vertexes]
+            self.area = solido.Volume / (max(ds) - min(ds))
+
     def mascara(self):
-        """Vóxeles: índices de rejilla por eje y máscara del perfil."""
+        """Vóxeles: índices de rejilla por eje y máscara del perfil (un prisma) o vóxeles en 3D
+        (varios)."""
         ks = [indices(*self.bb[e]) for e in range(3)]
-        ca = centro(np.arange(ks[self.a][0], ks[self.a][1] + 1))
-        cb = centro(np.arange(ks[self.b][0], ks[self.b][1] + 1))
+        t0 = self.trozos[0]
+        ca = centro(np.arange(ks[t0.a][0], ks[t0.a][1] + 1))
+        cb = centro(np.arange(ks[t0.b][0], ks[t0.b][1] + 1))
         ga, gb = np.meshgrid(ca, cb, indexing="ij")
-        m = shapely.contains_xy(self.poly, ga, gb)
-        return {"ks": ks, "normal": self.n, "planos": [self.a, self.b], "mascara": m,
-                "bb": self.bb}
+        if len(self.trozos) == 1:
+            m = shapely.contains_xy(t0.poly, ga, gb)
+            return {"ks": ks, "normal": t0.n, "planos": [t0.a, t0.b], "mascara": m,
+                    "bb": self.bb}
+        voxeles = np.zeros([k1 - k0 + 1 for k0, k1 in ks], bool)
+        vista = np.moveaxis(voxeles, (t0.n, t0.a, t0.b), (0, 1, 2))
+        cn = centro(np.arange(ks[t0.n][0], ks[t0.n][1] + 1))
+        for t in self.trozos:
+            dentro = (cn >= t.lo) & (cn < t.hi)
+            if dentro.any():
+                vista[dentro] |= shapely.contains_xy(t.poly, ga, gb)
+        return {"ks": ks, "voxeles": voxeles, "bb": self.bb}
 
 
 def indices(lo, hi):
@@ -167,10 +228,21 @@ def prismas_se_cortan(n1, int1, ab1, s1, n2, int2, ab2, s2):
 
 
 class Barrido:
-    """Volumen que ocupa una placa (desplazada `desde`) al moverse `v` (eje)."""
+    """Volumen que ocupa una placa (desplazada `desde`) al moverse `v` (eje): el de cada uno
+    de sus prismas."""
 
     def __init__(self, perfil, desde, v):
-        p = perfil
+        self.trozos = [BarridoPrisma(t, desde, v) for t in perfil.trozos]
+
+    def choca(self, q):
+        """¿Corta con volumen la placa q (Perfil)?"""
+        return any(b.choca(t) for b in self.trozos for t in q.trozos)
+
+
+class BarridoPrisma:
+    """Volumen que ocupa un prisma (desplazado `desde`) al moverse `v` (eje)."""
+
+    def __init__(self, p, desde, v):
         self.n, self.ab = p.n, (p.a, p.b)
         eje = int(np.argmax(np.abs(v)))
         largo = v[eje]

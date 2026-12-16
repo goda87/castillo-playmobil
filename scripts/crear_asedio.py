@@ -8,21 +8,30 @@ Se generan a partir de los VarSets `Parapeto` y `Ariete` (más `Madera`,
 regenera en cada build. No editar a mano los objetos del grupo `Asedio`: se
 sobrescriben.
 
-Parapeto (mantelete), visto por detrás y de lado:
+Parapeto (mantelete), visto por detrás y de lado (delante, a la izquierda):
 
-     _   _ _                     |\
-    | |_| | |_      tablones     | \
-    |    _    |     de distinta  |  \   jabalcón (2 por parapeto)
-    |   |_|   |     altura y     |   \
-    |_________|     una tronera  |____\
+     _   _ _                       __
+    | |_| | |_      tablones      / /_
+    |    _    |     de distinta  / /| \\     jabalcón (uno en cada extremo)
+    |   |_|   |     altura y    / / |  \\
+    ||_______||     una tronera/_/__|___\\
 
-- Panel vertical de `Tablones` tablones de `Tablazon.AnchoTablon`: los
-  escalones de arriba caen justo en las juntas de los tablones grabados
-  (trama `Tablones`, por las dos caras). La silueta sale de `Semilla`
-  (todas las copias de un pedido son iguales). La tronera queda a la altura de los brazos de una figura y
-  el panel le tapa la cabeza.
-- Dos jabalcones triangulares por detrás, con lengüetas que atraviesan el
-  panel.
+- Panel de `Tablones` tablones de `Tablazon.AnchoTablon`, inclinado hacia
+  atrás `Inclinacion` grados (de pie se volcaba hacia delante): apoya en la
+  mesa por su canto de abajo, por detrás. Los escalones de arriba caen justo
+  en las juntas de los tablones grabados (trama `Tablones`, por las dos
+  caras). La silueta sale de `Semilla` (todas las copias de un pedido son
+  iguales). Las medidas del panel (alturas de los tablones, de la tronera y
+  del jabalcón) van a lo largo del panel. La tronera queda a la altura de los
+  brazos de una figura y el panel le tapa la cabeza.
+- Dos jabalcones triangulares huecos, uno en cada extremo, enrasados con los
+  lados del panel: el panel lleva en cada extremo, hasta lo alto del
+  jabalcón, una muesca del grosor de la madera donde entra el jabalcón, y
+  sus lengüetas entran en las muescas del canto delantero del jabalcón
+  (peine de esquina). Así se encajan a lo largo de X (el planificador solo
+  mueve las piezas a lo largo de los ejes); en el panel inclinado unas
+  lengüetas del jabalcón entrarían inclinadas. Por encima del jabalcón el
+  tablón del extremo sigue entero y se apoya en él.
 
 Ariete, visto de frente y de lado:
 
@@ -78,20 +87,25 @@ X, Y, Z = V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)
 GRUPO = "Asedio"
 ENTEROS = {"Tablones", "VentanaTablones", "Semilla", "RuedasPorLado", "DiscosPorRueda", "BisagrasTejado"}
 DISTANCIAS = set()      # pueden ser negativas
+ANGULOS = {"Inclinacion"}
 
 PARAMETROS = {
     "Parapeto": {
         "Tablones": (10, "Tablones de cada parapeto (su ancho es Tablones × Tablazon.AnchoTablon)"),
-        "Alto": (92, "Altura del tablón más alto (una figura mide 75)"),
+        "Inclinacion": (12, "Cuánto se inclina el panel hacia atrás desde la vertical, en grados "
+                            "(de pie se vuelca hacia delante con facilidad)"),
+        "Alto": (92, "Largo del tablón más alto, a lo largo del panel (una figura mide 75)"),
         "VariacionAlto": (12, "Cuánto puede bajar como mucho cada tablón respecto de Alto"),
         "Semilla": (1, "Semilla de la silueta de los tablones"),
         "VentanaTablones": (2, "Ancho de la tronera, en tablones"),
-        "AlturaVentana": (40, "Altura del borde inferior de la tronera (brazos de la figura)"),
+        "AlturaVentana": (40, "Altura del borde inferior de la tronera a lo largo del panel "
+                              "(brazos de la figura)"),
         "AltoVentana": (22, "Alto de la tronera"),
-        "FondoJabalcon": (40, "Cuánto se abre el jabalcón por detrás del panel"),
-        "AltoJabalcon": (60, "Altura del jabalcón"),
-        "AnchoJabalcon": (8, "Ancho de las barras del jabalcón"),
-        "RecesoJabalcon": (10, "Distancia del lado del panel a cada jabalcón"),
+        "FondoJabalcon": (40, "Cuánto se abre el jabalcón sobre la mesa por detrás del panel"),
+        "AltoJabalcon": (60, "Hasta dónde sube el jabalcón por el extremo del panel, a lo largo "
+                             "del panel"),
+        "AnchoJabalcon": (8, "Ancho de las barras del jabalcón (detrás de las muescas de su canto "
+                             "delantero)"),
     },
     "Ariete": {
         "Largo": (200, "Largo del suelo"),
@@ -162,6 +176,7 @@ def asegurar_parametros(doc, que):
         for prop, (valor, ayuda) in params.items():
             if not hasattr(vs, prop):
                 tipo = ("App::PropertyInteger" if prop in ENTEROS else
+                        "App::PropertyAngle" if prop in ANGULOS else
                         "App::PropertyDistance" if prop in DISTANCIAS else "App::PropertyLength")
                 vs.addProperty(tipo, prop, "Base", ayuda)
                 setattr(vs, prop, valor)
@@ -207,12 +222,6 @@ def placa_x(contorno, x0, t, huecos=()):
                 [[V(x0, y, z) for y, z in h] for h in huecos]).extrude(X * t)
 
 
-def placa_y(contorno, y0, t, huecos=()):
-    """Placa perpendicular a Y: polígonos (x, z) en y0, grosor t hacia +Y."""
-    return cara([V(x, y0, z) for x, z in contorno],
-                [[V(x, y0, z) for x, z in h] for h in huecos]).extrude(Y * t)
-
-
 def caja(x0, x1, y0, y1, z0, z1):
     return Part.makeBox(x1 - x0, y1 - y0, z1 - z0, V(x0, y0, z0))
 
@@ -246,36 +255,76 @@ def alturas_tablones(P, i):
 
 
 def parapeto(p, i):
-    """(panel, [jabalcón izquierdo, jabalcón derecho]) del parapeto i."""
+    """(panel, [jabalcón izquierdo, jabalcón derecho]) del parapeto i.
+
+    El panel está inclinado hacia atrás alrededor de su canto de abajo por detrás, que
+    apoya en la mesa en y = G. (x, t, w) son coordenadas del panel: x a lo ancho, t hacia
+    atrás, perpendicular a sus caras, desde la de delante, y w hacia arriba a lo largo del
+    panel, desde su canto de abajo; de pie, su cara de delante estaría en y = 0.
+    """
     P, G, zm, a = p["Parapeto"], p["G"], p["mesa"], p["tablon"]
     n, nv = P["Tablones"], P["VentanaTablones"]
+    th = math.radians(P["Inclinacion"])
     ancho = n * a
-    x0 = y0 = 0.0
     k0 = (n - nv) // 2                                   # primer tablón de la tronera
     z_ventana = P["AlturaVentana"] + P["AltoVentana"]
+    f, hj, b = P["FondoJabalcon"], P["AltoJabalcon"], P["AnchoJabalcon"]
+    if not 0 <= P["Inclinacion"] < 45:
+        raise RuntimeError("Parapeto.Inclinacion debe estar entre 0 y 45 grados")
     if P["Alto"] - P["VariacionAlto"] < z_ventana + a:
         raise RuntimeError("la tronera del parapeto no cabe bajo los tablones más bajos: revisa "
                            "Parapeto.Alto, VariacionAlto, AlturaVentana y AltoVentana")
-    if P["AltoJabalcon"] > P["Alto"] - P["VariacionAlto"]:
-        raise RuntimeError("el jabalcón es más alto que los tablones más bajos del parapeto")
-    if nv < 1 or P["RecesoJabalcon"] + G + 2 > k0 * a:
-        raise RuntimeError("los jabalcones del parapeto caen sobre la tronera: reduce "
-                           "Parapeto.RecesoJabalcon o VentanaTablones, o pon más tablones")
+    if hj + G > P["Alto"] - P["VariacionAlto"]:
+        raise RuntimeError("el jabalcón llega casi tan alto como los tablones más bajos del "
+                           "parapeto: baja Parapeto.AltoJabalcon")
+    if nv < 1 or k0 < 1:
+        raise RuntimeError("la tronera del parapeto llega a los extremos, donde van los "
+                           "jabalcones: reduce Parapeto.VentanaTablones o pon más tablones")
     hs = alturas_tablones(P, i)
-    contorno = [(x0, zm), (x0 + ancho, zm)]
-    for k in reversed(range(n)):
-        contorno += [(x0 + (k + 1) * a, zm + hs[k]), (x0 + k * a, zm + hs[k])]
-    ventana = [(x0 + k0 * a, zm + P["AlturaVentana"]), (x0 + (k0 + nv) * a, zm + P["AlturaVentana"]),
-               (x0 + (k0 + nv) * a, zm + z_ventana), (x0 + k0 * a, zm + z_ventana)]
-    panel = placa_y(contorno, y0, G, [ventana]).removeSplitter()
+    yf, zf = G * (1 - math.cos(th)), zm + G * math.sin(th)   # canto de abajo, por delante
+    atras = V(0, math.cos(th), -math.sin(th))                 # t
 
-    # Jabalcón: triángulo hueco con el pie romo, de canto contra la cara de atrás.
-    yb, f, h, b = y0 + G, P["FondoJabalcon"], P["AltoJabalcon"], P["AnchoJabalcon"]
-    perfil = [(yb, zm), (yb + f, zm), (yb + f, zm + b / 2), (yb + b, zm + h), (yb, zm + h)]
-    hueco = hueco_interior(perfil, b)
-    jabalcones = [placa_x(perfil, x, G, [hueco] if hueco else [])
-                  for x in (x0 + P["RecesoJabalcon"], x0 + ancho - P["RecesoJabalcon"] - G)]
+    def punto(t, w):
+        """(y, z) del punto (t, w) del panel."""
+        return (yf + t * math.cos(th) + w * math.sin(th), zf - t * math.sin(th) + w * math.cos(th))
+
+    def cara_panel(pts):
+        return [V(x, *punto(0, w)) for x, w in pts]
+
+    # Su cara de delante, en (x, w): en cada extremo, hasta lo alto del jabalcón, la muesca
+    # donde entra.
+    contorno = [(G, 0), (ancho - G, 0), (ancho - G, hj), (ancho, hj)]
+    for k in reversed(range(n)):
+        contorno += [((k + 1) * a, hs[k]), (k * a, hs[k])]
+    contorno += [(0, hj), (G, hj)]
+    contorno = [q for k, q in enumerate(contorno) if q != contorno[k - 1]]
+    ventana = [(k0 * a, P["AlturaVentana"]), ((k0 + nv) * a, P["AlturaVentana"]),
+               ((k0 + nv) * a, z_ventana), (k0 * a, z_ventana)]
+    panel = cara(cara_panel(contorno), [cara_panel(ventana)]).extrude(atras * G).removeSplitter()
+
+    # Jabalcón: triángulo hueco con el pie romo, en (y, z). Su canto delantero es la cara de
+    # delante del panel desde la mesa hasta lo alto del jabalcón, y su lado de arriba es
+    # perpendicular al panel: ahí se apoya el tablón del extremo.
+    perfil = [punto(0, -G * math.tan(th)), (G + f, zm), (G + f, zm + b / 2), punto(G + b, hj), punto(0, hj)]
+    # el hueco deja `b` de madera por detrás de las muescas (el grosor del panel)
+    hueco = hueco_interior([(G, zm), (G + f, zm), (G + f, zm + b / 2), punto(G + b, hj), punto(G, hj)], b)
+    jabalcones = [placa_x(perfil, x, G, [hueco] if hueco else []) for x in (0.0, ancho - G)]
     return panel, jabalcones
+
+
+def vuelco(formas, zm):
+    """Ángulos (grados) que hay que ladear la pieza para que vuelque hacia delante (−Y) y
+    hacia atrás, con todas sus piezas de la misma madera (densidad uniforme)."""
+    solidos = [x for ss in formas for s in ss for x in s.Solids]
+    volumen = sum(s.Volume for s in solidos)
+    cdm = sum((s.CenterOfMass * s.Volume for s in solidos), V()) * (1 / volumen)
+    apoyo = [v.Point.y for s in solidos for v in s.Vertexes if abs(v.Point.z - zm) < 1e-6]
+    delante, detras = min(apoyo), max(apoyo)
+    if not delante < cdm.y < detras:
+        raise RuntimeError(f"el parapeto se vuelca solo: su centro de masas (y = {cdm.y:.1f}) no "
+                           f"cae sobre su apoyo en la mesa ({delante:.1f} a {detras:.1f})")
+    alto = cdm.z - zm
+    return math.degrees(math.atan2(cdm.y - delante, alto)), math.degrees(math.atan2(detras - cdm.y, alto))
 
 
 # --- ariete ----------------------------------------------------------------------
@@ -523,10 +572,12 @@ PARTES = {
     "Figuras": ("Ariete", "Referencia", False, None),
 }
 NOTAS = {
-    "Panel": "Parapeto para los soldados: la tronera queda a la altura de los brazos de la figura. "
-             "Lija bien las puntas de los tablones.",
-    "Jabalcones": "Los dos jabalcones van por detrás del panel, con el pie hacia fuera; encólalos "
-                  "a escuadra.",
+    "Panel": "Parapeto para los soldados, inclinado hacia atrás para que no se vuelque: la tronera "
+             "queda a la altura de los brazos de la figura. Sus lengüetas entran de lado en las "
+             "muescas de los jabalcones. Lija bien las puntas de los tablones.",
+    "Jabalcones": "Los jabalcones van en los extremos del panel, con el pie hacia atrás: las lengüetas "
+                  "del panel entran de lado en las muescas de su canto delantero y el tablón del "
+                  "extremo apoya encima. Encólalos a escuadra.",
     "Suelo": "Suelo del ariete, con la tarima grabada hacia arriba.",
     "Largueros": "Debajo del suelo, uno a cada lado, con los agujeros de los ejes alineados.",
     "Porticos": "Monta aparte los dos pórticos con la cumbrera y las correas y encaja el conjunto "
@@ -652,7 +703,9 @@ def disenar(p, que):
         formas, extra = ariete(p)
     else:
         panel, jabalcones = parapeto(p, 0)
-        formas, extra = {"Panel": [panel], "Jabalcones": jabalcones}, {}
+        formas = {"Panel": [panel], "Jabalcones": jabalcones}
+        extra = {"vuelco": vuelco(formas.values(), p["mesa"]), "alto_parapeto": panel.BoundBox.ZMax - p["mesa"],
+                 "inclinacion": p["Parapeto"]["Inclinacion"]}
     return {k: v for k, v in formas.items() if v}, extra
 
 
@@ -695,6 +748,10 @@ def comprobar(doc, formas, extra, propios, log):
             f"mesa, {extra['paso_libre']:.0f} mm libres bajo las correas; cadenas en V a "
             f"±{extra['angulo_cadenas']:.0f}° de la vertical, a {hueco:.1f} mm de la cabeza de las "
             f"figuras; ejes de {extra['largo_eje']:.0f} mm, cadenas de {extra['largo_cadena']:.0f} mm")
+    if "vuelco" in extra:
+        log(f"  parapeto: inclinado {extra['inclinacion']:g}° hacia atrás, {extra['alto_parapeto']:.0f} mm de "
+            f"alto; vuelca si se ladea {extra['vuelco'][0]:.0f}° hacia delante o {extra['vuelco'][1]:.0f}° "
+            f"hacia atrás")
 
 
 def actualizar(doc, que, log=print):

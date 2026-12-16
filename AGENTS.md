@@ -365,7 +365,7 @@ Notas técnicas:
 | `Silleria` | trama de piedra grabada: `AltoHilada` (10,5), `LargoSillar` (21), `VariacionLargo`, `Junta` (0 = los contornos dibujados hacen de junta), `MargenBorde`, `MargenContacto`, `SorpresasPorM2`, `Semilla`, `Resolucion` (px/mm) |
 | `Tablazon` | trama de madera de puertas, puente y trancas: `AnchoTablon` (8), `VariacionAncho`, `AltoBanda` (6), `PosicionBandas` (0,2 del largo desde cada extremo), `LadoAdorno` (16), `AlturaAdorno`, `Semilla` |
 | `Suelos` | losas y tarima de los suelos: `LadoLosa` (21), `VariacionLosa`, `EspecialesPorM2`, `AnchoTabla` (8), `LargoTabla` (64), `VariacionTabla`, `Semilla` |
-| `Parapeto` (en su modelo) | parapeto de asedio: `Tablones` (10, de `Tablazon.AnchoTablon`), `Alto` (92), `VariacionAlto`, `Semilla` (silueta), tronera (`VentanaTablones`, `AlturaVentana`, `AltoVentana`), jabalcones (`FondoJabalcon`, `AltoJabalcon`, `AnchoJabalcon`, `RecesoJabalcon`) |
+| `Parapeto` (en su modelo) | parapeto de asedio: `Tablones` (10, de `Tablazon.AnchoTablon`), `Inclinacion` (12°, hacia atrás), `Alto` (92, a lo largo del panel), `VariacionAlto`, `Semilla` (silueta), tronera (`VentanaTablones`, `AlturaVentana`, `AltoVentana`), jabalcones de los extremos (`FondoJabalcon`, `AltoJabalcon`, `AnchoJabalcon`) |
 | `Ariete` (en su modelo) | `Largo` (200), `Ancho` (140), `Alto` (180, pórticos sobre el suelo), `AnchoBarra`, `RecesoPortico`, `AltoCumbrera`, correas (`AltoCorrea`, `AlturaCorrea` 115), tejado (`AlturaAlero` 15, `VueloTejado`, `BisagrasTejado` 2, `MargenBisagraTejado`), `HolguraCabeza` (5, de las cadenas, correas y tejado a la cabeza de una figura), ruedas (`RadioRueda`, `RuedasPorLado`, `DiscosPorRueda`, `DiametroAgujeroRueda`, `MargenRueda`), ejes (`DiametroEje` 5, `HolguraEje`, `MargenEje`, `Juego`), tronco (`DiametroTronco` 20, `LargoTronco` 240, `VueloTronco`, `AlturaTronco`, `SeparacionCadenas`), `GrosorCadena` |
 | `Belen` (en su modelo) | `Diametro` (120: la escena se escala con él), `AnchoMarco` (6), `AnchoMinimo` (2: lo más fino que puede quedar una silueta), colgador (`DiametroAgujero` 4, `MaderaAgujero`), cordel (`GrosorCordel`, `AltoLazo`) |
 | `Arbol` (en su modelo) | `Alto` (110, de la peana a la punta), `Ancho` (84, el piso de abajo), `Pisos` (4), tronco (`AltoTronco`, `AnchoTronco` 14), peana (`LadoPeana` 46, `AltoPeana` 22), `RadioEstrella` (12), `DiametroBola` (9), `LadoRegalo` (24, el mediano; el grande y el pequeño salen de él), `HolguraTapa` (0,3), `AnchoMinimo` (2) |
@@ -1297,14 +1297,26 @@ castillos. Se generan desde los VarSets `Parapeto` y `Ariete` de sus modelos
 `Asedio` no se editan a mano (se sobrescriben). Son juguetes sueltos en
 3 mm, como los accesorios: una unidad por modelo, cuántos lo dice el pedido.
 
-- **Parapeto** (mantelete): panel vertical
+- **Parapeto** (mantelete): panel
   de `Tablones` tablones de `Tablazon.AnchoTablon` con la parte de arriba
   escalonada (cada tablón baja al azar hasta `VariacionAlto`, reproducible
   con `Semilla`; todas las copias de un pedido son iguales) y una **tronera** a la
   altura de los brazos de una figura (40–62 mm); el panel le tapa la
-  cabeza (el tablón más bajo mide ≥ 80 mm). Dos jabalcones triangulares
-  por detrás, con lengüetas que atraviesan el panel. Grabado: trama
-  `Tablones` por las dos caras.
+  cabeza (el tablón más bajo mide ≥ 80 mm). Las medidas del panel van a lo
+  largo del panel, que está **inclinado hacia atrás** `Inclinacion` (12°):
+  de pie se volcaba hacia delante con nada (había que ladearlo 8°; con 12°
+  de inclinación, 19°; el script lo calcula y lo dice al generarlo, y falla
+  si el centro de masas no cae sobre el apoyo). Apoya en la mesa por su
+  canto de abajo, por detrás. Dos jabalcones triangulares huecos, uno en
+  cada extremo y enrasados con él: el panel lleva en cada extremo, hasta
+  `AltoJabalcon`, una muesca del grosor de la madera donde entra el
+  jabalcón, con lengüetas que entran en las muescas de su canto delantero
+  (peine de esquina, a lo largo de X); por encima, el tablón del extremo
+  sigue entero y apoya en el lado de arriba del jabalcón, perpendicular al
+  panel. Antes iban por detrás, con lengüetas que atravesaban el panel: en
+  el panel inclinado entrarían inclinadas, y el planificador solo mueve las
+  piezas a lo largo de los ejes. Grabado: trama `Tablones` por las dos
+  caras.
 - **Ariete**: suelo (trama `Tarima`) sobre dos largueros con los ejes
   (varilla comprada Ø5 que gira en los largueros) y 3 ruedas por lado
   (2 discos pegados entre sí y a la varilla, con dos agujeros de adorno;
@@ -1338,10 +1350,14 @@ castillos. Se generan desde los VarSets `Parapeto` y `Ariete` de sus modelos
   tope y doblarlas; el tejado se dobla para guardarlo y se abre hasta
   quedar plano (se puede levantar un lado). Por fuera, en la cumbre queda
   una ranura de unos 8 mm.
-- Las placas del tejado son las únicas inclinadas. Solo giran alrededor de
-  X, así que siguen siendo prismas a lo largo de X: `perfiles.eje_normal`
-  devuelve ese eje y el planificador las trata como las demás. No llevan
-  juntas (`juntas.py` solo las hace entre placas a escuadra).
+- Las placas del tejado y el panel del parapeto son las únicas inclinadas.
+  Solo giran alrededor de X, así que todas sus caras son paralelas o
+  perpendiculares a X: `perfiles.tramos_prisma` las parte en prismas a lo
+  largo de X, uno entre cada dos caras perpendiculares (el tejado es uno
+  solo; el panel, uno por tramo de tablón, muesca o lengüeta), y el
+  planificador las trata como las demás (el panel, con sus vóxeles en 3D).
+  `juntas.py` solo hace juntas entre placas perpendiculares: el tejado no
+  lleva; el panel sí, con los jabalcones.
 - El script falla con un error claro si algo no cabe (tronera bajo los
   tablones, tronco por el hueco de los pórticos, ruedas que se tocan,
   correas que asoman por fuera de los pórticos, alero que no apoya en los

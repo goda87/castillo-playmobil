@@ -34,7 +34,9 @@ iguales (mismos objetos) forman una familia que se monta seguida, de modo
 que las piezas iguales de todas las copias entran juntas.
 
 Colisiones: cada placa es un prisma a lo largo de un eje (perfiles.py),
-muestreado en una rejilla de vóxeles (máscara 2D del perfil × intervalo):
+muestreado en una rejilla de vóxeles (máscara 2D del perfil × intervalo), o
+una sucesión de prismas (una placa inclinada con escalones), con sus vóxeles
+en 3D:
 - salida infinita: exacta con el mínimo/máximo de cada columna;
 - recorrido finito: distancia exacta columna a columna con los vóxeles.
 La rejilla está desplazada para que las piezas que se tocan no compartan
@@ -121,6 +123,8 @@ class Espacio:
     @staticmethod
     def _rangos(o):
         """Por eje de movimiento: celdas (2 ejes) → primera y última ocupada."""
+        if "voxeles" in o:
+            return Espacio._rangos_voxeles(o)
         en, (pa, pb) = o["normal"], o["planos"]
         ks, m = o["ks"], o["mascara"]
         n0, n1 = ks[en]
@@ -141,15 +145,39 @@ class Espacio:
             r[a] = (ejes, (ks[ejes[0]][0], ks[ejes[1]][0]), mn, mx)
         return r
 
+    @staticmethod
+    def _rangos_voxeles(o):
+        ks, vox = o["ks"], o["voxeles"]
+        r = {}
+        for eje in range(3):
+            otros = tuple(a for a in range(3) if a != eje)
+            col = np.moveaxis(vox, eje, -1)          # los otros dos ejes, en orden, y eje
+            hay = col.any(-1)
+            prim = np.where(hay, ks[eje][0] + np.argmax(col, axis=-1), INF)
+            ult = np.where(hay, ks[eje][0] + col.shape[-1] - 1 - np.argmax(col[..., ::-1], axis=-1), -INF)
+            r[eje] = (otros, (ks[otros[0]][0], ks[otros[1]][0]), prim, ult)
+        return r
+
     def caja(self, pid, desp=(0, 0, 0)):
         ks = self.occ[pid]["ks"]
         return [(ks[a][0] + desp[a], ks[a][1] + desp[a]) for a in range(3)]
 
     def ocupacion(self, pid, reg, desp):
         o = self.occ[pid]
-        en, (pa, pb) = o["normal"], o["planos"]
         ks = self.caja(pid, desp)
         forma = [reg[a][1] - reg[a][0] + 1 for a in range(3)]
+        if "voxeles" in o:
+            salida = np.zeros(forma, bool)
+            dentro, fuente = [], []
+            for a in range(3):
+                lo, hi = max(ks[a][0], reg[a][0]), min(ks[a][1], reg[a][1])
+                if hi < lo:
+                    return salida
+                dentro.append(slice(lo - reg[a][0], hi - reg[a][0] + 1))
+                fuente.append(slice(lo - ks[a][0], hi - ks[a][0] + 1))
+            salida[tuple(dentro)] = o["voxeles"][tuple(fuente)]
+            return salida
+        en, (pa, pb) = o["normal"], o["planos"]
         n = np.zeros(forma[en], bool)
         lo, hi = max(ks[en][0], reg[en][0]), min(ks[en][1], reg[en][1])
         if hi >= lo:
@@ -254,7 +282,8 @@ class Atasco(Exception):
 class Planificador:
     """Planifica el montaje de un conjunto de piezas.
 
-    ocupacion: {id: {"ks", "normal", "planos", "mascara", "bb"}} (perfiles.py)
+    ocupacion: {id: {"ks", "normal", "planos", "mascara", "bb"} o {"ks", "voxeles", "bb"}}
+    (perfiles.py)
     contactos: {id: set(id)} piezas unidas (juntas, a tope o pegadas)
     lenguetas: {frozenset({a, b}): nº de lengüetas} parejas con juntas
     ocupacion_plana: la misma ocupación sin juntas (activa el modo a tope)
