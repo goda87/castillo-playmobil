@@ -344,7 +344,8 @@ Notas técnicas:
 - Entorno: `ubuntu-24.04`, FreeCAD en AppImage (extraído: sin FUSE; trae
   numpy, matplotlib y shapely) y Blender LTS (tarball oficial), con versión
   y sha256 fijos en el `env` de `build.yml`: para cambiar de versión, las
-  dos cosas. Sin GPU, EEVEE renderiza en software (Mesa llvmpipe por EGL,
+  dos cosas. Python y Pillow de PyPI (los de local: 3.14 y 12.1.1): el
+  Pillow de Ubuntu 24.04 (10.2) no tiene `ImageMath.lambda_eval` (10.3+). Sin GPU, EEVEE renderiza en software (Mesa llvmpipe por EGL,
   sin pantalla: `LIBGL_ALWAYS_SOFTWARE`); es lo lento: ~18 s cada paso del
   castillo con 4 hilos, ~45 min sus renders desde cero.
 - Caché del despiece: `out/elementos` (sin `tmp/paginas`) pasa de una

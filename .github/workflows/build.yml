@@ -31,6 +31,8 @@ env:
   FREECAD_SHA256: e2028091b1e4168ce75f62f49e9a6694932f7865911a712efed1368ee96c39b2
   BLENDER_VERSION: "5.2.6"
   BLENDER_SHA256: cb46b4a3f2cb033e4a1813d024ca5b184bd8738194e5aca8e6d313cd8a4cde4e
+  PYTHON_VERSION: "3.14"
+  PILLOW_VERSION: "12.1.1"
   # EEVEE sin GPU ni pantalla: OpenGL en software por EGL
   __EGL_VENDOR_LIBRARY_FILENAMES: /usr/share/glvnd/egl_vendor.d/50_mesa.json
   LIBGL_ALWAYS_SOFTWARE: "1"
@@ -53,12 +55,21 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends \
-            ffmpeg potrace librsvg2-bin poppler-utils ghostscript python3-pil fonts-dejavu-core \
+            ffmpeg potrace librsvg2-bin poppler-utils ghostscript fonts-dejavu-core \
             libegl1 libgl1 libgl1-mesa-dri libegl-mesa0 libglx-mesa0 \
             libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libice6
           # Chrome (ya instalado en el runner) imprime el tutorial: Ubuntu 24.04 limita los
           # espacios de nombres sin privilegios que usa su sandbox
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      # El Pillow de Ubuntu 24.04 (10.2) no tiene ImageMath.lambda_eval (10.3+), que
+      # usa leer_piedras.py: Python y Pillow de PyPI, los mismos que en local.
+      - name: Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Pillow
+        run: python3 -m pip install --quiet "pillow==${PILLOW_VERSION}"
 
       - name: Caché de FreeCAD y Blender
         uses: actions/cache@v6
@@ -101,7 +112,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: out/piedras
-          key: piedras-v1-${{ hashFiles('referencias/**', 'scripts/leer_piedras.py', 'scripts/plantilla_piedras.py') }}
+          key: piedras-v1-pil${{ env.PILLOW_VERSION }}-${{ hashFiles('referencias/**', 'scripts/leer_piedras.py', 'scripts/plantilla_piedras.py') }}
 
       - name: Piedras al día
         if: steps.piedras.outputs.cache-hit == 'true'
