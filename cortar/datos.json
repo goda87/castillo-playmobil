@@ -1,0 +1,298 @@
+{
+ "pyodide": "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/",
+ "programa": "cortar/programa.zip?v=dd9889530c",
+ "cortar_js": "440e911c5e",
+ "bytes_programa": 78867,
+ "laser": {
+  "Kerf": 0.15,
+  "Juego": 0.1,
+  "AnchoHoja": 900.0,
+  "AltoHoja": 600.0,
+  "MargenHoja": 5.0,
+  "SeparacionPiezas": 5.0,
+  "Registro": false,
+  "Maderas": {},
+  "CorteComun": {
+   "castillo": "racimos",
+   "banco": "racimos",
+   "mesa": "racimos",
+   "silla": "racimos",
+   "abrevadero": "racimos",
+   "parapeto": "racimos",
+   "ariete": "racimos",
+   "belen": "racimos",
+   "arbol": "racimos"
+  }
+ },
+ "modos": [
+  "no",
+  "parejas",
+  "racimos"
+ ],
+ "maderas": {
+  "3": {
+   "real": 3.0,
+   "kerf": 0.15,
+   "juego": 0.1,
+   "tableros": [
+    {
+     "ancho": 900.0,
+     "alto": 600.0,
+     "cantidad": null
+    }
+   ]
+  },
+  "4": {
+   "real": 4.0,
+   "kerf": 0.15,
+   "juego": 0.1,
+   "tableros": [
+    {
+     "ancho": 900.0,
+     "alto": 600.0,
+     "cantidad": null
+    }
+   ]
+  }
+ },
+ "real_max": 1.0,
+ "tablero_min": 10.0,
+ "minimo_separacion": 5.0,
+ "kerf_max": 0.5,
+ "juego_max": 1.0,
+ "opciones_pedido": [
+  "madera",
+  "tablero",
+  "margen",
+  "separacion",
+  "juego",
+  "corte_comun",
+  "registro",
+  "vectorial",
+  "capas",
+  "nombre"
+ ],
+ "elementos": [
+  {
+   "nombre": "castillo",
+   "titulo": "Castillo",
+   "titulo_en": "Castle",
+   "prefijo": "",
+   "piezas": 194,
+   "distintas": 76,
+   "grosores": [
+    3.0,
+    4.0
+   ],
+   "medidas": [
+    450,
+    751,
+    503
+   ],
+   "grabado": true,
+   "corte_comun": true,
+   "zip": "cortar/elementos/castillo.zip?v=042768da04",
+   "bytes": 2406461,
+   "vectorial": "cortar/elementos/castillo-vectorial.zip?v=dfbf549b3b",
+   "bytes_vectorial": 6975574,
+   "instrucciones": "descargas/instrucciones-castillo.pdf",
+   "imagen": "media/elementos/castillo.webp?v=7822020a1d"
+  },
+  {
+   "nombre": "banco",
+   "titulo": "Banco",
+   "titulo_en": "Bench",
+   "prefijo": "B",
+   "piezas": 4,
+   "distintas": 3,
+   "grosores": [
+    3.0
+   ],
+   "medidas": [
+    80,
+    18,
+    22
+   ],
+   "grabado": false,
+   "corte_comun": false,
+   "zip": "cortar/elementos/banco.zip?v=af161a6d07",
+   "bytes": 3459,
+   "vectorial": null,
+   "bytes_vectorial": 0,
+   "instrucciones": "descargas/instrucciones-banco.pdf",
+   "imagen": "media/elementos/banco.webp?v=d1fab085e0"
+  },
+  {
+   "nombre": "mesa",
+   "titulo": "Mesa",
+   "titulo_en": "Table",
+   "prefijo": "M",
+   "piezas": 4,
+   "distintas": 3,
+   "grosores": [
+    3.0
+   ],
+   "medidas": [
+    90,
+    45,
+    40
+   ],
+   "grabado": false,
+   "corte_comun": false,
+   "zip": "cortar/elementos/mesa.zip?v=fa980ef932",
+   "bytes": 3484,
+   "vectorial": null,
+   "bytes_vectorial": 0,
+   "instrucciones": "descargas/instrucciones-mesa.pdf",
+   "imagen": "media/elementos/mesa.webp?v=6ea78211e6"
+  },
+  {
+   "nombre": "silla",
+   "titulo": "Silla",
+   "titulo_en": "Chair",
+   "prefijo": "S",
+   "piezas": 4,
+   "distintas": 3,
+   "grosores": [
+    3.0
+   ],
+   "medidas": [
+    24,
+    23,
+    47
+   ],
+   "grabado": false,
+   "corte_comun": false,
+   "zip": "cortar/elementos/silla.zip?v=7a207b3bbc",
+   "bytes": 3646,
+   "vectorial": null,
+   "bytes_vectorial": 0,
+   "instrucciones": "descargas/instrucciones-silla.pdf",
+   "imagen": "media/elementos/silla.webp?v=a393f106bb"
+  },
+  {
+   "nombre": "abrevadero",
+   "titulo": "Abrevadero",
+   "titulo_en": "Water trough",
+   "prefijo": "AB",
+   "piezas": 5,
+   "distintas": 3,
+   "grosores": [
+    3.0
+   ],
+   "medidas": [
+    70,
+    28,
+    22
+   ],
+   "grabado": false,
+   "corte_comun": true,
+   "zip": "cortar/elementos/abrevadero.zip?v=9e3e6cf3d4",
+   "bytes": 5449,
+   "vectorial": null,
+   "bytes_vectorial": 0,
+   "instrucciones": "descargas/instrucciones-abrevadero.pdf",
+   "imagen": "media/elementos/abrevadero.webp?v=82e6b87b7f"
+  },
+  {
+   "nombre": "parapeto",
+   "titulo": "Parapeto",
+   "titulo_en": "Mantlet",
+   "prefijo": "P",
+   "piezas": 3,
+   "distintas": 2,
+   "grosores": [
+    3.0
+   ],
+   "medidas": [
+    80,
+    43,
+    91
+   ],
+   "grabado": true,
+   "corte_comun": true,
+   "zip": "cortar/elementos/parapeto.zip?v=4365d1f659",
+   "bytes": 23891,
+   "vectorial": "cortar/elementos/parapeto-vectorial.zip?v=129336f8f5",
+   "bytes_vectorial": 82230,
+   "instrucciones": "descargas/instrucciones-parapeto.pdf",
+   "imagen": "media/elementos/parapeto.webp?v=2233ac0516"
+  },
+  {
+   "nombre": "ariete",
+   "titulo": "Ariete",
+   "titulo_en": "Battering ram",
+   "prefijo": "AR",
+   "piezas": 22,
+   "distintas": 18,
+   "grosores": [
+    3.0
+   ],
+   "medidas": [
+    210,
+    153,
+    241
+   ],
+   "grabado": true,
+   "corte_comun": true,
+   "zip": "cortar/elementos/ariete.zip?v=e79f913603",
+   "bytes": 173036,
+   "vectorial": "cortar/elementos/ariete-vectorial.zip?v=92cc3d32ea",
+   "bytes_vectorial": 586545,
+   "instrucciones": "descargas/instrucciones-ariete.pdf",
+   "imagen": "media/elementos/ariete.webp?v=96ccf32ee4"
+  },
+  {
+   "nombre": "belen",
+   "titulo": "Belén",
+   "titulo_en": "Nativity ornament",
+   "prefijo": "BE",
+   "piezas": 6,
+   "distintas": 6,
+   "grosores": [
+    3.0
+   ],
+   "medidas": [
+    120,
+    15,
+    128
+   ],
+   "grabado": false,
+   "corte_comun": false,
+   "zip": "cortar/elementos/belen.zip?v=3e059e2d92",
+   "bytes": 46275,
+   "vectorial": null,
+   "bytes_vectorial": 0,
+   "instrucciones": "descargas/instrucciones-belen.pdf",
+   "imagen": "media/elementos/belen.webp?v=6019118af3"
+  },
+  {
+   "nombre": "arbol",
+   "titulo": "Árbol de Navidad",
+   "titulo_en": "Christmas tree",
+   "prefijo": "AN",
+   "piezas": 49,
+   "distintas": 26,
+   "grosores": [
+    3.0
+   ],
+   "medidas": [
+    117,
+    88,
+    142
+   ],
+   "grabado": false,
+   "corte_comun": true,
+   "zip": "cortar/elementos/arbol.zip?v=f07b430e2e",
+   "bytes": 37120,
+   "vectorial": null,
+   "bytes_vectorial": 0,
+   "instrucciones": "descargas/instrucciones-arbol.pdf",
+   "imagen": "media/elementos/arbol.webp?v=f75b2e4529"
+  }
+ ],
+ "pedidos": {
+  "completo": "# Pedido completo: lo que corta y documenta el build (PDF, animación, web); en\n# cortar.html sale en «Pedidos del proyecto».\n# Una línea por elemento: nombre y cantidad (ver comun.ELEMENTOS).\ncastillo 1\nbanco 6\nabrevadero 4\nmesa 2\nsilla 8\nparapeto 4\nariete 1\nbelen 1\narbol 1\n",
+  "prueba-juego-silla": "# Prueba de encaje: una silla con cada juego, en un tablero de 300 × 200 mm de 3 mm.\n#   en cortar.html: «Pedidos del proyecto» → prueba-juego-silla, y Cortar.\n# Cada silla va junta con su juego grabado debajo (J0, J0.05…). Antes de montar,\n# mide el asiento de la J0 (23 × 24 mm en el modelo): kerf real = kerf de\n# laser.ini + 23 - medida. Monta las cuatro en seco y pon en laser.ini el juego\n# de la que entre con una presión suave y no se suelte sola (AGENTS.md, «Kerf y juego»).\nsilla 1\njuego 0, 0.05, 0.1, 0.15\ntablero 300x200\n"
+ }
+}

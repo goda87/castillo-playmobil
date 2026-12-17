@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cortar · Castillo gótico Playmobil</title>
+<meta name="description" content="Castillo gótico de madera cortada con láser a escala Playmobil: instrucciones de montaje, planos de corte y galería.">
+<link rel="stylesheet" href="estilo.css?v=f9af6bf7d8">
+</head>
+<body>
+<header class="cabecera"><div class="dentro">
+<a class="marca" href="index.html">Castillo gótico<small>Escala Playmobil · madera cortada con láser</small></a>
+<nav><a href="index.html">Inicio</a><a href="instrucciones.html">Instrucciones</a><a href="cortar.html" aria-current="page">Cortar</a><a href="galeria.html">Galería</a></nav>
+</div></header>
+<main class="dentro">
+<h2>Cortar un pedido</h2><p class="en">Cut your own order</p><hr class="raya"><p class="intro">Elige qué juguetes quieres y cuántos, el tablero y el láser: la página coloca las
+piezas en los tableros y te da los SVG para la cortadora, con los números de pieza y el grabado.
+<i>Pick the toys, the board and the laser settings; the page nests the parts and gives you the
+SVG cutting files.</i></p>
+<p class="nota">Todo se calcula en tu navegador, con el mismo programa que el build (Python en
+WebAssembly): la primera vez descarga unos 14 MB. Nada sale de tu ordenador.</p>
+<div id="estado" class="estado" role="status">Cargando…</div>
+<noscript><p class="vacio">Esta página necesita JavaScript.</p></noscript>
+<form id="formulario" class="cortador" autocomplete="off">
+<fieldset class="bloque"><legend>Elementos <span class="en">Toys</span></legend>
+<div id="elementos" class="elementos"></div></fieldset>
+<fieldset class="bloque"><legend>Madera y tableros <span class="en">Wood and boards</span></legend>
+<p class="ayuda">La madera de cada grosor del modelo y los tableros que tienes de ella; las que no usa
+el pedido salen apagadas. <b>Grosor real</b>: lo que mide de verdad (con el calibre); si no es el del
+modelo, los huecos por los que entra esa madera se ensanchan (o estrechan) y las lengüetas que la
+atraviesan se alargan, para que encaje. <b>Kerf</b>: lo que quema el láser en esa madera (medido).
+<b>Juego</b>: cuánto más ancha que su lengüeta sale cada mortaja (0 = a presión); cada elemento puede
+llevar el suyo en su tarjeta. <b>Tableros</b>: sus medidas y cuántos tienes (vacío: los que hagan falta);
+se empiezan en el orden de la lista, así que pon primero los retales que quieras aprovechar. Si faltan
+tableros, lo dice al cortar.</p>
+<div id="tableros"></div>
+<div class="campos">
+<label>Margen (mm)<input type="number" id="margen" min="0" step="any" required></label>
+<label>Separación (mm)<input type="number" id="separacion" min="5" step="any" required></label>
+<label>Prueba de encaje (juegos)<input type="text" id="prueba" inputmode="decimal"
+ placeholder="p. ej. 0, 0.05, 0.1"></label>
+</div>
+<p class="ayuda">Margen y separación valen para todos los tableros. <b>Prueba de encaje</b>: con varios
+juegos separados por comas (p. ej. <code>0, 0.05, 0.1, 0.15</code>) el pedido se repite con cada uno y
+cada copia lleva su juego grabado debajo (J0.05); vacío, se corta normal.</p>
+</fieldset>
+<fieldset class="bloque"><legend>Ficheros <span class="en">Files</span></legend>
+<label class="casilla"><input type="checkbox" id="con-registro"> Agujeros y marcas de registro de la
+cara B, para comprobar con la cámara o el puntero del láser que el tablero volteado está en su sitio</label>
+<p class="ayuda">Solo cambia los tableros con piezas grabadas por las dos caras, que se pasan dos veces:
+primero su <code>*_caraB.svg</code> con el tablero boca abajo y después, volteado de izquierda a derecha
+contra la misma esquina, el SVG normal. Con registro, la primera pasada corta además 3 agujeros de 3 mm
+y el SVG normal lleva círculos verdes donde deben caer (capa «registro»: desactívala en el programa del
+láser, no se corta). Sin registro, la primera pasada solo graba.</p>
+<label class="casilla"><input type="checkbox" id="capas" checked> Versión por capas para Rhino: cada
+cosa en su capa (corte en rojo; grabado en negro, con la trama en vectores y los números; y el
+contorno del tablero en blanco, para alinear con el cabezal)</label>
+<label class="casilla"><input type="checkbox" id="vectorial"> Versión vectorial del grabado, con los
+colores de los SVG normales</label>
+<p class="ayuda">Las dos llevan el grabado en vectores: descargan sus trazos
+(<span id="mb-vectorial">?</span> MB más).</p>
+<label class="casilla"><input type="checkbox" id="con-instrucciones" checked> Incluir las
+instrucciones de montaje (PDF) en el .zip</label>
+</fieldset>
+<fieldset class="bloque"><legend>Pedido <span class="en">Order file</span></legend>
+<div class="campos">
+<label>Nombre (opcional)<input type="text" id="nombre" pattern="[A-Za-z0-9_.-]*"
+ placeholder="sale de los elementos"></label>
+<label>Pedidos del proyecto<select id="guardados"><option value="">—</option></select></label>
+<label>Cargar un fichero<input type="file" id="fichero" accept=".txt,text/plain"></label>
+</div>
+<p class="ayuda">El mismo formato que los ficheros de <code>pedidos/</code>. Puedes editarlo y
+aplicarlo, o guardarlo para cortarlo otra vez.</p>
+<textarea id="texto" rows="8" spellcheck="false"></textarea>
+<div class="botones"><button type="button" class="boton secundario" id="aplicar">Aplicar el texto</button>
+<a class="boton secundario" id="guardar" download="pedido.txt" href="#">Descargar pedido.txt</a></div>
+</fieldset>
+<div class="botones"><button type="submit" class="boton grande" id="cortar" disabled>Cortar</button></div>
+</form>
+<section id="resultado" hidden>
+<h2>Resultado</h2><p class="en">Result</p><hr class="raya">
+<div id="avisos"></div>
+<div class="botones" id="descargas"></div>
+<div id="hojas" class="tableros"></div>
+<details><summary>resumen.txt</summary><pre id="resumen"></pre></details>
+</section>
+<details><summary>Registro del corte</summary><pre id="registro"></pre></details>
+<script src="cortar.js?v=440e911c5e"></script>
+</main>
+<footer><div class="dentro">Castillo gótico Playmobil · generado automáticamente desde el modelo de FreeCAD · versión d226e91 · 2026-12-17</div></footer>
+</body>
+</html>
