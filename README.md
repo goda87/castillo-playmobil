@@ -4,11 +4,10 @@
 Playmobil, diseñado de forma paramétrica en FreeCAD.**
 *A laser‑cut wooden Gothic castle for Playmobil figures, fully parametric in FreeCAD.*
 
-[**Web del proyecto**](https://goda87.com/) ·
-[**Cortar en el navegador**](https://goda87.com/cortar.html) ·
-[**Instrucciones de montaje**](https://goda87.com/instrucciones.html) ·
-[Galería](https://goda87.com/galeria.html) ·
-[Copia en GitHub Pages](https://goda87.github.io/castillo-playmobil/)
+[**Web del proyecto**](https://goda87.github.io/castillo-playmobil/) ·
+[**Cortar en el navegador**](https://goda87.github.io/castillo-playmobil/cortar.html) ·
+[**Instrucciones de montaje**](https://goda87.github.io/castillo-playmobil/instrucciones.html) ·
+[Galería](https://goda87.github.io/castillo-playmobil/galeria.html)
 
 <p align="center">
   <img src="https://goda87.github.io/castillo-playmobil/media/portada.webp"
@@ -106,7 +105,7 @@ flowchart LR
 
 ## Cortar un pedido (sin instalar nada)
 
-La página [**cortar.html**](https://goda87.com/cortar.html) ejecuta en el
+La página [**cortar.html**](https://goda87.github.io/castillo-playmobil/cortar.html) ejecuta en el
 navegador el mismo `scripts/cortar.py` que el build (con
 [Pyodide](https://pyodide.org/)):
 
