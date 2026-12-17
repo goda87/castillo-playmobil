@@ -6,7 +6,8 @@
 #
 # - FreeCAD (AppImage) y Blender (tarball oficial) con versión y sha256 fijos.
 # - Sin GPU: Blender renderiza con EEVEE en software (Mesa llvmpipe, EGL sin
-#   pantalla). Es lo lento: el castillo, ~45 min de renders desde cero.
+#   pantalla). Es lo lento: el castillo, ~1 h 40 min de renders desde cero;
+#   el build entero desde cero, ~3 h 10 min.
 # - Caché del despiece (out/elementos) entre ejecuciones: despiece.py solo
 #   rehace lo que ha cambiado según sus huellas, como en local. Los cambios en
 #   comun.py no cuentan (igual que en local): si cambian el despiece, lanzar

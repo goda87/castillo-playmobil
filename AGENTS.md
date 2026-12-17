@@ -345,9 +345,11 @@ Notas técnicas:
   numpy, matplotlib y shapely) y Blender LTS (tarball oficial), con versión
   y sha256 fijos en el `env` de `build.yml`: para cambiar de versión, las
   dos cosas. Python y Pillow de PyPI (los de local: 3.14 y 12.1.1): el
-  Pillow de Ubuntu 24.04 (10.2) no tiene `ImageMath.lambda_eval` (10.3+). Sin GPU, EEVEE renderiza en software (Mesa llvmpipe por EGL,
-  sin pantalla: `LIBGL_ALWAYS_SOFTWARE`); es lo lento: ~18 s cada paso del
-  castillo con 4 hilos, ~45 min sus renders desde cero.
+  Pillow de Ubuntu 24.04 (10.2) no tiene `ImageMath.lambda_eval` (10.3+).
+  Sin GPU, EEVEE renderiza en software (Mesa llvmpipe por EGL, sin
+  pantalla: `LIBGL_ALWAYS_SOFTWARE`); es lo lento: ~36 s cada paso del
+  castillo, ~1 h 40 min sus renders. Desde cero, el build tarda ~3 h 10 min
+  (el límite del trabajo es de 5 h).
 - Caché del despiece: `out/elementos` (sin `tmp/paginas`) pasa de una
   ejecución a la siguiente y `despiece.py` rehace solo lo que dicen sus
   huellas, como en local: un PR que toca la silla rehace la silla. Un PR usa
