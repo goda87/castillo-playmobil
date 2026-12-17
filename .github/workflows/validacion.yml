@@ -1,0 +1,26 @@
+# Validación de cada PR: build completa sin vídeo y validación (build.yml).
+# Es obligatoria para fusionar en main (regla «main» del repositorio).
+
+name: Validación de PR
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      desde-cero:
+        description: Despiece desde cero, sin la caché de ejecuciones anteriores
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validacion-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validar:
+    uses: ./.github/workflows/build.yml
+    with:
+      desde-cero: ${{ inputs.desde-cero || false }}

@@ -1,0 +1,207 @@
+# Build completa sin vídeo y validación (python3 scripts/build.py --sin-video).
+#
+# No se lanza sola: la llaman validacion.yml (en cada PR) y pages.yml (en cada
+# push a main, que además publica la web en GitHub Pages). Ver AGENTS.md,
+# «Integración continua».
+#
+# - FreeCAD (AppImage) y Blender (tarball oficial) con versión y sha256 fijos.
+# - Sin GPU: Blender renderiza con EEVEE en software (Mesa llvmpipe, EGL sin
+#   pantalla). Es lo lento: el castillo, ~1 h 40 min de renders desde cero;
+#   el build entero desde cero, ~3 h 10 min.
+# - Caché del despiece (out/elementos) entre ejecuciones: despiece.py solo
+#   rehace lo que ha cambiado según sus huellas, como en local. Los cambios en
+#   comun.py no cuentan (igual que en local): si cambian el despiece, lanzar
+#   el flujo a mano con «desde cero».
+
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      desde-cero:
+        description: Despiece desde cero, sin la caché de ejecuciones anteriores
+        type: boolean
+        default: false
+      publicar-pages:
+        description: Publica out/web en la rama gh-pages (publicar_web.py --solo-pages)
+        type: boolean
+        default: false
+
+env:
+  FREECAD_VERSION: "26.3"
+  FREECAD_SHA256: e2028091b1e4168ce75f62f49e9a6694932f7865911a712efed1368ee96c39b2
+  BLENDER_VERSION: "5.2.6"
+  BLENDER_SHA256: cb46b4a3f2cb033e4a1813d024ca5b184bd8738194e5aca8e6d313cd8a4cde4e
+  PYTHON_VERSION: "3.14"
+  PILLOW_VERSION: "12.1.1"
+  # EEVEE sin GPU ni pantalla: OpenGL en software por EGL
+  __EGL_VENDOR_LIBRARY_FILENAMES: /usr/share/glvnd/egl_vendor.d/50_mesa.json
+  LIBGL_ALWAYS_SOFTWARE: "1"
+  GALLIUM_DRIVER: llvmpipe
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  build:
+    name: Build sin vídeo y validación
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: Código
+        uses: actions/checkout@v7
+        with:
+          # solo hace falta escribir para publicar en gh-pages
+          persist-credentials: ${{ inputs.publicar-pages }}
+
+      - name: Paquetes del sistema
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            ffmpeg potrace librsvg2-bin poppler-utils ghostscript fonts-dejavu-core \
+            libegl1 libgl1 libgl1-mesa-dri libegl-mesa0 libglx-mesa0 \
+            libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libice6
+          # Chrome (ya instalado en el runner) imprime el tutorial: Ubuntu 24.04 limita los
+          # espacios de nombres sin privilegios que usa su sandbox
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      # El Pillow de Ubuntu 24.04 (10.2) no tiene ImageMath.lambda_eval (10.3+), que
+      # usa leer_piedras.py: Python y Pillow de PyPI, los mismos que en local.
+      - name: Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Pillow
+        run: python3 -m pip install --quiet "pillow==${PILLOW_VERSION}"
+
+      - name: Caché de FreeCAD y Blender
+        uses: actions/cache@v6
+        with:
+          path: ~/herramientas/descargas
+          key: herramientas-freecad-${{ env.FREECAD_VERSION }}-blender-${{ env.BLENDER_VERSION }}
+
+      - name: FreeCAD y Blender
+        run: |
+          H="$HOME/herramientas"; D="$H/descargas"; mkdir -p "$D" "$H/bin"
+          fc="$D/FreeCAD_${FREECAD_VERSION}-Linux-x86_64.AppImage"
+          bl="$D/blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+          [ -f "$fc" ] || curl -fsSL --retry 3 -o "$fc" \
+            "https://github.com/FreeCAD/FreeCAD/releases/download/${FREECAD_VERSION}/FreeCAD_${FREECAD_VERSION}-Linux-x86_64.AppImage"
+          [ -f "$bl" ] || curl -fsSL --retry 3 -o "$bl" \
+            "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+          echo "$FREECAD_SHA256  $fc" | sha256sum -c -
+          echo "$BLENDER_SHA256  $bl" | sha256sum -c -
+          # el AppImage se extrae: sin FUSE no se puede montar
+          chmod +x "$fc"
+          (cd "$H" && "$fc" --appimage-extract > /dev/null && mv squashfs-root freecad)
+          tar -xJf "$bl" -C "$H" && mv "$H/blender-${BLENDER_VERSION}-linux-x64" "$H/blender"
+          printf '#!/bin/sh\nexec "%s/freecad/AppRun" freecadcmd "$@"\n' "$H" > "$H/bin/freecadcmd"
+          chmod +x "$H/bin/freecadcmd"
+          ln -s "$H/blender/blender" "$H/bin/blender"
+          echo "$H/bin" >> "$GITHUB_PATH"
+
+      - name: Versiones
+        run: |
+          freecadcmd -c "import FreeCAD, numpy, matplotlib, shapely; print('FreeCAD', '.'.join(FreeCAD.Version()[:3]), '· numpy', numpy.__version__, '· shapely', shapely.__version__)" 2>&1 | tail -1
+          blender --version | head -1
+          python3 -c "import sys, PIL; print('Python', sys.version.split()[0], '· Pillow', PIL.__version__)"
+          google-chrome --version
+          ffmpeg -version | head -1
+
+      # Las fotos de las piedras se releen si alguna es más nueva que el índice (por fecha
+      # de fichero, que el checkout pone a ahora): con la caché por contenido, al día.
+      - name: Piedras leídas (caché)
+        id: piedras
+        uses: actions/cache@v6
+        with:
+          path: out/piedras
+          key: piedras-v1-pil${{ env.PILLOW_VERSION }}-${{ hashFiles('referencias/**', 'scripts/leer_piedras.py', 'scripts/plantilla_piedras.py') }}
+
+      - name: Piedras al día
+        if: steps.piedras.outputs.cache-hit == 'true'
+        run: touch out/piedras/indice.json
+
+      - name: Despiece anterior (caché)
+        if: ${{ !inputs.desde-cero }}
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            out/elementos
+            !out/elementos/*/tmp/paginas
+            !out/elementos/*/tmp/*.blend*
+          key: despiece-v1-fc${{ env.FREECAD_VERSION }}-bl${{ env.BLENDER_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: despiece-v1-fc${{ env.FREECAD_VERSION }}-bl${{ env.BLENDER_VERSION }}-
+
+      - name: Estado del despiece
+        id: antes
+        run: |
+          python3 scripts/despiece.py --estado || true
+          echo "huella=$(cat out/elementos/*/cache.json 2>/dev/null | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Build completa sin vídeo
+        run: python3 scripts/build.py --sin-video
+
+      - name: Resumen de la validación
+        if: always()
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json, os
+          ruta = "out/informe_validacion.json"
+          if not os.path.exists(ruta):
+              print("### ✗ Sin informe de validación\n\nEl build no ha llegado a validar: mira el registro del paso que ha fallado (artefacto «registros»).")
+              raise SystemExit
+          inf = json.load(open(ruta, encoding="utf-8"))
+          errores, avisos, bien = inf.get("errores", []), inf.get("avisos", []), inf.get("correcto", [])
+          print(f"### {'✗' if errores else '✓'} Validación: {len(errores)} errores, {len(avisos)} avisos, {len(bien)} comprobaciones correctas\n")
+          for e in errores:
+              print(f"- ✗ {e}")
+          if avisos:
+              print("\n<details><summary>Avisos</summary>\n")
+              for a in avisos:
+                  print(f"- {a}")
+              print("\n</details>")
+          EOF
+
+      - name: Huella del despiece después
+        id: despues
+        if: always()
+        run: echo "huella=$(cat out/elementos/*/cache.json 2>/dev/null | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      # También si el build falla o se cancela: lo que ya se ha rehecho no se repite.
+      - name: Guardar el despiece (caché)
+        if: always() && steps.despues.outputs.huella != steps.antes.outputs.huella
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            out/elementos
+            !out/elementos/*/tmp/paginas
+            !out/elementos/*/tmp/*.blend*
+          key: despiece-v1-fc${{ env.FREECAD_VERSION }}-bl${{ env.BLENDER_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Registros
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: registros
+          path: |
+            out/logs
+            out/elementos/*/logs
+            out/informe_validacion.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Web, SVG y PDF
+        uses: actions/upload-artifact@v7
+        with:
+          name: resultado
+          path: |
+            out/web
+            out/svg
+            out/svg_capas
+            out/pdf
+          retention-days: 7
+
+      - name: Publicar en GitHub Pages
+        if: inputs.publicar-pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/publicar_web.py --solo-pages

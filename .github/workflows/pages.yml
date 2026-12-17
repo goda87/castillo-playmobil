@@ -1,0 +1,32 @@
+# Web en GitHub Pages: en cada push a main, build completa sin vídeo, validación y
+# publicación de out/web en la rama gh-pages (publicar_web.py --solo-pages), que es
+# la que sirve https://goda87.github.io/castillo-playmobil/. Si la validación
+# falla no se publica. La web de goda87.com (FTP) se sigue publicando a mano.
+
+name: Web en GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      desde-cero:
+        description: Despiece desde cero, sin la caché de ejecuciones anteriores
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # push a gh-pages
+
+# Una publicación cada vez; si llegan varios push, solo espera el último.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  web:
+    uses: ./.github/workflows/build.yml
+    with:
+      desde-cero: ${{ inputs.desde-cero || false }}
+      # lanzado a mano desde otra rama, construye pero no publica
+      publicar-pages: ${{ github.ref == 'refs/heads/main' }}

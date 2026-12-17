@@ -67,6 +67,7 @@ Imágenes conceptuales (no son planos: no sacar medidas de ellas).
 | `web/` | Fuentes de la web que no genera el build: `inicio.html` (descripción del proyecto), `estilo.css`, `cortar.html` y `cortar.js` (la página para cortar en el navegador) y `galeria/` (fotos y vídeos del montaje real; solo se versiona su `LEEME.md`). Ver tarea 11. |
 | `in/` | Generados a mano que sí se versionan: las plantillas para dibujar piedras, madera y suelos (`plantilla_piedras.py`). |
 | `out/` | Todo lo generado por el build. **No** se versiona (`.gitignore`); se regenera. |
+| `.github/workflows/` | Integración continua (GitHub Actions): validación obligatoria de cada PR y publicación de la web en GitHub Pages en cada push a `main` (ver «Integración continua»). |
 
 ```
 scripts/
@@ -100,8 +101,8 @@ scripts/
   blender_escena.py     escena común de Blender (materiales, piezas, cámara)
   tutorial_datos.py     (freecadcmd, lo lanza tutorial.py) datos y figuras del tutorial de un modelo
   web.py                paso web: web estática del proyecto (python3 + ffmpeg), con cortar.html
-  publicar_web.py       sube out/web al servidor FTP y, con --pages, a GitHub Pages (a mano, no es un paso
-                        del build)
+  publicar_web.py       sube out/web al servidor FTP y, con --pages, a GitHub Pages (no es un paso del
+                        build: el FTP, a mano; Pages, también pages.yml en cada push a main)
   quitar_gps.py         quita el GPS del EXIF de las fotos sin tocar nada más (a mano; validar lo comprueba)
   plantilla_piedras.py  plantillas A4 para dibujar a mano piedras, madera y suelos → in/ (tarea 8, a mano)
   leer_piedras.py       lee las fotos de la plantilla → out/piedras/ (tarea 8, a mano)
@@ -329,6 +330,38 @@ Notas técnicas:
   Chrome) sin cabeza y con un perfil temporal, así que no choca con un
   navegador abierto. Son dos pasadas: la primera sirve para poner en el
   índice la página de cada capítulo.
+
+**Integración continua** (GitHub Actions, `.github/workflows/`):
+
+- `validacion.yml`: en cada PR, la build completa sin vídeo
+  (`build.py --sin-video`: despiece, corte, web y validar) de `build.yml`.
+  Es **obligatoria** para fusionar en `main` (regla «main» del repositorio:
+  PR y el check `validar / Build sin vídeo y validación`).
+- `pages.yml`: en cada push a `main`, la misma build y, si valida,
+  `publicar_web.py --solo-pages` (rama `gh-pages`, ver tarea 11). Lanzado a
+  mano desde otra rama construye pero no publica. goda87.com (FTP) se sigue
+  publicando a mano.
+- Entorno: `ubuntu-24.04`, FreeCAD en AppImage (extraído: sin FUSE; trae
+  numpy, matplotlib y shapely) y Blender LTS (tarball oficial), con versión
+  y sha256 fijos en el `env` de `build.yml`: para cambiar de versión, las
+  dos cosas. Python y Pillow de PyPI (los de local: 3.14 y 12.1.1): el
+  Pillow de Ubuntu 24.04 (10.2) no tiene `ImageMath.lambda_eval` (10.3+).
+  Sin GPU, EEVEE renderiza en software (Mesa llvmpipe por EGL, sin
+  pantalla: `LIBGL_ALWAYS_SOFTWARE`); es lo lento: ~36 s cada paso del
+  castillo, ~1 h 40 min sus renders. Desde cero, el build tarda ~3 h 10 min
+  (el límite del trabajo es de 5 h).
+- Caché del despiece: `out/elementos` (sin `tmp/paginas`) pasa de una
+  ejecución a la siguiente y `despiece.py` rehace solo lo que dicen sus
+  huellas, como en local: un PR que toca la silla rehace la silla. Un PR usa
+  la suya o la de `main`; se guarda solo si el despiece ha cambiado, también
+  si el build falla (lo rehecho no se repite). Como en local, los cambios en
+  `comun.py` no cuentan: si cambian el despiece, lanzar el flujo a mano con
+  «desde cero» (Actions → *Validación de PR* → *Run workflow*). `out/piedras`
+  va en otra caché, por el contenido de las fotos: el grabado relee las fotos
+  si son más nuevas que el índice, y el checkout las pone todas a ahora.
+- Cada ejecución deja un resumen de la validación (errores y avisos) en su
+  página y los artefactos `registros` (logs e informe, también si falla) y
+  `resultado` (`out/web`, `out/svg`, `out/svg_capas` y `out/pdf`).
 
 ## Estructura del modelo FreeCAD
 
@@ -1300,7 +1333,8 @@ Reglas:
   sin FTP. La rama es un solo commit sin historia con `out/web` y un
   `.nojekyll`, subido con `--force-with-lease`, así el repositorio no crece
   con cada publicación. Lleva siempre los PDF (Pages no tiene la cuota del
-  hosting). `--simular` dice qué ficheros cambian.
+  hosting). `--simular` dice qué ficheros cambian. Además,
+  `pages.yml` la publica sola en cada push a `main` (ver «Integración continua»).
 - Los PDF de instrucciones son opcionales al publicar: `--sin-pdf`
   (o `pdf = no` en `web/publicar.ini`) no los sube y quita de las páginas
   subidas todo lo
